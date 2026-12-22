@@ -59,14 +59,17 @@ object FakeSms {
         /** When each was sent, where that differs. */
         val sent = HashMap<IncomingSms, Long>()
         var fails = false
+        /** Android's own answer when the program that keeps the messages has just fallen over: nothing, and no error. */
+        var silent = false
         var queries = 0
 
         override fun onCreate() = true
 
-        override fun query(uri: Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): Cursor {
+        override fun query(uri: Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): Cursor? {
             queries++
             check(uri == Telephony.Sms.Inbox.CONTENT_URI && selection == "date >= ?" && sortOrder == "date DESC")
             if (fails) throw IllegalStateException("The inbox can't be read")
+            if (silent) return null
             return MatrixCursor(projection!!).apply {
                 messages.filter { it.receivedAt >= selectionArgs!![0].toLong() }.sortedByDescending { it.receivedAt }
                     .forEach { addRow(arrayOf<Any>(it.sender, it.body, it.receivedAt, sent[it] ?: 0L)) }

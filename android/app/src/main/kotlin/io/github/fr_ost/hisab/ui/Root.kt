@@ -137,7 +137,8 @@ fun HisabRoot(app: HisabApplication) {
     val welcoming by app.preferences.welcoming.flow.collectAsStateWithLifecycle()
     // What was open, typed or scrolled is kept while the lock covers it.
     val kept = rememberSaveableStateHolder()
-    val notices = remember { Notices() }
+    // Not with the window: an Undo is still there when the phone is turned, and what takes a while is said in the window that is there by then.
+    val notices = remember { (app.desk.getOrPut("notices") { Notices() } as Notices).apply { turned() } }
     val recent by SmsReading.recent.collectAsStateWithLifecycle()
     LaunchedEffect(recent) {
         val it = recent ?: return@LaunchedEffect
@@ -226,7 +227,7 @@ private fun CaughtUp(nav: Navigator, notices: Notices) {
         val it = summary ?: return@LaunchedEffect
         SmsReading.told()
         val said = if (it.added > 0) "Added ${Words.count(it.added, "transaction")} from SMS" else "Updated ${Words.count(it.balances, "balance")} from SMS"
-        notices.show(said, "They came while Hisab was closed.", action = "See") { nav.select(if (it.added > 0) Tab.ACTIVITY else Tab.ACCOUNTS) }
+        notices.show(said, "They came while Hisab was closed.", action = "See", lasts = false) { nav.select(if (it.added > 0) Tab.ACTIVITY else Tab.ACCOUNTS) }
     }
 }
 

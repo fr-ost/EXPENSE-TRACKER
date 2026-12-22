@@ -268,13 +268,14 @@ object SmsReading {
         val now = System.currentTimeMillis()
         var later = 0
         // The newest first, so a very full inbox still gives the latest ones.
-        context.contentResolver.query(
+        val answer = context.contentResolver.query(
             Telephony.Sms.Inbox.CONTENT_URI,
             columns,
             "${Telephony.TextBasedSmsColumns.DATE} >= ?",
             arrayOf(since.toString()),
             "${Telephony.TextBasedSmsColumns.DATE} DESC",
-        )?.use { cursor ->
+        ) ?: throw IOException("This phone's inbox didn't answer. Try again in a moment.") // Not an empty one: what is in it would never be read.
+        answer.use { cursor ->
             while (cursor.moveToNext() && found.size < MAX_RECENT) {
                 val sender: String? = cursor.getString(0)
                 val body: String? = cursor.getString(1)

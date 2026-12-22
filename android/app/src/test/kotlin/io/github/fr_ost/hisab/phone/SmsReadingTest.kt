@@ -19,6 +19,7 @@ import io.github.fr_ost.hisab.data.Book
 import io.github.fr_ost.hisab.data.Store
 import io.github.fr_ost.hisab.data.bigLedger
 import java.io.File
+import java.io.IOException
 import java.time.Duration
 import java.util.Collections
 import java.util.concurrent.Future
@@ -29,6 +30,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -386,6 +388,23 @@ class SmsReadingTest : PhoneTest() {
         assertEquals(before, app.preferences.smsReadUntil)
         inbox.fails = false
         inbox.messages += IncomingSms("bKash", money(22), before + 1_000)
+        catchUp()
+        assertEquals(1, fromSms().size)
+    }
+
+    /** Nothing in the inbox is another thing than no answer from it: what came in between would never be read, and nobody would know. */
+    @Test
+    fun anInboxThatDoesNotAnswerIsReadNextTime() {
+        begin()
+        val inbox = FakeSms.inbox(app)
+        val before = System.currentTimeMillis() - 3_600_000L
+        app.preferences.smsReadUntil = before
+        inbox.messages += IncomingSms("bKash", money(24), before + 1_000)
+        inbox.silent = true
+        catchUp()
+        assertEquals(before, app.preferences.smsReadUntil)
+        assertThrows(IOException::class.java) { runBlocking { SmsReading.readRecent(app) } }
+        inbox.silent = false
         catchUp()
         assertEquals(1, fromSms().size)
     }

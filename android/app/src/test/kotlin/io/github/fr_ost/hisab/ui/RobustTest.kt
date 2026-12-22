@@ -245,6 +245,48 @@ class RobustTest : LedgerFormsTest() {
         rule.waitUntil(20_000) { saved.accounts.size == 1 }
     }
 
+    // ---- What was said, after a turn -------------------------------------------------------
+
+    @Test
+    fun anUndoIsStillThereAfterTurningThePhone() {
+        start(small.copy(transactions = listOf(spent("a", 100_00, daysAgo(2)))), open = "activity")
+        tap("Lunch a", exact = false)
+        tap("Delete transaction")
+        tap("Delete")
+        assertTrue(saved.transactions.isEmpty())
+        recreate()
+        tap("Undo")
+        assertEquals(listOf("a"), saved.transactions.map { it.id })
+        assertTrue(shows("Undone"))
+    }
+
+    @Test
+    fun whatWasSaidLongAgoIsNotSaidAgain() {
+        start(small.copy(transactions = listOf(spent("a", 100_00, daysAgo(2)))), open = "activity")
+        tap("Lunch a", exact = false)
+        tap("Delete transaction")
+        tap("Delete")
+        assertTrue(shows("Undo"))
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(1))
+        recreate()
+        assertFalse(shows("Undo"))
+    }
+
+    @Test
+    fun whatTookAWhileIsSaidAfterTurningThePhone() {
+        twoMessagesWait(small)
+        val list = app.desk["sms"] as SmsList
+        reach("Add 2 ready")
+        rule.mainClock.autoAdvance = false
+        find("Add 2 ready").performClick()
+        activity { it.recreate() }
+        rule.mainClock.autoAdvance = true
+        rule.waitUntil(20_000) { list.adding.value == null && saved.transactions.size >= 2 }
+        waitFor("2 transactions added")
+        tap("Undo")
+        rule.waitUntil(20_000) { saved.transactions.isEmpty() }
+    }
+
     // ---- Turned while it closes ----------------------------------------------------------
 
     /** Turned just as this button was tapped: what it saved is saved, and its sheet isn't there again with a button that does nothing. */
