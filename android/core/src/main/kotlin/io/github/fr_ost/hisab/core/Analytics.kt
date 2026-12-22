@@ -36,8 +36,9 @@ data class ForeignCurrency(
 data class Currencies(val conversion: Conversion, val foreign: List<ForeignCurrency>)
 
 /** Income and spending, the way the website counts them (src/lib/server/services/analytics.ts). */
-class Analytics(data: LedgerData) {
+class Analytics(data: LedgerData, ledger: Ledger? = null) {
     private val live = data.live()
+    private val ledger: Ledger by lazy { ledger ?: Ledger(live) }
     private val accounts = live.accounts.associateBy { it.id }
     private val categories = live.categories.associateBy { it.id }
 
@@ -104,7 +105,7 @@ class Analytics(data: LedgerData) {
         val transferExpenses = expenses.filter { it.t.type == EntryType.TRANSFER }.sumOf { fx.convert(it.t.amount, it.currency) ?: 0L }
         val transfers = live.transactions.filter { it.type == EntryType.TRANSFER && !it.countAsExpense && within(it.date) }
             .mapNotNull { t -> accounts[t.accountId]?.let { fx.convert(t.amount, it.currency) } }
-        val adjustments = Ledger(live).allEntries().filter { it.type == EntryType.ADJUSTMENT && within(it.date) }
+        val adjustments = ledger.allEntries().filter { it.type == EntryType.ADJUSTMENT && within(it.date) }
             .sumOf { fx.convert(it.amount, it.currency) ?: 0L }
         val net = incomeTotal - expenseTotal
         fun foreign(entries: List<Entry>) = entries.filter { it.currency != fx.base && it.currency in fx.rates }
@@ -173,8 +174,90 @@ class Analytics(data: LedgerData) {
             .toList()
     }
 
+    /** Opening balance, money in and out, and closing balance of each account for a period, in its own currency. */
+    fun accountActivity(from: String, to: String): List<AccountActivity> = ledger.accounts.values
+        .sortedWith(compareByDescending<Account> { it.isActive }.thenBy { it.sortOrder }.thenBy { it.createdAt }.thenBy { it.id })
+        .mapNotNull { account ->
+            val entries = ledger.entries(account.id)
+            if (account.openingDate > to && entries.none { it.transactionId != null && it.date <= to }) return@mapNotNull null
+            val within = entries.filter { it.date in from..to }
+            val opening = account.openingBalance + entries.sumOf { if (it.date < from) it.amount else 0L }
+            AccountActivity(
+                account = account,
+                opening = opening,
+                inflow = within.sumOf { if (it.amount > 0) it.amount else 0L },
+                outflow = -within.sumOf { if (it.amount < 0) it.amount else 0L },
+                closing = opening + within.sumOf { it.amount },
+                transactionCount = within.count { it.transactionId != null },
+            )
+        }
+
+    /**
+     * The Personal and Family budgets in force for a month, against all that
+     * was spent for each: any category or account, other currencies at your
+     * rate, transfers counted as spending included.
+     */
+    fun budgets(month: String, fx: Conversion): List<BudgetLine> {
+        val from = Dates.monthStart(month)
+        val to = Dates.monthEnd(month)
+        val spent = scopeTotals(from, to, fx).associateBy { it.scope }
+        return ExpenseScope.entries.map { scope ->
+            val total = spent[scope]?.total ?: 0L
+            val categories = categoryTotals(from, to, fx, CategoryKind.EXPENSE, scope)
+            val budget = Edits.budgetFor(live, scope, month)?.takeIf { it.amount > 0 }
+                ?: return@map BudgetLine(scope, null, total, null, 0.0, BudgetStatus.NONE, null, categories)
+            val percent = Money.percentOf(total, budget.amount) ?: 0.0
+            BudgetLine(scope, budget.amount, total, budget.amount - total, percent, BudgetStatus.of(percent), Dates.monthOf(budget.effectiveFrom), categories)
+        }
+    }
+
     private data class Entry(val t: Transaction, val currency: String)
 }
+
+/** Running totals of daily amounts. */
+fun List<Pair<String, Long>>.cumulative(): List<Pair<String, Long>> {
+    var running = 0L
+    return map { (day, amount) ->
+        running += amount
+        day to running
+    }
+}
+
+/** How a budget stands: a calm word from 80%, one more at 100%, and one when it is over. */
+enum class BudgetStatus {
+    NONE, OK, WARNING, REACHED, OVER;
+
+    companion object {
+        fun of(percent: Double): BudgetStatus = when {
+            percent > 100 -> OVER
+            percent >= 100 -> REACHED
+            percent >= 80 -> WARNING
+            else -> OK
+        }
+    }
+}
+
+data class BudgetLine(
+    val scope: ExpenseScope,
+    /** Null when none is set. */
+    val budget: Long?,
+    val spent: Long,
+    val remaining: Long?,
+    val percent: Double,
+    val status: BudgetStatus,
+    /** The month it was set ("2026-09"). */
+    val since: String?,
+    val categories: List<CategoryTotal>,
+)
+
+data class AccountActivity(
+    val account: Account,
+    val opening: Long,
+    val inflow: Long,
+    val outflow: Long,
+    val closing: Long,
+    val transactionCount: Int,
+)
 
 data class PeriodSummary(
     val from: String,

@@ -1,0 +1,503 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package io.github.fr_ost.hisab.ui.kit
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerDialog
+import androidx.compose.material3.getSelectedDate
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.fr_ost.hisab.core.Dates
+import io.github.fr_ost.hisab.core.Money
+import io.github.fr_ost.hisab.core.NumberFormat
+import io.github.fr_ost.hisab.core.Words
+import io.github.fr_ost.hisab.ui.icons.Lucide
+import io.github.fr_ost.hisab.ui.theme.Hisab
+import java.time.LocalDate
+
+// Everything a person types into or picks from. A label sits above its field,
+// a hint or what is wrong under it, as on the website.
+
+@Composable
+private fun FieldLabel(label: String?, optional: Boolean) {
+    if (label == null) return
+    Row(Modifier.padding(bottom = 6.dp)) {
+        Text(label, style = Hisab.type.label, color = Hisab.colors.text)
+        if (optional) Text(" (optional)", style = Hisab.type.small, color = Hisab.colors.textTertiary)
+    }
+}
+
+@Composable
+private fun FieldNote(hint: String?, error: String?) {
+    val c = Hisab.colors
+    val text = error ?: hint ?: return
+    Text(text, style = Hisab.type.small, color = if (error != null) c.negativeText else c.textTertiary, modifier = Modifier.padding(top = 5.dp))
+}
+
+/** A field to type in. The keyboard only opens when it is tapped. */
+@Composable
+fun TextInput(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    optional: Boolean = false,
+    placeholder: String? = null,
+    hint: String? = null,
+    error: String? = null,
+    icon: ImageVector? = null,
+    singleLine: Boolean = true,
+    minLines: Int = 1,
+    maxLines: Int = if (singleLine) 1 else 8,
+    enabled: Boolean = true,
+    style: TextStyle = Hisab.type.body,
+    keyboardOptions: KeyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    prefix: String? = null,
+    suffix: (@Composable () -> Unit)? = null,
+) {
+    val c = Hisab.colors
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.5f).semantics { if (error != null) error(error) },
+        enabled = enabled,
+        singleLine = singleLine,
+        minLines = minLines,
+        maxLines = maxLines,
+        textStyle = style.copy(color = c.text),
+        cursorBrush = SolidColor(c.accent),
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        visualTransformation = visualTransformation,
+        interactionSource = interaction,
+        decorationBox = { field ->
+            Column {
+                FieldLabel(label, optional)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(Hisab.control)
+                        .background(c.surface)
+                        .border(if (focused || error != null) 1.5.dp else 1.dp, if (error != null) c.negative else if (focused) c.accent else c.borderStrong, Hisab.control)
+                        .heightIn(min = 48.dp)
+                        .padding(start = 14.dp, end = if (suffix != null) 4.dp else 14.dp),
+                    verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
+                ) {
+                    // A button at the end may be as high as the whole field.
+                    val room = Modifier.padding(vertical = 11.dp)
+                    if (icon != null) {
+                        Icon(icon, contentDescription = null, tint = c.textTertiary, modifier = room.size(18.dp))
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    if (prefix != null) {
+                        Text(prefix, style = style, color = c.textTertiary, modifier = room)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Box(Modifier.weight(1f).then(room)) {
+                        if (value.isEmpty() && placeholder != null) Text(placeholder, style = style, color = c.textTertiary.copy(alpha = 0.75f), maxLines = if (singleLine) 1 else 4, overflow = TextOverflow.Ellipsis)
+                        field()
+                    }
+                    if (suffix != null) {
+                        Spacer(Modifier.width(4.dp))
+                        suffix()
+                    }
+                }
+                FieldNote(hint, error)
+            }
+        },
+    )
+}
+
+/** How the person writes large numbers (1,00,000 or 100,000), for fields that show an amount while it is typed. */
+val LocalGrouping = staticCompositionLocalOf { NumberFormat.SOUTH_ASIAN }
+
+/** A typed amount shown with its digits grouped: "1234567.5" as "12,34,567.5". */
+class GroupedAmount(private val grouping: NumberFormat) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val typed = text.text
+        val shown = if (typed.any { it.isDigit() }) Money.grouped(typed, grouping) else typed.replace('-', '−')
+        // Where the cursor stands in what is shown, after each typed character.
+        val after = IntArray(typed.length + 1)
+        var at = 0
+        for (i in typed.indices) {
+            val wanted = if (typed[i] == '-') '−' else typed[i]
+            while (at < shown.length && shown[at] != wanted) at++
+            at = minOf(at + 1, shown.length)
+            after[i + 1] = at
+        }
+        val offsets = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int = after[offset.coerceIn(0, typed.length)]
+            override fun transformedToOriginal(offset: Int): Int = after.indexOfLast { it <= offset }.coerceAtLeast(0)
+        }
+        return TransformedText(AnnotatedString(shown), offsets)
+    }
+
+    override fun equals(other: Any?): Boolean = other is GroupedAmount && other.grouping == grouping
+    override fun hashCode(): Int = grouping.hashCode()
+}
+
+/** What a keypress made of an amount: a comma typed at the end is the decimal point some keyboards have instead. */
+fun typedAmount(before: String, now: String, signed: Boolean = false): String {
+    val point = now.length == before.length + 1 && now.endsWith(",") && now.dropLast(1) == before
+    return Money.typed(if (point) "$before." else now, signed)
+}
+
+/** Turns an amount into money out, or back ("500" and "-500"): number keyboards have no minus. */
+@Composable
+fun SignButton(value: String, onValueChange: (String) -> Unit) {
+    val negative = value.startsWith("-")
+    HIconButton(
+        Lucide.Diff,
+        label = if (negative) "Make it positive" else "Make it negative",
+        onClick = { onValueChange(if (negative) value.drop(1) else "-$value") },
+        tint = if (negative) Hisab.colors.accentText else Hisab.colors.textSecondary,
+    )
+}
+
+/** An amount being typed: digits, one point, two decimals, its thousands grouped as they come. */
+@Composable
+fun AmountInput(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    optional: Boolean = false,
+    currency: String? = null,
+    placeholder: String = "0",
+    hint: String? = null,
+    error: String? = null,
+    signed: Boolean = false,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    imeAction: ImeAction = ImeAction.Default,
+) {
+    TextInput(
+        value = value,
+        onValueChange = { onValueChange(typedAmount(value, it, signed)) },
+        modifier = modifier,
+        label = label,
+        optional = optional,
+        placeholder = placeholder,
+        hint = hint,
+        error = error,
+        style = Hisab.type.amount.copy(fontSize = Hisab.type.section.fontSize),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = imeAction),
+        keyboardActions = keyboardActions,
+        visualTransformation = GroupedAmount(LocalGrouping.current),
+        prefix = currency?.let(Money::symbol),
+        suffix = if (signed) ({ SignButton(value, onValueChange) }) else null,
+    )
+}
+
+/**
+ * The amount a form is about: large, in the middle, smaller as it gets
+ * longer. Tapping anywhere on the line opens the keyboard.
+ */
+@Composable
+fun AmountHero(
+    value: String,
+    onValueChange: (String) -> Unit,
+    currency: String,
+    modifier: Modifier = Modifier,
+    label: String = "Amount",
+    error: String? = null,
+    signed: Boolean = false,
+    focusRequester: FocusRequester = remember { FocusRequester() },
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val c = Hisab.colors
+    val grouping = LocalGrouping.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val measurer = rememberTextMeasurer()
+    val symbol = Money.symbol(currency).trim()
+    val shown = if (value.any { it.isDigit() }) Money.grouped(value, grouping) else value.replace('-', '−')
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (trailing != null || signed) Box(Modifier.size(44.dp)) { if (signed) SignButton(value, onValueChange) }
+            BoxWithConstraints(
+                Modifier.weight(1f).clickable(remember { MutableInteractionSource() }, indication = null) {
+                    focusRequester.requestFocus()
+                    keyboard?.show()
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                val room = constraints.maxWidth - with(LocalDensity.current) { 16.dp.roundToPx() }
+                val base = Hisab.type.hero
+                // The largest size at which the whole amount fits on its line.
+                val size = remember(shown, symbol, room, base) {
+                    val wanted = measurer.measure(shown.ifEmpty { "0" }, base, maxLines = 1, softWrap = false).size.width +
+                        measurer.measure("$symbol ", base.copy(fontSize = base.fontSize * SYMBOL), maxLines = 1, softWrap = false).size.width
+                    if (wanted <= room || wanted == 0) base.fontSize else base.fontSize * (room.toFloat() / wanted).coerceAtLeast(0.35f)
+                }
+                val style = base.copy(fontSize = size)
+                Row {
+                    Text(symbol, style = style.copy(fontSize = size * SYMBOL, fontWeight = FontWeight.Medium), color = c.textTertiary, maxLines = 1, softWrap = false, modifier = Modifier.alignByBaseline())
+                    Spacer(Modifier.width(5.dp))
+                    BasicTextField(
+                        value = value,
+                        onValueChange = { onValueChange(typedAmount(value, it, signed)) },
+                        modifier = Modifier.alignByBaseline().width(IntrinsicSize.Min).focusRequester(focusRequester).semantics {
+                            contentDescription = "$label, ${Money.symbol(currency).trim()}"
+                            if (error != null) error(error)
+                        },
+                        singleLine = true,
+                        textStyle = style.copy(color = c.text),
+                        cursorBrush = SolidColor(c.accent),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }),
+                        visualTransformation = GroupedAmount(grouping),
+                        decorationBox = { field ->
+                            Box {
+                                if (value.isEmpty()) Text("0", style = style, color = c.textQuaternary, maxLines = 1)
+                                field()
+                            }
+                        },
+                    )
+                }
+            }
+            if (trailing != null || signed) Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { trailing?.invoke() }
+        }
+        if (error != null) Text(error, style = Hisab.type.small, color = c.negativeText, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+    }
+}
+
+/** How large a currency's sign is beside the large amount. */
+private const val SYMBOL = 0.56f
+
+/** A field that opens a list or a picker when tapped. */
+@Composable
+fun SelectInput(
+    value: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    optional: Boolean = false,
+    placeholder: String = "Choose",
+    hint: String? = null,
+    error: String? = null,
+    leading: (@Composable () -> Unit)? = null,
+    detail: String? = null,
+    trailingIcon: ImageVector = Lucide.ChevronDown,
+    onClear: (() -> Unit)? = null,
+) {
+    val c = Hisab.colors
+    Column(modifier.fillMaxWidth()) {
+        FieldLabel(label, optional)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(Hisab.control)
+                .background(c.surface)
+                .border(if (error != null) 1.5.dp else 1.dp, if (error != null) c.negative else c.borderStrong, Hisab.control)
+                .clickable(role = Role.DropdownList, onClick = onClick)
+                .semantics {
+                    contentDescription = listOfNotNull(label, value ?: placeholder, detail).joinToString(", ")
+                    if (error != null) error(error)
+                }
+                .heightIn(min = 48.dp)
+                .padding(start = if (leading != null) 9.dp else 14.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (leading != null) {
+                leading()
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(
+                value ?: placeholder,
+                style = Hisab.type.body,
+                color = if (value == null) c.textTertiary else c.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (detail != null) {
+                Spacer(Modifier.width(8.dp))
+                Text(detail, style = Hisab.type.smallAmount, color = c.textTertiary, maxLines = 1)
+            }
+            Spacer(Modifier.width(8.dp))
+            if (onClear != null && value != null) {
+                Icon(
+                    Lucide.X, contentDescription = "Clear${label?.let { " ${it.lowercase()}" } ?: ""}", tint = c.textTertiary,
+                    modifier = Modifier.clip(Hisab.small).clickable(role = Role.Button, onClick = onClear).padding(10.dp).size(16.dp),
+                )
+            } else {
+                Icon(trailingIcon, contentDescription = null, tint = c.textTertiary, modifier = Modifier.size(17.dp))
+            }
+        }
+        FieldNote(hint, error)
+    }
+}
+
+/** A date, picked from a calendar. */
+@Composable
+fun DateInput(value: String?, onChange: (String) -> Unit, today: String, modifier: Modifier = Modifier, label: String? = null, optional: Boolean = false, hint: String? = null, error: String? = null, onClear: (() -> Unit)? = null, latest: String? = null) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    SelectInput(
+        value = value?.let { Words.day(it, today) }, onClick = { open = true }, modifier = modifier, label = label, optional = optional, placeholder = "Choose a date",
+        hint = hint, error = error, trailingIcon = Lucide.CalendarDays, onClear = onClear,
+    )
+    if (open) DatePick(value ?: today, onPick = { onChange(it); open = false }, onDismiss = { open = false }, latest = latest)
+}
+
+@Composable
+fun DatePick(initial: String, onPick: (String) -> Unit, onDismiss: () -> Unit, latest: String? = null) {
+    val c = Hisab.colors
+    val start = remember(initial) { runCatching { LocalDate.parse(initial) }.getOrDefault(LocalDate.now()) }
+    val last = latest?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    val state = rememberDatePickerState(initialSelectedDate = start, yearRange = 1970..(LocalDate.now().year + 10))
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            val picked = state.getSelectedDate()
+            HButton("Choose", { picked?.let { onPick(it.toString()) } }, compact = true, enabled = picked != null && (last == null || !picked.isAfter(last)), modifier = Modifier.padding(end = 8.dp, bottom = 4.dp))
+        },
+        dismissButton = { HButton("Cancel", onDismiss, kind = ButtonKind.GHOST, compact = true) },
+        colors = DatePickerDefaults.colors(containerColor = c.surface),
+    ) {
+        DatePicker(
+            state,
+            showModeToggle = true,
+            colors = DatePickerDefaults.colors(
+                containerColor = c.surface, selectedDayContainerColor = c.ink, selectedDayContentColor = c.onInk, todayDateBorderColor = c.accent, todayContentColor = c.accentText,
+                selectedYearContainerColor = c.ink, selectedYearContentColor = c.onInk, dividerColor = c.border,
+            ),
+        )
+    }
+}
+
+/** A time of day ("14:05"), or none. */
+@Composable
+fun TimeInput(value: String?, onChange: (String?) -> Unit, modifier: Modifier = Modifier, label: String? = null, optional: Boolean = false, hint: String? = null, error: String? = null, placeholder: String = "Any time") {
+    var open by rememberSaveable { mutableStateOf(false) }
+    SelectInput(
+        value = value?.let(Words::time), onClick = { open = true }, modifier = modifier, label = label, optional = optional, placeholder = placeholder,
+        hint = hint, error = error, trailingIcon = Lucide.Clock, onClear = if (value != null) ({ onChange(null) }) else null,
+    )
+    if (open) TimePick(value ?: Dates.now(), onPick = { onChange(it); open = false }, onDismiss = { open = false })
+}
+
+@Composable
+fun TimePick(initial: String, onPick: (String) -> Unit, onDismiss: () -> Unit, title: String = "What time?") {
+    val state = rememberTimePickerState(initialHour = initial.take(2).toIntOrNull() ?: 12, initialMinute = initial.drop(3).take(2).toIntOrNull() ?: 0, is24Hour = false)
+    TimePickerDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, style = Hisab.type.section, color = Hisab.colors.text, modifier = Modifier.padding(bottom = 16.dp)) },
+        confirmButton = { HButton("Choose", { onPick(Dates.time(state.hour, state.minute)) }, compact = true) },
+        dismissButton = { HButton("Cancel", onDismiss, kind = ButtonKind.GHOST, compact = true) },
+        containerColor = Hisab.colors.surface,
+    ) { TimePicker(state) }
+}
+
+/** A setting that is on or off; all of the row turns it. */
+@Composable
+fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, subtitle: String? = null, enabled: Boolean = true, icon: ImageVector? = null) {
+    val c = Hisab.colors
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(Hisab.control)
+            .alpha(if (enabled) 1f else 0.5f)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .heightIn(min = 52.dp)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(19.dp))
+            Spacer(Modifier.width(12.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = Hisab.type.body, color = c.text)
+            if (subtitle != null) Text(subtitle, style = Hisab.type.small, color = c.textTertiary)
+        }
+        Spacer(Modifier.width(14.dp))
+        HSwitch(checked, enabled = enabled)
+    }
+}
+
+/** The switch itself; the row around it takes the tap unless `onChange` is given. */
+@Composable
+fun HSwitch(checked: Boolean, enabled: Boolean = true, onChange: ((Boolean) -> Unit)? = null, label: String? = null) {
+    val c = Hisab.colors
+    Switch(
+        checked = checked,
+        onCheckedChange = onChange,
+        enabled = enabled,
+        modifier = if (label != null) Modifier.semantics { contentDescription = label } else Modifier,
+        colors = SwitchDefaults.colors(
+            checkedTrackColor = c.accent, checkedThumbColor = if (c.isDark) c.onInk else Color.White, checkedBorderColor = Color.Transparent,
+            uncheckedTrackColor = c.surfaceSunken, uncheckedThumbColor = if (c.isDark) c.textTertiary else Color.White, uncheckedBorderColor = c.borderStrong,
+        ),
+    )
+}
+
+/** A gap between fields. */
+@Composable
+fun Gap(size: Int = 16) = Spacer(Modifier.height(size.dp))

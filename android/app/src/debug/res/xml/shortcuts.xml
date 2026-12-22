@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same as src/main/res/xml/shortcuts.xml, for the build that installs beside the real app. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_add"
+        android:shortcutId="new"
+        android:shortcutShortLabel="@string/new_entry">
+        <intent
+            android:action="io.github.fr_ost.hisab.NEW"
+            android:targetClass="io.github.fr_ost.hisab.OpenActivity"
+            android:targetPackage="io.github.fr_ost.hisab.debug" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_sms"
+        android:shortcutId="sms"
+        android:shortcutShortLabel="@string/import_sms">
+        <intent
+            android:action="io.github.fr_ost.hisab.SMS"
+            android:targetClass="io.github.fr_ost.hisab.OpenActivity"
+            android:targetPackage="io.github.fr_ost.hisab.debug" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_reports"
+        android:shortcutId="reports"
+        android:shortcutShortLabel="@string/reports">
+        <intent
+            android:action="io.github.fr_ost.hisab.REPORTS"
+            android:targetClass="io.github.fr_ost.hisab.OpenActivity"
+            android:targetPackage="io.github.fr_ost.hisab.debug" />
+    </shortcut>
+</shortcuts>

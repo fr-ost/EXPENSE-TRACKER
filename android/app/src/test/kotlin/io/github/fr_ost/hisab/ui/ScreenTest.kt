@@ -1,0 +1,113 @@
+package io.github.fr_ost.hisab.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.fr_ost.hisab.HisabApplication
+import io.github.fr_ost.hisab.MainActivity
+import io.github.fr_ost.hisab.core.Dates
+import io.github.fr_ost.hisab.core.Demo
+import io.github.fr_ost.hisab.core.LedgerData
+import java.io.File
+import org.junit.After
+import org.junit.Rule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+
+/**
+ * The real app on the JVM (Robolectric), driven as a person would and drawn
+ * with the phone's own graphics. `HISAB_SHOTS` is where pictures go.
+ */
+@RunWith(RobolectricTestRunner::class)
+abstract class ScreenTest {
+    @get:Rule val rule = createEmptyComposeRule()
+
+    val app: HisabApplication get() = ApplicationProvider.getApplicationContext<Context>() as HisabApplication
+    private var scenario: ActivityScenario<MainActivity>? = null
+
+    /**
+     * Open Hisab: with a year of invented entries unless another ledger (or
+     * null, a new installation) is given; `size` as Android names it,
+     * `letters` as the phone's text size, `open` as MainActivity's own.
+     */
+    fun start(ledger: LedgerData? = Demo.ledger(Dates.today(), System.currentTimeMillis()), size: String = "w392dp-h850dp", dark: Boolean = false, letters: Float = 1f, open: String? = null) {
+        RuntimeEnvironment.setQualifiers("+$size-${if (dark) "night" else "notnight"}")
+        RuntimeEnvironment.setFontScale(letters)
+        rule.waitUntil(20_000) { app.repository.data.value != null }
+        if (ledger != null) app.repository.commit(ledger.records())
+        rule.waitUntil(20_000) { ledger == null || app.repository.book.value?.accounts?.isNotEmpty() == true || ledger.accounts.isEmpty() }
+        app.opens.value = open
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        rule.waitForIdle()
+    }
+
+    fun activity(use: (MainActivity) -> Unit) {
+        scenario!!.onActivity { use(it) }
+        rule.waitForIdle()
+    }
+
+    /** Android takes the app's window away and brings it back (rotation, dark mode, a long time in the background). */
+    fun recreate() {
+        scenario!!.recreate()
+        rule.waitForIdle()
+    }
+
+    fun go(open: String) {
+        app.opens.value = open
+        rule.waitForIdle()
+    }
+
+    fun shoot(name: String) {
+        rule.waitForIdle()
+        val dir = System.getenv("HISAB_SHOTS")?.let(::File) ?: return
+        dir.mkdirs()
+        val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** The last thing on the screen with this text (or spoken label): what an open sheet shows is after the page under it. */
+    fun find(text: String, exact: Boolean = true): SemanticsNodeInteraction =
+        rule.onAllNodes(hasText(text, substring = !exact) or hasContentDescription(text, substring = !exact)).onLast()
+
+    fun tap(text: String, exact: Boolean = true) {
+        find(text, exact).performClick()
+        rule.waitForIdle()
+    }
+
+    /** Scroll the page until this text shows. */
+    fun reach(text: String, exact: Boolean = false) {
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text, substring = !exact) or hasContentDescription(text, substring = !exact))
+        rule.waitForIdle()
+    }
+
+    fun shows(text: String, exact: Boolean = false): Boolean =
+        rule.onAllNodes(hasText(text, substring = !exact) or hasContentDescription(text, substring = !exact)).fetchSemanticsNodes().isNotEmpty()
+
+    /** Press the phone's Back. */
+    fun back() {
+        activity { it.onBackPressedDispatcher.onBackPressed() }
+    }
+
+    @After
+    fun close() {
+        scenario?.close()
+    }
+}

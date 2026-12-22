@@ -107,11 +107,16 @@ class EditsTest {
         refused("currency") { Edits.saveAccount(f.data, input.copy(name = "Wallet", currency = "taka")) }
         val wallet = Edits.saveAccount(f.data, input.copy(name = "My   Wallet"), createdAt = 9)
         assertEquals("My Wallet", wallet.name)
-        assertEquals(1, wallet.sortOrder)
+        assertEquals(10, wallet.sortOrder)
+        refused("openingDate") { Edits.saveAccount(f.data, input.copy(name = "Later", openingDate = "2026-09-29"), today = TODAY) }
 
         f.expense(cash, tk("10"), TODAY)
         assertTrue(refused(null) { Edits.deleteAccount(f.data, cash) }.contains("Deactivate"))
         refused("currency") { Edits.saveAccount(f.data, input.copy(name = "Cash", currency = "USD"), id = cash) }
+        // A balance update alone fixes the currency too.
+        val counted = f.account("Counted", 0)
+        f.update(counted, tk("5"), TODAY)
+        refused("currency") { Edits.saveAccount(f.data, input.copy(name = "Counted", currency = "USD"), id = counted) }
         val unused = f.account("Unused", 0)
         assertEquals(listOf(unused), Edits.deleteAccount(f.data, unused).map { it.id })
     }
@@ -124,8 +129,8 @@ class EditsTest {
         f.expense(wallet, tk("50"), TODAY, "11:00")
         refused("date") { Edits.updateBalance(f.data, wallet, tk("10"), "2026-09-29", null, clock) }
         refused("time") { Edits.updateBalance(f.data, wallet, tk("10"), TODAY, "18:00", clock) }
-        assertEquals(tk("4900"), Edits.recordedBalanceAt(f.data, wallet, TODAY, "10:30", clock))
-        assertEquals(tk("4850"), Edits.recordedBalanceAt(f.data, wallet, TODAY, null, clock))
+        assertEquals(tk("4900"), Ledger(f.data).recordedAt(wallet, TODAY, "10:30", clock).balance)
+        assertEquals(tk("4850"), Ledger(f.data).recordedAt(wallet, TODAY, null, clock).balance)
         val update = Edits.updateBalance(f.data, wallet, tk("4700"), TODAY, "10:30", clock, note = " counted ")
         assertEquals("counted", update.note)
         f.data = f.data.copy(checkpoints = listOf(update))
@@ -137,7 +142,7 @@ class EditsTest {
         val f = Fixture()
         val wallet = f.account("bKash", tk("5000"))
         f.expense(wallet, tk("100"), "2025-12-15")
-        assertEquals(tk("5100"), Edits.recordedBalanceAt(f.data, wallet, "2025-12-01", null, clock))
+        assertEquals(tk("5100"), Ledger(f.data).recordedAt(wallet, "2025-12-01", null, clock).balance)
     }
 
     @Test
@@ -158,12 +163,12 @@ class EditsTest {
     @Test
     fun budgetsAndRates() {
         val f = Fixture()
-        val budget = Edits.setBudget(f.data, ExpenseScope.FAMILY, "2026-09", tk("20000"))
+        val budget = Edits.setBudget(f.data, ExpenseScope.FAMILY, "2026-09", tk("20000")).single()
         assertEquals("FAMILY:2026-09-01", budget.id)
         f.data = f.data.copy(budgets = listOf(budget))
         assertEquals(budget, Edits.budgetFor(f.data, ExpenseScope.FAMILY, "2026-11"))
         assertNull(Edits.budgetFor(f.data, ExpenseScope.FAMILY, "2026-08"))
-        assertTrue(Edits.setBudget(f.data, ExpenseScope.FAMILY, "2026-09", null).deleted)
+        assertTrue(Edits.setBudget(f.data, ExpenseScope.FAMILY, "2026-09", 0).single().deleted)
         refused("currency") { Edits.setRate(f.data, "BDT", "1") }
         refused("rate") { Edits.setRate(f.data, "USD", "abc") }
         assertEquals("122.45", Edits.setRate(f.data, "USD", "0122.450").rate)

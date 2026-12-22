@@ -5,9 +5,11 @@ import io.github.fr_ost.hisab.core.AccountType
 import io.github.fr_ost.hisab.core.Category
 import io.github.fr_ost.hisab.core.CategoryKind
 import io.github.fr_ost.hisab.core.Dates
+import io.github.fr_ost.hisab.core.EntryDraft
 import io.github.fr_ost.hisab.core.EntryInput
 import io.github.fr_ost.hisab.core.EntryType
 import io.github.fr_ost.hisab.core.ExpenseScope
+import io.github.fr_ost.hisab.core.Money
 
 /** How the same description was recorded last time. */
 data class LearnedEntry(
@@ -51,6 +53,43 @@ data class SmsDraft(
         notes = notes,
         affectsBalance = affectsBalance,
     )
+
+    /** The same, in the entry form: a message is corrected with the form every entry has. */
+    fun toForm(): EntryDraft = EntryDraft(
+        type = type,
+        amount = amount?.let(Money::editable).orEmpty(),
+        accountId = accountId,
+        accountChosen = accountId != null,
+        toAccountId = toAccountId,
+        toAmount = toAmount?.let(Money::editable).orEmpty(),
+        expenseCategoryId = if (type == EntryType.INCOME) null else categoryId,
+        incomeCategoryId = if (type == EntryType.INCOME) categoryId else null,
+        scope = scope,
+        countAsExpense = countAsExpense,
+        date = date,
+        time = time,
+        description = description,
+        notes = notes,
+        affectsBalance = affectsBalance,
+    )
+
+    companion object {
+        fun ofForm(form: EntryDraft): SmsDraft = SmsDraft(
+            type = form.type,
+            amount = Money.parseInput(form.amount),
+            accountId = form.accountId,
+            toAccountId = form.toAccountId,
+            toAmount = Money.parseInput(form.toAmount),
+            categoryId = form.categoryId,
+            scope = form.scope,
+            countAsExpense = form.countAsExpense,
+            date = form.date,
+            time = form.time,
+            description = form.description,
+            notes = form.notes,
+            affectsBalance = form.affectsBalance,
+        )
+    }
 }
 
 data class SmsSuggestion(
@@ -83,7 +122,7 @@ object SmsSuggest {
         return provider.aliases.any { name.contains(compact(it)) }
     }
 
-    private fun digitsMatch(account: Account, digits: String): Boolean =
+    internal fun digitsMatch(account: Account, digits: String): Boolean =
         account.name.split(Regex("\\D+")).any { it.length >= digits.length && it.endsWith(digits) }
 
     /** Key for remembering which account a bank or wallet's messages belong to. */

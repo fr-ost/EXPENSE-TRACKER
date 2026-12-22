@@ -1,6 +1,7 @@
 package io.github.fr_ost.hisab.core.sms
 
 import io.github.fr_ost.hisab.core.Account
+import io.github.fr_ost.hisab.core.AccountInput
 import io.github.fr_ost.hisab.core.AccountType
 import io.github.fr_ost.hisab.core.CategoryKind
 import io.github.fr_ost.hisab.core.Checkpoint
@@ -16,6 +17,7 @@ import io.github.fr_ost.hisab.core.Ledger
 import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.Synced
 import io.github.fr_ost.hisab.core.Transaction
+import io.github.fr_ost.hisab.core.erased
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -405,12 +407,12 @@ class SmsReceiveTest {
         bkash = book.account("bKash", AccountType.MOBILE_WALLET, opening = 253_700)
     }
 
-    private fun receive(text: String, time: String, date: String = TODAY): Received =
-        book.apply(SmsImport.receive(book.data, text, ReceivedAt(date, time), clock, now = book.now()))
+    private fun receive(text: String, time: String, date: String = TODAY, at: Clock = clock): Received =
+        book.apply(SmsImport.receive(book.data, text, ReceivedAt(date, time), at, now = book.now()))
 
     @Test
     fun addsAMessageThatIsCompleteAndCertain() {
-        assertEquals(Received.Added("Moved ৳2,000 · Cash out", "bKash · fee ৳37 · balance ৳500", emptyList()), (receive(CASH_OUT, "10:06") as Received.Added).copy(records = emptyList()))
+        assertEquals(Received.Added("Moved ৳2,000 · Cash out", "bKash · fee ৳37 · balance ৳500", emptyList()), (receive(CASH_OUT, "10:06") as Received.Added).copy(records = emptyList(), ids = emptyList()))
         val added = book.transactions().sortedBy { it.smsKey }
         assertEquals(
             listOf(listOf(EntryType.TRANSFER, 200_000L, bkash, cash, "10:05"), listOf(EntryType.EXPENSE, 3_700L, bkash, null, "10:05")),
@@ -456,7 +458,7 @@ class SmsReceiveTest {
     fun datesAMessageThatStatesNeitherByWhenThePhoneReceivedIt() {
         val bank = book.account("City Bank 4567", AccountType.BANK, 1_000_000)
         val outcome = receive(cardSpend, "21:40", "2026-09-27")
-        assertEquals(Received.Added("Spent ৳500 · Shwapno", "City Bank 4567 · balance ৳9,500", emptyList()), (outcome as Received.Added).copy(records = emptyList()))
+        assertEquals(Received.Added("Spent ৳500 · Shwapno", "City Bank 4567 · balance ৳9,500", emptyList()), (outcome as Received.Added).copy(records = emptyList(), ids = emptyList()))
         val spent = book.transactions().single { it.accountId == bank }
         assertEquals("2026-09-27" to "21:40", spent.date to spent.time)
     }
@@ -496,5 +498,122 @@ class SmsReceiveTest {
         assertIs<Received.Added>(receive(cardSpend, "09:00", "2026-10-03"))
         val spent = book.transactions().single()
         assertEquals(TODAY to "14:30", spent.date to spent.time)
+    }
+
+    @Test
+    fun oddSpacesGiveTheWebsitesFingerprint() {
+        // Made by the website's own code from the same text (its \\s is JavaScript's, not Java's).
+        val odd = "Cash Out Tk\u00a02,000.00\u2028to\u000b01912345678\u1680successful.\r\n\u3000Fee\ufeffTk 37.00.\u2029\u0085Balance"
+        assertEquals("ad7a120ea6d52b6fbddd1a4d1c1359e7ff10c449", SmsImport.fingerprint(odd))
+    }
+
+    @Test
+    fun aDeletedEntryIsntAddedAgainByItselfButCanBeByHand() {
+        val added = receive(CASH_OUT, "10:06") as Received.Added
+        assertEquals(2, added.ids.size)
+        // Undo, or deleting it later, takes its fee and the balance it set along.
+        for (id in added.ids) {
+            if (book.transactions().none { it.id == id }) continue
+            book.save(Edits.deleteTransaction(book.data, id).map { it.stamped(book.now(), "phone", deleted = true).erased() })
+        }
+        assertTrue(book.transactions().isEmpty())
+        assertTrue(book.checkpoints().isEmpty())
+        assertEquals(253_700, book.balance(bkash))
+        assertIs<Received.Exists>(receive(CASH_OUT, "10:06"))
+        assertTrue(book.transactions().isEmpty())
+
+        val item = SmsImport.build(CASH_OUT, book.data, TODAY, SmsImport.rememberedAccounts(book.data, TODAY))
+        assertEquals(SmsStatus.READY, item.status)
+        assertEquals(SmsStatus.ADDED, book.add(item, clock).status)
+        assertEquals(50_000, book.balance(bkash))
+        assertIs<Received.Exists>(receive(CASH_OUT, "10:07"))
+    }
+
+    @Test
+    fun aMessageFromBeforeTheAccountsOpeningBalanceLeavesItAlone() {
+        val late = book.account("Nagad", AccountType.MOBILE_WALLET, 100_000, openingDate = "2026-09-20")
+        val old = "Money Received.\nAmount: Tk 100.00\nSender: 01712345678\nRef: lunch\nTxnID: 7A1B2C3D\nBalance: Tk 150.00\n10/09/2026 12:00"
+        assertIs<Received.Added>(receive(old, "12:01", "2026-09-10"))
+        assertEquals(100_000, book.balance(late))
+        // It is what the account held then.
+        assertEquals(15_000, book.balance(late, "2026-09-10"))
+    }
+
+    @Test
+    fun readingOldMessagesLaterGivesTheSameBalanceAsReadingThemAsTheyCame() {
+        // A balance on the 15th, then spending on the 18th whose message reports none.
+        val credited = "Money Received.\nAmount: Tk 1,000.00\nSender: 01712345678\nRef: lunch\nTxnID: 7A1B2C3D\nBalance: Tk 2,000.00\n15/09/2026 12:00"
+        val later = book.account("Nagad", AccountType.MOBILE_WALLET, 100_000, openingDate = "2026-09-01")
+        val food = book.category(CategoryKind.EXPENSE, "Food")
+        val arrived = Clock("2026-09-15", "12:01:20")
+        assertIs<Received.Added>(receive(credited, "12:01", "2026-09-15", arrived))
+        book.spend(EntryInput(EntryType.EXPENSE, 50_000, "2026-09-18", "14:00", later, categoryId = food), Clock("2026-09-18", "14:00:10"))
+        assertEquals(150_000, book.balance(later))
+
+        // The same two, the spending recorded first and the message read two weeks after it came.
+        book.data = book.data.copy(transactions = book.data.transactions.filter { it.smsKey == null }, checkpoints = emptyList())
+        assertIs<Received.Added>(receive(credited, "12:01", "2026-09-15", arrived))
+        assertEquals(150_000, book.balance(later))
+    }
+
+    @Test
+    fun whatAnAccountHoldsNowAlreadyIncludesThisMorning() {
+        val clock = Clock(TODAY, "15:00:00")
+        val added = Edits.addAccount(book.data, AccountInput("Nagad", AccountType.MOBILE_WALLET, "BDT", 1_500_000, TODAY), clock, holdsNow = true, createdAt = book.now())
+        book.save(added)
+        val nagad = added.first().id
+        // This morning's message, read after the account was added.
+        val morning = "Payment to Shop Successful.\nAmount: Tk 5,000.00\nFee: Tk 0.00\nTxnID: 73B3C4D5\n28/09/2026 09:30"
+        val food = book.category(CategoryKind.EXPENSE, "Food")
+        book.spend(EntryInput(EntryType.EXPENSE, 500_000, TODAY, "09:30", nagad, categoryId = food, notes = morning), clock)
+        assertEquals(1_500_000, book.balance(nagad))
+        // What is spent afterwards counts, and correcting the opening balance corrects what it holds.
+        book.spend(EntryInput(EntryType.EXPENSE, 100_000, TODAY, "18:00", nagad, categoryId = food), Clock(TODAY, "18:00:05"))
+        assertEquals(1_400_000, book.balance(nagad))
+        book.save(Edits.changeAccount(book.data, nagad, AccountInput("Nagad", AccountType.MOBILE_WALLET, "BDT", 1_600_000, TODAY), clock))
+        assertEquals(1_500_000, book.balance(nagad))
+    }
+
+    @Test
+    fun saysWhetherTheBalanceMatchesOnceEverythingWaitingIsAdded() {
+        fun check(vararg texts: String): Map<String, SmsImport.BalanceCheck> {
+            val items = texts.map { SmsImport.build(it, book.data, TODAY, emptyMap()) }
+            return SmsImport.balanceChecks(items, Ledger(book.data).summaries(TODAY), TODAY)
+        }
+        // 2,537 − 2,000 − 37 = 500; then −350 = 150: only the newest is compared.
+        val both = check(CASH_OUT, PAYMENT)
+        assertEquals(setOf(PAYMENT), both.keys)
+        assertEquals(Triple(15_000L, 15_000L, true), both.getValue(PAYMENT).let { Triple(it.expected, it.reported, it.afterPending) })
+        assertTrue(both.getValue(PAYMENT).matches)
+        // Without the cash out, something is missing.
+        val alone = check(PAYMENT).getValue(PAYMENT)
+        assertEquals(218_700L to false, alone.expected to alone.matches)
+    }
+
+    @Test
+    fun findsTheAccountsItsMessagesAreAbout() {
+        val first = "Money Received.\nAmount: Tk 1,000.00\nSender: 01712345678\nRef: lunch\nTxnID: 7A1B2C3D\nBalance: Tk 2,500.00\n10/09/2026 12:00"
+        val second = "Cash Out Successful.\nAmount: Tk 1,477.00\nFee: Tk 23.00\nTxnID: 72B3C4D5\nBalance: Tk 1,000.00\n11/09/2026 15:10"
+        val items = listOf(second, first, CASH_OUT).map { SmsImport.build(it, book.data, TODAY, emptyMap()) }
+        val found = SmsImport.accountsFound(items, "BDT").single()
+        assertEquals("Nagad" to 2, found.suggestion.name to found.messages)
+        assertEquals(Triple(150_000L, "2026-09-10", 100_000L), Triple(found.suggestion.openingBalance, found.suggestion.openingDate, found.latestBalance))
+    }
+
+    @Test
+    fun aMessageItCantReadIsStillShown() {
+        val item = SmsImport.read("Tk", book.data, TODAY, emptyMap(), ReceivedAt("2026-13-45", "99:99"))
+        assertTrue(!item.unreadable)
+        // What a crash while reading leaves: its text, to fill in or skip.
+        val broken = SmsImport.read("Paid Tk 5", LedgerData(categories = book.data.categories, accounts = book.data.accounts), "not a date", emptyMap(), ReceivedAt(TODAY, "10:00"))
+        assertTrue(broken.text == "Paid Tk 5")
+    }
+
+    @Test
+    fun aMessageIsCorrectedInTheEntryForm() {
+        val item = SmsImport.build(CASH_OUT, book.data, TODAY, emptyMap())
+        assertEquals(item.draft, SmsDraft.ofForm(item.draft.toForm()))
+        val income = SmsImport.build("You have received Tk 5,000.00 from 01712345678. Fee Tk 0.00. Balance Tk 7,537.00. TrxID 7ABCDEF9 at 28/09/2026 10:00", book.data, TODAY, emptyMap())
+        assertEquals(income.draft, SmsDraft.ofForm(income.draft.toForm()))
     }
 }

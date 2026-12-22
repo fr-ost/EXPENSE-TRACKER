@@ -35,8 +35,6 @@ jobs:
       version: ${{ steps.result.outputs.version }}
     steps:
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0 # the version number counts the commits
 
       - uses: actions/setup-java@v5
         with:
@@ -45,11 +43,16 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v5
 
+      # Google Play refuses a number it has seen: the runs only ever count up,
+      # also when a branch is rewritten. (Builds up to 41 counted the commits.)
       - name: Version number
-        run: echo "HISAB_VERSION_CODE=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
+        run: echo "HISAB_VERSION_CODE=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
 
       - name: Check, test and build
-        run: ./gradlew :core:test lintDebug testDebugUnitTest assembleDebug
+        run: ./gradlew :core:check lintDebug testDebugUnitTest assembleDebug
+
+      - name: Check the ledger rules only use what Android 8 has
+        run: python3 -I tools/check-core-apis.py "$ANDROID_HOME" core/build/classes/kotlin/main
 
       - name: Tests that ran
         if: always()
@@ -115,7 +118,7 @@ jobs:
       - name: Result
         id: result
         run: |
-          version="2.0.$HISAB_VERSION_CODE"
+          version="3.0.$HISAB_VERSION_CODE"
           ready=yes
           {
             echo "## Hisab for Android $version"

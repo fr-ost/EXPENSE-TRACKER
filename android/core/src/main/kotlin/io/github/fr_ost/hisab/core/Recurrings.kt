@@ -183,6 +183,38 @@ object Recurrings {
         return listOf(updated) + posted
     }
 
+    /** Occurrences waiting to be posted: how many, and the oldest one's date. */
+    data class Due(val count: Int, val since: String)
+
+    /**
+     * What `postAllDue` would post. A phone whose date is set years ahead by
+     * mistake would fill the ledger with entries that aren't due: when the
+     * oldest is long past, the person is asked first.
+     */
+    fun due(data: LedgerData, today: String): Due? {
+        var count = 0
+        var since: String? = null
+        for (rule in data.live().recurring) {
+            var next = rule.nextOccurrence ?: continue
+            if (!rule.isActive) continue
+            var index = rule.occurrenceIndex
+            var posts = 0
+            while (next <= today && (rule.endDate == null || next <= rule.endDate) && posts < MAX_POSTS) {
+                if (since == null || next < since) since = next
+                posts++
+                index++
+                next = occurrenceDate(rule.startDate, rule.frequency, index)
+            }
+            count += posts
+        }
+        return since?.let { Due(count, it) }
+    }
+
+    /** Not these: every rule goes on from its next date after today, posting nothing. */
+    fun skipDue(data: LedgerData, today: String): List<Synced> = data.live().recurring
+        .filter { it.isActive && it.nextOccurrence != null && it.nextOccurrence <= today }
+        .map { schedule(it, firstIndexOnOrAfter(it.startDate, it.frequency, Dates.addDays(today, 1))) }
+
     /** Everything that has come due, for every active rule. */
     fun postAllDue(data: LedgerData, today: String, now: Long = System.currentTimeMillis()): List<Synced> {
         var working = data

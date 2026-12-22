@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The window behind Compose: the site's white, so nothing flashes at start. -->
-    <style name="Theme.Hisab" parent="android:Theme.Material.Light.NoActionBar">
+    <!--
+        The window behind Compose: the site's white, so nothing flashes at
+        start. An AppCompat theme, because on Android 8 the fingerprint
+        question of androidx.biometric is an AppCompat dialog.
+    -->
+    <style name="Theme.Hisab" parent="Theme.AppCompat.Light.NoActionBar">
         <item name="android:windowBackground">@color/canvas</item>
     </style>
 </resources>

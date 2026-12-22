@@ -2,7 +2,6 @@ package io.github.fr_ost.hisab
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,8 +17,8 @@ class SmsFilterTest {
     }
 
     @Test
-    fun messagesAboutMoneyFromBanksAndWalletsAreSent() {
-        val sent = listOf(
+    fun messagesAboutMoneyFromBanksAndWalletsAreRead() {
+        val read = listOf(
             "bKash" to "Cash Out Tk 2,000.00 to 01912345678 successful. Fee Tk 37.00. Balance Tk 500.00. TrxID BIT9CD5E6F at 28/09/2026 10:05",
             "CityBank" to "Tk 500.00 spent at SHWAPNO on your A/C **4567. Avl Bal Tk 9,500.00",
             "DBBL" to "Your A/C 1234 is debited with BDT500.00 on 28-SEP-26.",
@@ -28,12 +27,15 @@ class SmsFilterTest {
             "bKash" to "Your bKash account balance is Tk 8,000.00.",
             "16216" to "Avl Bal: 12,345.67 on 03-Oct-2026",
             "HSBC" to "INR 1,500.00 debited from A/c XX1234. Avl bal INR 10,000.00",
+            // The bank's own warning below a payment isn't a code; nor is a card's approval code.
+            "CityBank" to "BDT 5,000.00 has been debited from your City Bank A/C ***4567. Never share your OTP, PIN or password with anyone.",
+            "EBL" to "BDT 850.00 paid at SHWAPNO with card ***1234. Approval code 123456",
         )
-        for ((sender, text) in sent) assertTrue(text, SmsFilter.shouldSend(sender, text))
+        for ((sender, text) in read) assertTrue(text, SmsFilter.reads(sender, text))
     }
 
     @Test
-    fun peoplesMessagesCodesAndChatterStayOnThePhone() {
+    fun peoplesMessagesCodesAndChatterAreLeftAlone() {
         val kept = listOf(
             // A person, however much money they mention.
             "+8801712345678" to "Send me Tk 500 for lunch please",
@@ -43,6 +45,8 @@ class SmsFilterTest {
             "Daraz" to "Use OTP 482913 to pay Tk 1,250 at Daraz. Valid for 5 minutes.",
             "CityBank" to "One-time password for your Tk 5,000 transfer: 77812",
             "bKash" to "আপনার ওটিপি 123456, ৳500 পেমেন্টের জন্য",
+            "CityBank" to "Your PIN is 1234 for Tk 500 transaction",
+            "Nagad" to "Tk 500 payment to Daraz: your code 482913. Do not share it.",
             // From a business, but not about money.
             "bKash" to "Eid Mubarak from bKash!",
             "GP" to "Your internet pack expires on 30 Sep. Dial *121# for offers.",
@@ -50,8 +54,8 @@ class SmsFilterTest {
             // Nothing there.
             "bKash" to "   ",
         )
-        for ((sender, text) in kept) assertFalse("$sender: $text", SmsFilter.shouldSend(sender, text))
-        assertFalse(SmsFilter.shouldSend("bKash", "Tk 500.00 received. " + "x".repeat(SmsFilter.MAX_TEXT)))
+        for ((sender, text) in kept) assertFalse("$sender: $text", SmsFilter.reads(sender, text))
+        assertFalse(SmsFilter.reads("bKash", "Tk 500.00 received. " + "x".repeat(SmsFilter.MAX_TEXT)))
     }
 
     @Test
@@ -61,29 +65,19 @@ class SmsFilterTest {
     }
 
     @Test
-    fun theSameMessageHasOneFingerprintHoweverItIsSpaced() {
-        val text = "Cash Out Tk 2,000.00 successful. Balance Tk 500.00"
-        val fingerprint = SmsFilter.fingerprint("bKash", text)
-        assertEquals(64, fingerprint.length)
-        assertEquals(fingerprint, SmsFilter.fingerprint(" BKASH ", "  ${text.uppercase().replace(" ", "   ")}\n"))
-        assertNotEquals(fingerprint, SmsFilter.fingerprint("NAGAD", text))
-        assertNotEquals(fingerprint, SmsFilter.fingerprint("bKash", text.replace("2,000", "3,000")))
-    }
-
-    @Test
     fun aLongSmsIsPutBackTogetherFromItsParts() {
         val parts = listOf(
-            OutgoingSms("bKash", "Cash Out Tk 2,000.00 to 01912345678 successful. ", 1000),
-            OutgoingSms("NAGAD", "Money Received. Amount: Tk 50.00", 1001),
-            OutgoingSms("bKash", "Fee Tk 37.00. Balance Tk 500.00.", 1002),
+            IncomingSms("bKash", "Cash Out Tk 2,000.00 to 01912345678 successful. ", 1000),
+            IncomingSms("NAGAD", "Money Received. Amount: Tk 50.00", 1001),
+            IncomingSms("bKash", "Fee Tk 37.00. Balance Tk 500.00.", 1002),
         )
         assertEquals(
             listOf(
-                OutgoingSms("bKash", "Cash Out Tk 2,000.00 to 01912345678 successful. Fee Tk 37.00. Balance Tk 500.00.", 1000),
-                OutgoingSms("NAGAD", "Money Received. Amount: Tk 50.00", 1001),
+                IncomingSms("bKash", "Cash Out Tk 2,000.00 to 01912345678 successful. Fee Tk 37.00. Balance Tk 500.00.", 1000),
+                IncomingSms("NAGAD", "Money Received. Amount: Tk 50.00", 1001),
             ),
             SmsFilter.join(parts),
         )
-        assertEquals(emptyList<OutgoingSms>(), SmsFilter.join(emptyList()))
+        assertEquals(emptyList<IncomingSms>(), SmsFilter.join(emptyList()))
     }
 }

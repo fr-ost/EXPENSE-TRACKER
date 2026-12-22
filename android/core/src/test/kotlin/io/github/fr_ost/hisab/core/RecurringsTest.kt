@@ -133,6 +133,19 @@ class RecurringsTest {
     }
 
     @Test
+    fun saysWhatIsDueBeforePostingSoAWrongDateOnThePhoneCanBeCaught() {
+        save(Recurrings.create(data, rent, "2026-06-20", backfill = false))
+        assertNull(Recurrings.due(data, "2026-07-02"))
+        assertEquals(Recurrings.Due(3, "2026-07-03"), Recurrings.due(data, "2026-09-28"))
+        assertEquals(3, Recurrings.postAllDue(data, "2026-09-28").count { it is Transaction })
+        // "Not these": the rule goes on from its next date.
+        save(Recurrings.skipDue(data, "2026-09-28"))
+        assertTrue(posted().isEmpty())
+        assertEquals("2026-10-03", rule().nextOccurrence)
+        assertNull(Recurrings.due(data, "2026-09-28"))
+    }
+
+    @Test
     fun deletingARuleKeepsWhatItPosted() {
         save(Recurrings.create(data, rent, "2026-09-28", backfill = true))
         save(Recurrings.delete(data, rule().id))

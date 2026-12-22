@@ -28,9 +28,20 @@ dependencies {
     testImplementation(libs.junit)
 }
 
-tasks.test {
+tasks.withType<Test>().configureEach {
     testLogging {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
 }
+
+/** The same tests on a computer set to Bangla: a phone's language must never change a figure or a date. */
+val testInBangla by tasks.registering(Test::class) {
+    group = "verification"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    systemProperty("user.language", "bn")
+    systemProperty("user.country", "BD")
+}
+
+tasks.check { dependsOn(testInBangla) }

@@ -158,5 +158,38 @@ for (const [density, size] of [["mdpi", 48], ["hdpi", 72], ["xhdpi", 96], ["xxhd
 write(android("drawable/splash.xml"), vector({ dp: 112, scale: 1, tile: true }));
 // Notifications draw the icon in one colour of the phone's choosing.
 write(android("drawable/ic_notification.xml"), vector({ dp: 24, scale: 1.3, dot: WHITE }));
+// What a long press on the icon offers, the widget's button and the quick tile: the same glyphs as the website's shortcuts.
+for (const [name, paths] of [["add", PLUS], ["sms", MESSAGE], ["reports", CHART]]) {
+  const strokes = [...paths.matchAll(/<path d="([^"]+)"\/>/g)].map(
+    ([, d]) => `    <path android:pathData="${d}" android:strokeColor="${WHITE}" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />`,
+  );
+  write(
+    android(`drawable/ic_${name}.xml`),
+    `<?xml version="1.0" encoding="utf-8"?>
+${GENERATED}
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+${strokes.join("\n")}
+</vector>
+`,
+  );
+  write(
+    android(`drawable/shortcut_${name}.xml`),
+    `<?xml version="1.0" encoding="utf-8"?>
+${GENERATED}
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ink" />
+    <foreground>
+        <inset
+            android:drawable="@drawable/ic_${name}"
+            android:inset="33%" />
+    </foreground>
+</adaptive-icon>
+`,
+  );
+}
 
 await browser.close();

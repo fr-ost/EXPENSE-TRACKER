@@ -6,7 +6,6 @@ import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
 /**
@@ -30,7 +29,14 @@ object Dates {
 
     fun isTimeWithSeconds(value: String): Boolean = TIME_SECONDS.matches(value)
 
-    fun of(year: Int, month: Int, day: Int): String = "%04d-%02d-%02d".format(year, month, day)
+    // Written digit by digit: "%02d".format follows the phone's language, and on
+    // a phone set to Bangla it writes ০৯, which is not a date to anything else.
+    private fun two(value: Int): String = value.toString().padStart(2, '0')
+
+    fun of(year: Int, month: Int, day: Int): String = "${year.toString().padStart(4, '0')}-${two(month)}-${two(day)}"
+
+    /** "14:05". */
+    fun time(hour: Int, minute: Int): String = "${two(hour)}:${two(minute)}"
 
     fun parse(value: String): LocalDate = LocalDate.parse(value)
 
@@ -52,6 +58,9 @@ object Dates {
 
     fun daysInMonth(year: Int, month: Int): Int = YearMonth.of(year, month).lengthOfMonth()
 
+    /** Every day from `from` to `to`, both included. */
+    fun days(from: String, to: String): List<String> = generateSequence(parse(from)) { it.plusDays(1) }.takeWhile { it <= parse(to) }.map { it.toString() }.toList()
+
     fun min(a: String, b: String): String = if (a <= b) a else b
 
     fun max(a: String, b: String): String = if (a >= b) a else b
@@ -61,12 +70,12 @@ object Dates {
 
     /** The time of day where the person is: "14:30", or "14:30:05" with `seconds`. */
     fun now(zone: ZoneId = ZoneId.systemDefault(), seconds: Boolean = false): String =
-        LocalTime.now(zone).truncatedTo(ChronoUnit.SECONDS).format(DateTimeFormatter.ofPattern(if (seconds) "HH:mm:ss" else "HH:mm"))
+        LocalTime.now(zone).let { time(it.hour, it.minute) + if (seconds) ":${two(it.second)}" else "" }
 
     /** A moment (milliseconds since 1970) as the date and time it was where the person is. */
     fun local(instant: Long, zone: ZoneId = ZoneId.systemDefault()): Pair<String, String> {
         val at = ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(instant), zone)
-        return at.toLocalDate().toString() to at.toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm"))
+        return at.toLocalDate().toString() to time(at.hour, at.minute)
     }
 }
 
@@ -74,5 +83,11 @@ object Dates {
 data class Clock(val today: String, val time: String? = null) {
     companion object {
         fun now(zone: ZoneId = ZoneId.systemDefault()) = Clock(Dates.today(zone), Dates.now(zone, seconds = true))
+
+        /** The clock as it stood at a moment (milliseconds since 1970). */
+        fun at(instant: Long, zone: ZoneId = ZoneId.systemDefault()): Clock {
+            val at = ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(instant), zone)
+            return Clock(at.toLocalDate().toString(), Dates.time(at.hour, at.minute) + ":" + at.second.toString().padStart(2, '0'))
+        }
     }
 }

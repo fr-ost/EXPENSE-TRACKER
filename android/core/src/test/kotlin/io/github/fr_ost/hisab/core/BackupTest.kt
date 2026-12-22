@@ -55,6 +55,25 @@ class BackupTest {
     }
 
     @Test
+    fun comparesTheBalancesItWorksOutWithTheOnesInTheFile() {
+        assertEquals(emptyList(), ok(websiteFile).differences)
+        val changed = ok(websiteFile.replace("\"balance\":\"2800.00\"", "\"balance\":\"2700.00\""))
+        assertEquals(listOf(Backup.Difference("Cash", "BDT", tk("2700"), tk("2800"))), changed.differences)
+    }
+
+    @Test
+    fun aDeletedRecordKeepsNothingOfWhatWasWrittenInIt() {
+        val data = ok(websiteFile).data
+        for (record in data.records()) {
+            val gone = record.stamped(5, "phone", deleted = true).erased()
+            assertEquals(record.id, gone.id)
+            for (word in listOf("Cash", "bKash", "Food", "Dinner", "2,000")) assertTrue(word !in gone.toString() || record is Settings, "$word is left in $gone")
+        }
+        val fee = data.transactions.single { it.description == "Cash out fee" }
+        assertEquals(fee.smsKey, (fee.copy(deleted = true).erased() as Transaction).smsKey)
+    }
+
+    @Test
     fun theSameFileGivesTheSameIdsOnEveryPhone() {
         val first = ok(websiteFile).data
         val second = ok(websiteFile).data
@@ -81,6 +100,28 @@ class BackupTest {
     }
 
     @Test
+    fun aFileHisabWritesCanAlwaysBeReadBack() {
+        // Rows on an account and a category that are gone (left behind by a fault): never a file that is refused.
+        val f = Fixture()
+        val cash = f.account("Cash", 100_000)
+        val gone = f.account("Gone", 50_000)
+        f.expense(cash, 10_000, "2026-09-01")
+        f.expense(gone, 20_000, "2026-09-02")
+        f.transfer(cash, gone, 5_000, "2026-09-03")
+        f.update(gone, 1_000, "2026-09-04")
+        val broken = f.data.copy(
+            accounts = f.data.accounts.filter { it.id != gone },
+            categories = f.data.categories.filter { it.id != f.food },
+            transactions = f.data.transactions.map { it.copy(recurringId = "no-such-rule") },
+        )
+        val read = ok(Backup.write(broken, "2026-09-28", 1_790_000_000_000, "test"))
+        assertEquals(listOf(EntryType.EXPENSE to 10_000L, EntryType.ADJUSTMENT to -5_000L), read.data.transactions.map { it.type to it.amount })
+        assertEquals("Recovered 1", read.data.categories.single { it.id == f.food }.name)
+        assertEquals(Ledger(broken).balance(cash, "2026-09-28"), Ledger(read.data).balance(cash, "2026-09-28"))
+        assertEquals(emptyList(), read.differences)
+    }
+
+    @Test
     fun refusesFilesThatArentRightAndSaysWhy() {
         fun bad(text: String): String = when (val read = Backup.read(text)) {
             is Backup.Read.Bad -> read.message
@@ -88,6 +129,7 @@ class BackupTest {
         }
         assertTrue(bad("not json").contains("isn't a Hisab backup"))
         assertTrue(bad("""{"format":"something-else"}""").contains("isn't a Hisab backup"))
+        assertTrue(bad(websiteFile.replace("\"createdAt\":\"2026-09-20T12:30:00.000Z\"", "\"createdAt\":\"+999999999-01-01T00:00:00Z\"")).contains("is not a moment"))
         assertTrue(bad(websiteFile.replace("\"version\":1", "\"version\":2")).contains("newer version"))
         assertTrue(bad(websiteFile.replace("\"amount\":\"37.00\"", "\"amount\":\"-37.00\"")).contains("greater than zero"))
         assertTrue(bad(websiteFile.replace("\"amount\":\"200.00\"", "\"amount\":\"lots\"")).contains("not an amount"))
@@ -98,5 +140,11 @@ class BackupTest {
         assertTrue(bad(websiteFile.replace("\"categoryId\":\"food\",\"countAsExpense\":false,\"scope\":\"FAMILY\"", "\"categoryId\":\"sal\",\"countAsExpense\":false,\"scope\":\"FAMILY\"")).contains("other kind"))
         assertTrue(bad(websiteFile.replace(":1\",\"createdAt\":\"2026-09-28T04:06:00.010Z\"", ":0\",\"createdAt\":\"2026-09-28T04:06:00.010Z\"")).contains("same SMS"))
         assertIs<Backup.Read.Ok>(Backup.read(websiteFile.replace("\"icon\":\"wallet\"", "\"icon\":\"wallet\",\"somethingNew\":5")))
+        // It says which row.
+        assertTrue(bad(websiteFile.replace("\"amount\":\"200.00\"", "\"amount\":\"lots\"")).contains("transaction 3: Amount \"lots\""))
+        assertTrue(bad(websiteFile.replace("\"name\":\"bKash\"", "\"name\":\" cash \"")).contains("account 2 repeats the name"))
+        // Money between currencies needs what arrived, and only then.
+        assertTrue(bad(websiteFile.replace("\"name\":\"Cash\",\"type\":\"CASH\",\"currency\":\"BDT\"", "\"name\":\"Cash\",\"type\":\"CASH\",\"currency\":\"USD\"")).contains("without the amount received"))
+        assertTrue(bad(websiteFile.replace("\"toAccountId\":\"cash1\",\"toAmount\":null", "\"toAccountId\":\"cash1\",\"toAmount\":\"5.00\"")).contains("same currency"))
     }
 }

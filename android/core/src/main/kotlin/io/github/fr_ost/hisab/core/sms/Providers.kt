@@ -95,8 +95,10 @@ object Providers {
      * The bank or wallet a message comes from, and any other one it names.
      * "…from City Bank" in a bKash alert names the other side, so names right
      * after from/to/via don't count as the sender; a known message shape wins.
+     * `from` is the one whose name the message was sent under, when the phone
+     * knows it: then every other name in it is the other side.
      */
-    fun detect(text: String): Pair<Provider?, Provider?> {
+    fun detect(text: String, from: Provider? = null): Pair<Provider?, Provider?> {
         data class Mention(val provider: Provider, val start: Int, val end: Int)
         val mentions = mutableListOf<Mention>()
         for (provider in ALL) {
@@ -108,7 +110,8 @@ object Providers {
         mentions.sortBy { it.start }
         fun namesOtherSide(index: Int) = OTHER_SIDE.containsMatchIn(text.substring(maxOf(0, index - 18), index))
         val signature = SIGNATURES.firstOrNull { it.second.containsMatchIn(text) }
-        val provider = signature?.let { byId(it.first) } ?: mentions.firstOrNull { !namesOtherSide(it.start) }?.provider
+        val named = signature?.let { byId(it.first) } ?: mentions.firstOrNull { !namesOtherSide(it.start) }?.provider
+        val provider = if (from == null || (named != null && SmsCheck.related(from, named))) named else from
         val other = mentions.firstOrNull { it.provider.id != provider?.id }?.provider
         return provider to other
     }
