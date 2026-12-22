@@ -1,16 +1,22 @@
 /**
- * Renders the pictures Google Play asks for that aren't screenshots: the
- * store icon and the feature graphic (docs/play). Output is committed; run
- * again only after changing the logo or the words.
+ * Renders the pictures for Google Play (docs/play): the store icon, the
+ * feature graphic and, from pictures of the app, the screenshots with a line
+ * above each. Output is committed; run again after changing the logo, the
+ * words or the app's looks.
  *
- *   node scripts/generate-play-graphics.mjs
+ *   node scripts/generate-play-graphics.mjs [folder with the app's pictures]
+ *
+ * The app's pictures ("store-overview.png", 1080 × 1920) are taken by
+ * android/tools/phone.py on an emulated phone, with invented data.
  *
  * Play's rules: the icon is a full square (Play rounds it), 512 × 512, 32-bit
  * PNG; the graphic is 1024 × 500 without transparency, readable when small,
- * what matters away from the edges, no device, no other company's logo.
- * Uses Playwright's Chromium; set CHROMIUM_PATH to use an installed one.
+ * what matters away from the edges; screenshots are 1080 × 1920, show the app
+ * itself, and words take up less than a fifth of them. No phone around them,
+ * no other company's logo, no "best". Uses Playwright's Chromium; set
+ * CHROMIUM_PATH to use an installed one.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "@playwright/test";
 
@@ -74,6 +80,28 @@ const DARK = {
   tile: "#26262d", sms: "#22232a", arrow: EMERALD, arrowIcon: INK, arrowRing: "#196b42", shadow: "rgba(0,0,0,.45)",
 };
 
+/** The screenshots in the order of the store page: what people read first comes first. */
+const SCREENS = [
+  ["sms", "Your bank SMS,<br>written down for you"],
+  ["overview", "The whole month<br>at a glance"],
+  ["entry", "Everything it knew<br>from one message"],
+  ["accounts", "Every card, wallet<br>and note of cash"],
+  ["reports", "See where<br>it really goes"],
+  ["budgets", "A budget for you,<br>and one for the family"],
+  ["activity", "Find any payment<br>in seconds"],
+  ["private", "Locked, offline,<br>only on your phone"],
+];
+
+/** One picture of the app under its line. The circle moves along from one to the next. */
+const screenshot = (index, words, picture) => `<style>${fonts}
+*{box-sizing:border-box;margin:0}
+body{width:1080px;height:1920px;overflow:hidden;position:relative;font-family:Geist,sans-serif;background:${MINT.back};color:${INK}}
+.stop{position:absolute;left:${[420, -180, 260, -320][index % 4]}px;top:${[520, 760, 980, 600][index % 4]}px;width:1180px;height:1180px;border-radius:50%;background:${MINT.stop}}
+.words{position:absolute;left:76px;top:92px;font-weight:600;font-size:88px;line-height:1.08;letter-spacing:-.045em}
+.screen{position:absolute;left:90px;top:348px;width:900px;border-radius:60px 60px 0 0;box-shadow:0 0 0 2px rgba(14,14,18,.07),0 40px 120px rgba(8,58,35,.4);overflow:hidden}
+.screen img{display:block;width:900px}
+</style><div class="stop"></div><div class="words">${words}</div><div class="screen"><img src="data:image/png;base64,${picture}"></div>`;
+
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 const page = await browser.newPage({ deviceScaleFactor: 1 });
 
@@ -112,4 +140,12 @@ console.log("Writing Play graphics:");
 write("docs/play/icon-512.png", await drawing(tile(512, 0), 512));
 write("docs/play/feature-graphic.png", await picture(featureGraphic(MINT), 1024, 500));
 write("docs/play/feature-graphic-dark.png", await picture(featureGraphic(DARK), 1024, 500));
+const taken = process.argv[2];
+if (taken) {
+  for (const [index, [name, words]] of SCREENS.entries()) {
+    const file = path.join(taken, `store-${name}.png`);
+    if (!existsSync(file)) console.log(`  (no ${file})`);
+    else write(`docs/play/screenshots/${index + 1}-${name}.png`, await picture(screenshot(index, words, readFileSync(file).toString("base64")), 1080, 1920));
+  }
+}
 await browser.close();
