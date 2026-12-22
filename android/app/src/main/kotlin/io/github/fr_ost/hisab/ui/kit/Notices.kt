@@ -1,5 +1,6 @@
 package io.github.fr_ost.hisab.ui.kit
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -49,9 +50,15 @@ import kotlinx.coroutines.delay
 
 enum class NoticeKind { DONE, PROBLEM, INFO }
 
-/** A short message at the bottom of the screen: what was done, and maybe how to take it back. */
+/**
+ * A short message at the bottom of the screen: what was done, and maybe how
+ * to take it back. `lasts`: what its button does isn't bound to the window it
+ * was shown in.
+ */
 @Immutable
-class Notice(val text: String, val detail: String? = null, val kind: NoticeKind = NoticeKind.DONE, val action: String? = null, val onAction: () -> Unit = {})
+class Notice(val text: String, val detail: String? = null, val kind: NoticeKind = NoticeKind.DONE, val action: String? = null, val lasts: Boolean = true, val onAction: () -> Unit = {}) {
+    internal val since = SystemClock.elapsedRealtime()
+}
 
 /** The one message showing; a new one takes the place of the last. */
 @Stable
@@ -59,8 +66,13 @@ class Notices {
     var current by mutableStateOf<Notice?>(null)
         private set
 
-    fun show(text: String, detail: String? = null, kind: NoticeKind = NoticeKind.DONE, action: String? = null, onAction: () -> Unit = {}) {
-        current = Notice(text, detail, kind, action, onAction)
+    fun show(text: String, detail: String? = null, kind: NoticeKind = NoticeKind.DONE, action: String? = null, lasts: Boolean = true, onAction: () -> Unit = {}) {
+        current = Notice(text, detail, kind, action, lasts, onAction)
+    }
+
+    /** Another window shows them from now on, as the phone was turned: what was only just said stays, with its Undo. */
+    fun turned() {
+        current = current?.takeIf { it.lasts && SystemClock.elapsedRealtime() - it.since < 10_000L }
     }
 
     fun problem(text: String, detail: String? = null) = show(text, detail, NoticeKind.PROBLEM)

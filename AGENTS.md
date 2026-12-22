@@ -229,6 +229,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   copies on the phone wait for the person's word that nothing is missing
   (`nothingIsMissing`, on the overview and the backup page). A restore keeps
   what it replaces first, to undo it and as that day's copy.
+- A message along the bottom (`Notices`) outlives the window it was shown in, so
+  that turning the phone doesn't take its Undo away: what its button does may not
+  hold on to the window, or it says `lasts = false` (one that opens a page).
 - Android 8 gives the focus to the first field of every window that opens:
   `leaveFieldsAlone` (`ui/kit/Focus.kt`) keeps the keyboard down there, so a
   field belongs on a page, in an `HSheet` or in a `ConfirmDialog`.

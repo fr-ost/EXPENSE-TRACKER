@@ -133,7 +133,7 @@ fun RecurringScreen() {
         // It would only pause itself again on its next date.
         val reason = if (on) book.holdsBack(rule) else null
         if (reason != null) {
-            notices.show("$name can't go on yet.", reason, NoticeKind.PROBLEM, action = "Edit") { nav.open(Sheet.EditRecurring(rule.id)) }
+            notices.show("$name can't go on yet.", reason, NoticeKind.PROBLEM, action = "Edit", lasts = false) { nav.open(Sheet.EditRecurring(rule.id)) }
             return
         }
         var saved: Recurring? = null
