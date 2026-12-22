@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -36,21 +35,31 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.theme.Hisab
+import kotlin.math.roundToInt
 
 // The pieces every screen is made of, so they all look and behave the same.
 
@@ -259,12 +269,19 @@ fun TextLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, s
 
 // ---- Choices --------------------------------------------------------------------
 
-/** A few choices side by side, one of them chosen. */
+/** A few choices side by side, one of them chosen; `mark` puts something small before a choice's name (a coloured dot). */
 @Composable
-fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier, fill: Boolean = true) {
+fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier, fill: Boolean = true, mark: (@Composable (T) -> Unit)? = null) {
     val c = Hisab.colors
     val shape = Hisab.control
     val scroll = rememberScrollState()
+    // When they don't all fit, the chosen one is scrolled into sight.
+    var chosen by remember { mutableStateOf<Rect?>(null) }
+    LaunchedEffect(chosen, scroll.maxValue) {
+        val at = chosen?.takeIf { !fill } ?: return@LaunchedEffect
+        val end = scroll.value + scroll.viewportSize
+        if (at.left < scroll.value || at.right > end) scroll.animateScrollTo((if (at.left < scroll.value) at.left - at.height / 2 else at.right + at.height / 2 - scroll.viewportSize).roundToInt())
+    }
     Row(
         modifier
             .then(if (fill) Modifier.fillMaxWidth() else Modifier)
@@ -279,7 +296,7 @@ fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, onSelect:
             val back by animateColorAsState(if (on) (if (c.isDark) c.surfaceSunken else c.surface) else Color.Transparent, tween(150), label = "segment")
             Box(
                 Modifier
-                    .then(if (fill) Modifier.weight(1f) else Modifier)
+                    .then(if (fill) Modifier.weight(1f) else if (on) Modifier.onPlaced { chosen = it.boundsInParent() } else Modifier)
                     .then(if (on && !c.isDark) Modifier.shadow(1.dp, Hisab.small) else Modifier)
                     .clip(Hisab.small)
                     .background(back)
@@ -288,7 +305,10 @@ fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, onSelect:
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label(option), style = Hisab.type.button.copy(fontSize = Hisab.type.body.fontSize * 0.94f), color = if (on) c.text else c.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    mark?.invoke(option)
+                    Text(label(option), style = Hisab.type.button.copy(fontSize = Hisab.type.body.fontSize * 0.94f), color = if (on) c.text else c.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
@@ -329,7 +349,7 @@ fun Tag(text: String, tone: NoteTone = NoteTone.PLAIN, modifier: Modifier = Modi
         NoteTone.NEGATIVE -> c.negativeSoft to c.negativeText
         NoteTone.PLAIN -> c.surfaceMuted to c.textSecondary
     }
-    Text(text, style = Hisab.type.tab, color = strong, modifier = modifier.clip(CircleShape).background(soft).padding(horizontal = 8.dp, vertical = 3.dp), maxLines = 1)
+    Text(text, style = Hisab.type.tab, color = strong, modifier = modifier.clip(CircleShape).background(soft).padding(horizontal = 8.dp, vertical = 3.dp))
 }
 
 // ---- Rows -----------------------------------------------------------------------
@@ -417,11 +437,9 @@ fun FigureGrid(figures: List<@Composable () -> Unit>, modifier: Modifier = Modif
     Column(modifier.fillMaxWidth()) {
         figures.chunked(2).forEachIndexed { row, pair ->
             if (row > 0) Hairline()
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                pair.forEachIndexed { column, figure ->
-                    if (column > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(c.border))
-                    Box(Modifier.weight(1f).padding(horizontal = 18.dp, vertical = 15.dp)) { figure() }
-                }
+            // The line between two figures is drawn, not laid out: asked for their height in advance, an amount that shrinks to fit and words that wrap both say too little, and the last line is cut.
+            Row(Modifier.fillMaxWidth().drawBehind { if (pair.size == 2) drawRect(c.border, Offset((size.width - 1.dp.toPx()) / 2, 0f), Size(1.dp.toPx(), size.height)) }) {
+                pair.forEach { figure -> Box(Modifier.weight(1f).padding(horizontal = 18.dp, vertical = 15.dp)) { figure() } }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }

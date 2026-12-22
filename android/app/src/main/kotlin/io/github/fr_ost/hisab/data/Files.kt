@@ -20,6 +20,10 @@ object Files {
     const val PDF = "application/pdf"
     const val JSON = "application/json"
 
+    /** The ways to open a file for writing, the one that empties it first. */
+    private val MODES = listOf("wt", "rwt", "w")
+    private val LOOK_AGAIN = longArrayOf(0, 200, 500, 1000, 2000)
+
     private fun folder(context: Context) = File(context.cacheDir, "shared")
 
     fun make(context: Context, name: String, write: (File) -> Unit): File {
@@ -30,19 +34,34 @@ object Files {
 
     /**
      * Write a file into a place the person chose, and read it back: a file
-     * that isn't whole is said to have failed, never "Saved". A shorter one
-     * over an older file must leave nothing of it behind ("wt" empties it
-     * first; a few storage apps only know the older modes).
+     * that isn't whole is said to have failed, never "Saved", and what was
+     * there before is put back, so a full disk doesn't cost the last good
+     * backup. A shorter file over a longer one must leave nothing of it
+     * behind ("wt" empties it first; a few storage apps only know the older
+     * modes).
      */
     fun save(context: Context, uri: Uri, bytes: ByteArray) {
-        var failure: Exception? = null
-        for (mode in listOf("wt", "rwt", "w")) {
+        val resolver = context.contentResolver
+        fun there(): ByteArray? = runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+        fun write(content: ByteArray, mode: String) = (resolver.openOutputStream(uri, mode) ?: throw IOException("The file can't be opened.")).use { it.write(content) }
+        val before = there()
+
+        /** Some storage apps go on showing the old file for a moment. Some places can only be written, not read back. */
+        fun arrived(): Boolean {
+            for (wait in LOOK_AGAIN) {
+                Thread.sleep(wait)
+                val now = there() ?: return true
+                if (now.contentEquals(bytes)) return true
+                if (before == null || !now.contentEquals(before)) return false
+            }
+            return false
+        }
+
+        var failure: Exception = IOException("The file can't be written.")
+        for (mode in MODES) {
             try {
-                val out = context.contentResolver.openOutputStream(uri, mode) ?: throw IOException("The file can't be opened.")
-                out.use { it.write(bytes) }
-                val written = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
-                // Some places can only be written, not read back.
-                if (written == null || written.contentEquals(bytes)) return
+                write(bytes, mode)
+                if (arrived()) return
                 failure = IOException("The file wasn't written completely.")
             } catch (e: SecurityException) {
                 throw e
@@ -50,7 +69,10 @@ object Files {
                 failure = e
             }
         }
-        throw failure ?: IOException("The file can't be written.")
+        if (before != null && before.isNotEmpty()) {
+            for (mode in MODES) if (!there().contentEquals(before)) runCatching { write(before, mode) }
+        }
+        throw failure
     }
 
     /** The text of a file the person picked; a file too large to be a backup is refused. */

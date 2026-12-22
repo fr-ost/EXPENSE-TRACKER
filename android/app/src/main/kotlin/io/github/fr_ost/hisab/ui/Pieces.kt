@@ -208,6 +208,7 @@ fun EntryBadge(t: Transaction, modifier: Modifier = Modifier, size: Dp = 38.dp) 
  * One transaction in a list, as on the website: income green with a plus,
  * spending with a minus, a transfer plain — or in and out when the list is
  * one account's (`accountId`). `onClick` opens it for editing by default.
+ * `upcoming` off: a heading over the rows says it already.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -218,6 +219,7 @@ fun EntryRow(
     showDate: Boolean = false,
     padding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 9.dp),
     onClick: (() -> Unit)? = null,
+    upcoming: Boolean = true,
 ) {
     val c = Hisab.colors
     val book = LocalBook.current
@@ -259,15 +261,16 @@ fun EntryRow(
                                 add("${from?.name.orEmpty()} → ${to?.name.orEmpty()}")
                             } else {
                                 if (t.description.isNotBlank()) book.category(t.categoryId)?.let { add(it.name) }
-                                add(from?.name.orEmpty())
+                                // On its account's own page that goes without saying.
+                                if (accountId != t.accountId) add(from?.name.orEmpty())
                             }
                         }.filter { it.isNotEmpty() }
-                        Text(words.joinToString(" · "), style = Hisab.type.small, color = c.textTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (words.isNotEmpty()) Text(words.joinToString(" · "), style = Hisab.type.small, color = c.textTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         // Personal is the usual; Family is worth a mark.
                         if (t.scope == ExpenseScope.FAMILY) ScopeMark(ExpenseScope.FAMILY)
                         if (t.countAsExpense) Tag("Counted as expense", NoteTone.INFO)
                         if (!t.affectsBalance) Tag("Not in balance")
-                        if (t.date > book.today) Tag("Upcoming", NoteTone.WARNING)
+                        if (upcoming && t.date > book.today) Tag("Upcoming", NoteTone.WARNING)
                     }
                 }
             },

@@ -23,10 +23,12 @@ data class EntryFilter(
     val min: Long? = null,
     val max: Long? = null,
     val sort: EntrySort = EntrySort.NEWEST,
+    /** Only what was added from an SMS. */
+    val fromSms: Boolean = false,
 ) {
     /** How many things the filter sheet has set (the search, the kind and the order aside). */
     val count: Int
-        get() = listOf(from != null || to != null, accountId != null, categoryId != null, scope != null, countedTransfers, min != null || max != null).count { it }
+        get() = listOf(from != null || to != null, accountId != null, categoryId != null, scope != null, countedTransfers, min != null || max != null, fromSms).count { it }
 
     /** Anything at all narrows the list. */
     val narrows: Boolean get() = count > 0 || kind != EntryKind.ALL || query.isNotBlank()
@@ -94,6 +96,7 @@ class Entries(data: LedgerData) {
                 (filter.categoryId == null || t.categoryId == filter.categoryId) &&
                 (filter.scope == null || t.scope == filter.scope) &&
                 (!filter.countedTransfers || (t.type == EntryType.TRANSFER && t.countAsExpense)) &&
+                (!filter.fromSms || t.smsKey != null) &&
                 (filter.min == null || worth(t, fx) >= filter.min) &&
                 (filter.max == null || worth(t, fx) <= filter.max) &&
                 words.all { word -> word in text.getValue(t.id) || amountIs(t, word) }

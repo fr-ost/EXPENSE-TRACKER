@@ -133,6 +133,11 @@ fun reportWorkbook(data: LedgerData, report: Report, createdAt: String): ByteArr
             add(listOf("Transfers between accounts (not spending)", s.transfers))
             add(listOf("Balance adjustments (not income or spending)", s.adjustments))
             add(emptyList())
+            add(listOf("Opening balance", report.statement.opening))
+            report.statement.changes.forEach { add(listOf("   ${it.kind.title}", it.amount)) }
+            add(listOf("Closing balance", report.statement.closing))
+            report.statement.leftOut.forEach { add(listOf("Not counted: ${it.currency}, which has no exchange rate")) }
+            add(emptyList())
             report.scopes.forEach { add(listOf("${Words.scope(it.scope)} spending", it.total)) }
             if (report.rates.isNotEmpty()) {
                 add(emptyList())
@@ -153,8 +158,8 @@ fun reportWorkbook(data: LedgerData, report: Report, createdAt: String): ByteArr
     )
     val accounts = Xlsx.Sheet(
         "Accounts",
-        listOf(Xlsx.Column("Account", 24), Xlsx.Column("Currency", 10), Xlsx.Column("Opening", 16), Xlsx.Column("Money in", 16), Xlsx.Column("Money out", 16), Xlsx.Column("Closing", 16)),
-        report.accounts.map { listOf(Csv.safeText(it.account.name), it.account.currency, it.opening, it.inflow, it.outflow, it.closing) },
+        listOf(Xlsx.Column("Account", 24), Xlsx.Column("Currency", 10), Xlsx.Column("Opening", 16), Xlsx.Column("Money in", 16), Xlsx.Column("Money out", 16), Xlsx.Column("Corrections", 16), Xlsx.Column("Closing", 16)),
+        report.accounts.map { listOf(Csv.safeText(it.account.name), it.account.currency, it.opening, it.inflow, it.outflow, it.corrections, it.closing) },
     )
     val entries = transactionsSheet(data, ExportRow.between(data, report.from, report.to))
     return Xlsx.write(listOfNotNull(summary, months.takeIf { report.months.isNotEmpty() }, categories, accounts, entries), createdAt)

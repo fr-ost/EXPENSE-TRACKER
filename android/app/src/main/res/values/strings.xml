@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">Hisab</string>
-    <string name="new_entry">New entry</string>
+    <string name="new_entry">New transaction</string>
     <string name="import_sms">Import SMS</string>
     <string name="reports">Reports</string>
     <string name="add_to_hisab">Add to Hisab</string>
     <string name="total_balance">Total balance</string>
     <string name="widget_name">Balance and this month</string>
-    <string name="widget_about">Your total balance, what you spent this month, and a button for a new entry. With an app lock on, amounts stay hidden.</string>
+    <string name="widget_about">Your total balance, what you spent this month, and a button for a new transaction. With an app lock on, amounts stay hidden.</string>
 </resources>

@@ -8,7 +8,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import io.github.fr_ost.hisab.MainActivity
 
-/** "New entry" among the phone's quick settings. */
+/** "New transaction" among the phone's quick settings. */
 class QuickTile : TileService() {
     override fun onStartListening() {
         qsTile?.apply {

@@ -163,7 +163,11 @@ class Navigator(initial: NavState = NavState()) {
     }
 
     companion object {
-        private val json = Json { ignoreUnknownKeys = true }
+        private val json = Json {
+            ignoreUnknownKeys = true
+            // Not "type", the usual word for which page or sheet it is: some have a `type` of their own, and saving those would throw.
+            classDiscriminator = "is"
+        }
         val Saver: Saver<Navigator, String> = Saver(
             save = { json.encodeToString(it.state) },
             // What an earlier version saved may not fit any more: start on Overview then.

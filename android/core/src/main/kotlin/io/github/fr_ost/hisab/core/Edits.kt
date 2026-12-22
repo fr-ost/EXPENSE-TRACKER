@@ -214,21 +214,39 @@ object Edits {
         return listOf(account, updateBalance(data.withRecords(listOf(account)), id, input.openingBalance, clock.today, null, clock, createdAt = createdAt))
     }
 
-    /** Change an account. The balance update made with it (`addAccount`) follows its opening balance. */
-    fun changeAccount(data: LedgerData, id: String, input: AccountInput, clock: Clock): List<Synced> {
-        val live = data.live()
-        val before = live.accounts.firstOrNull { it.id == id }
-        val account = saveAccount(data, input, id, today = clock.today)
-        val first = before?.let { b -> live.checkpoints.firstOrNull { it.accountId == id && it.smsKey == null && it.createdAt == b.createdAt && it.balance == b.openingBalance && it.date == b.openingDate } }
-        val follows = first != null && input.openingDate == before.openingDate && input.openingBalance != before.openingBalance
-        return listOfNotNull(account, if (follows) first.copy(balance = input.openingBalance) else null)
+    /** The balance update made together with an account (`addAccount` with `holdsNow`), if it is still as it was made. */
+    fun firstUpdate(data: LedgerData, account: Account): Checkpoint? = data.live().checkpoints.firstOrNull {
+        it.accountId == account.id && it.smsKey == null && it.createdAt == account.createdAt && it.balance == account.openingBalance && it.date == account.openingDate
     }
 
-    /** Something is recorded in the account's currency: an entry, a balance update or a recurring one. */
+    /**
+     * Change an account. The balance update made with it (`addAccount`)
+     * belongs to its opening balance: it follows a new amount, and goes when
+     * the opening balance is for another day — it was never said on its own.
+     */
+    fun changeAccount(data: LedgerData, id: String, input: AccountInput, clock: Clock): List<Synced> {
+        val before = data.live().accounts.firstOrNull { it.id == id }
+        val account = saveAccount(data, input, id, today = clock.today)
+        val first = before?.let { firstUpdate(data, it) }
+        val follows = when {
+            first == null -> null
+            input.openingDate != before.openingDate -> first.copy(deleted = true)
+            input.openingBalance != before.openingBalance -> first.copy(balance = input.openingBalance)
+            else -> null
+        }
+        return listOfNotNull(account, follows)
+    }
+
+    /**
+     * Something is recorded in the account's currency: an entry, a balance
+     * update or a recurring one. The balance update made with the account
+     * isn't yet: like the opening balance, it is still the form's own.
+     */
     fun hasHistory(data: LedgerData, accountId: String): Boolean {
         val live = data.live()
+        val first = live.accounts.firstOrNull { it.id == accountId }?.let { firstUpdate(live, it) }
         return live.transactions.any { it.accountId == accountId || it.toAccountId == accountId } ||
-            live.checkpoints.any { it.accountId == accountId } ||
+            live.checkpoints.any { it.accountId == accountId && it.id != first?.id } ||
             live.recurring.any { it.accountId == accountId || it.toAccountId == accountId }
     }
 

@@ -87,8 +87,8 @@ class Preferences(context: Context) {
 
     fun recall(key: String): String? = prefs.getString(key, null)
 
-    /** The account the last new entry of a type was recorded on. */
-    fun lastAccount(type: EntryType): String? = recall("lastAccount.${type.name}")
+    /** The account the last new entry of a type was recorded on ("account:" is the name version 2 kept it under). */
+    fun lastAccount(type: EntryType): String? = recall("lastAccount.${type.name}") ?: recall("account:${type.name}")
 
     fun rememberAccount(type: EntryType, accountId: String) = remember("lastAccount.${type.name}", accountId)
 

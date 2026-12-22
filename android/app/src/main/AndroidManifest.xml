@@ -12,7 +12,7 @@
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- The daily reminder goes on after the phone restarts. -->
+    <!-- After the phone restarts the daily reminder goes on, and a backup or a message that wasn't dealt with is. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Tablets and Chromebooks without a SIM still install Hisab. -->
@@ -39,6 +39,7 @@
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="uiMode"
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
@@ -91,12 +92,14 @@
             android:name=".phone.UndoReceiver"
             android:exported="false" />
 
-        <!-- The daily reminder, if the person set one. -->
+        <!-- The daily reminder, if the person set one: its time moves with the phone's clock and time zone. -->
         <receiver
             android:name=".phone.ReminderReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
 
@@ -113,7 +116,7 @@
                 android:resource="@xml/widget" />
         </receiver>
 
-        <!-- "New entry" among the quick settings. -->
+        <!-- "New transaction" among the quick settings. -->
         <service
             android:name=".phone.QuickTile"
             android:exported="true"
@@ -128,6 +131,12 @@
         <!-- Writes the backup after a change, into the place the person chose. -->
         <service
             android:name=".data.BackupJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Reads messages there wasn't time for when they came. -->
+        <service
+            android:name=".phone.SmsJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 

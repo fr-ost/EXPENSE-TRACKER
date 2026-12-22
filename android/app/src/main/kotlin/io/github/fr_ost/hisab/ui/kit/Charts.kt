@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,11 +42,11 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.drawText
@@ -103,6 +104,20 @@ private class Plot(val area: Rect, val low: Long, val high: Long, val slots: Int
 }
 
 /**
+ * Where the names along the bottom go (slot to left edge): as many as fit
+ * without touching, evenly spaced, and always the last one. Slots without a
+ * name are left out, so a year of days can name only its months.
+ */
+private fun spots(widths: List<Int?>, plot: Plot, right: Float, gap: Float, over: Float): Map<Int, Float> {
+    val named = widths.mapIndexedNotNull { i, width -> width?.let { i to it } }
+    val lefts = named.map { (i, width) -> (plot.center(i) - width / 2f).coerceAtMost(right - width).coerceAtLeast(plot.area.left - over) }
+    fun clear(a: Int, b: Int) = lefts[a] + named[a].second + gap <= lefts[b]
+    val last = named.lastIndex
+    val every = (1..last).firstOrNull { step -> (step..last step step).all { clear(it - step, it) } } ?: named.size
+    return named.indices.filter { it == last || (it % every == 0 && clear(it, last)) }.associate { named[it].first to lefts[it] }
+}
+
+/**
  * The frame all charts share: value axis with hairlines, labels along the
  * bottom (as many as fit), touch to pick a slot, and the card with its figures.
  */
@@ -118,6 +133,8 @@ private fun Chart(
     modifier: Modifier = Modifier,
     height: Dp = 220.dp,
     strongLabel: Int? = null,
+    /** Which slot is touched, when the page wants to know (and to keep it); otherwise the chart keeps it to itself. */
+    touched: MutableState<Int?>? = null,
     /** Bars pick their slot; lines pick the nearest day and show a marker. */
     draw: DrawScope.(plot: PlotScope) -> Unit,
 ) {
@@ -125,7 +142,8 @@ private fun Chart(
     val measurer = rememberTextMeasurer()
     val axisStyle = Hisab.type.axis.copy(color = c.textTertiary)
     val ticks = remember(low, high) { axisTicks(low, high) }
-    var picked by remember(slots, low, high) { mutableStateOf<Int?>(null) }
+    val own = remember(slots, low, high) { mutableStateOf<Int?>(null) }
+    var picked by touched ?: own
     val haptic = LocalHapticFeedback.current
     val grow = remember { Animatable(0f) }
     LaunchedEffect(Unit) { grow.animateTo(1f, tween(500, easing = FastOutSlowInEasing)) }
@@ -140,6 +158,8 @@ private fun Chart(
         val heightPx = with(density) { maxHeight.toPx() }
         val plot = remember(widthPx, heightPx, ticks, slots, leftPx) { Plot(Rect(leftPx, topPx, widthPx, heightPx - bottomPx), ticks.first(), ticks.last(), slots) }
         val names = remember(slots, axisStyle, bottom) { (0 until slots).map { i -> bottom(i)?.let { measurer.measure(it, axisStyle, maxLines = 1) } } }
+
+        val spots = remember(plot, names) { with(density) { spots(names.map { it?.size?.width }, plot, widthPx, gap = 8.dp.toPx(), over = 6.dp.toPx()) } }
 
         fun slotAt(x: Float): Int? = if (x < plot.area.left - 8 || slots == 0) null else ((x - plot.area.left) / plot.slot).toInt().coerceIn(0, slots - 1)
         fun pick(index: Int?) {
@@ -159,18 +179,9 @@ private fun Chart(
                 val label = labels[i]
                 drawText(label, topLeft = Offset(plot.area.left - 10.dp.toPx() - label.size.width, (y - label.size.height / 2f).coerceIn(0f, size.height)))
             }
-            // As many names along the bottom as fit without touching.
-            val widest = names.filterNotNull().maxOfOrNull { it.size.width } ?: 0
-            val every = max(1, ceil((widest + 8.dp.toPx()) / plot.slot).toInt())
-            val last = names.indexOfLast { it != null }
-            names.forEachIndexed { i, name ->
-                if (name == null) return@forEachIndexed
-                val isLast = i == last
-                val shown = isLast || (i % every == 0 && (last - i) * plot.slot >= widest + 8.dp.toPx())
-                if (!shown) return@forEachIndexed
-                val strong = i == strongLabel
-                val x = (plot.center(i) - name.size.width / 2f).coerceIn(plot.area.left - 6.dp.toPx(), size.width - name.size.width)
-                drawText(name, color = if (strong) c.text else c.textTertiary, topLeft = Offset(x, plot.area.bottom + 8.dp.toPx()))
+            spots.forEach { (i, x) ->
+                val name = names[i] ?: return@forEach
+                drawText(name, color = if (i == strongLabel) c.text else c.textTertiary, topLeft = Offset(x, plot.area.bottom + 8.dp.toPx()))
             }
             draw(PlotScope(plot, grow.value, picked))
         }
@@ -235,7 +246,10 @@ private fun DrawScope.bar(left: Float, width: Float, from: Float, to: Float, col
 
 private fun PlotScope.fade(index: Int): Float = if (picked == null || picked == index) 1f else 0.35f
 
-/** Groups of bars side by side, one group for each label (income and spending by month; spending by day). */
+/**
+ * Groups of bars side by side, one group for each label (income and spending
+ * by month; spending by day). `touched`, when given, holds which group is.
+ */
 @Composable
 fun BarChart(
     values: List<List<Long>>,
@@ -248,9 +262,10 @@ fun BarChart(
     height: Dp = 220.dp,
     maxBar: Dp = 18.dp,
     strongLabel: Int? = null,
+    touched: MutableState<Int?>? = null,
 ) {
     val high = values.maxOfOrNull { it.maxOrNull() ?: 0L } ?: 0L
-    Chart(values.size, 0L, high, axis, label, description, tip, modifier, height, strongLabel) { scope ->
+    Chart(values.size, 0L, high, axis, label, description, tip, modifier, height, strongLabel, touched) { scope ->
         val plot = scope.plot
         val series = colors.size
         val gap = if (series > 1) 2.dp.toPx() else 0f
@@ -273,9 +288,10 @@ fun SignedBarChart(
     tip: (Int) -> ChartTip?,
     modifier: Modifier = Modifier,
     height: Dp = 220.dp,
+    touched: MutableState<Int?>? = null,
 ) {
     val c = Hisab.colors
-    Chart(values.size, min(0L, values.minOrNull() ?: 0L), max(0L, values.maxOrNull() ?: 0L), axis, label, description, tip, modifier, height) { scope ->
+    Chart(values.size, min(0L, values.minOrNull() ?: 0L), max(0L, values.maxOrNull() ?: 0L), axis, label, description, tip, modifier, height, touched = touched) { scope ->
         val plot = scope.plot
         val width = min(plot.slot * 0.6f, 22.dp.toPx())
         values.forEachIndexed { i, value ->

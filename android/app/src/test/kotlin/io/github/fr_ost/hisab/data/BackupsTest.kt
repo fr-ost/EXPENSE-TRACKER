@@ -1,0 +1,568 @@
+package io.github.fr_ost.hisab.data
+
+import android.app.job.JobScheduler
+import android.content.Context
+import io.github.fr_ost.hisab.core.Backup
+import io.github.fr_ost.hisab.core.Dates
+import io.github.fr_ost.hisab.core.LedgerData
+import io.github.fr_ost.hisab.core.Words
+import io.github.fr_ost.hisab.phone.PhoneTest
+import java.io.File
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/** Backups into a place the person chose, the copies on the phone, and restoring. */
+class BackupsTest : PhoneTest() {
+    @get:Rule val temporary = TemporaryFolder()
+    private lateinit var documents: FakeDocuments
+    private val backups get() = app.backups
+    private val today = Dates.today()
+    private val dated = Backups.fileName(today)
+
+    @Before
+    fun storageApp() {
+        documents = FakeDocuments.install(temporary.newFolder("storage"))
+    }
+
+    private fun chooseFile(name: String = Backups.FILE_NAME) = runBlocking {
+        if (name !in documents.names()) documents.put(name, "")
+        backups.choose(documents.document(name), isFolder = false).join()
+    }
+
+    private fun chooseFolder() = runBlocking { backups.choose(documents.tree, isFolder = true).join() }
+
+    private fun add(id: String) = app.repository.commit(listOf(entry(id)))
+
+    private fun save(force: Boolean = false): String? = runBlocking { backups.save(force) }
+
+    /** The transactions in a backup, after checking that it is one, whole and right. */
+    private fun entries(text: String): Set<String> {
+        val read = Backup.read(text)
+        assertTrue("Not a whole backup ($read): ${text.take(80)}", read is Backup.Read.Ok)
+        assertEquals(emptyList<Any>(), (read as Backup.Read.Ok).differences)
+        return read.data.transactions.map { it.description }.toSet()
+    }
+
+    private val first = setOf("Lunch", "Rice", "")
+
+    // ---- A file ------------------------------------------------------------------
+
+    @Test
+    fun aChosenFileHoldsTheLedgerAndFollowsIt() {
+        begin()
+        chooseFile()
+        assertEquals(first, entries(documents.text(Backups.FILE_NAME)))
+        val state = backups.state.value
+        assertEquals(Backups.FILE_NAME, state.place?.name)
+        assertNull(state.problem)
+        assertFalse(state.saving)
+        assertNotNull(state.savedAt)
+        assertEquals(1, app.contentResolver.persistedUriPermissions.size)
+
+        add("Tea")
+        assertNull(save())
+        assertEquals(first + "Tea", entries(documents.text(Backups.FILE_NAME)))
+
+        // Nothing has changed since: the file is left alone.
+        val writes = documents.writes
+        assertNull(save())
+        assertEquals(writes, documents.writes)
+        save(force = true)
+        assertTrue(documents.writes > writes)
+    }
+
+    @Test
+    fun nothingIsWrittenBeforeAnythingIsRecorded() {
+        runBlocking { app.repository.loaded() }
+        documents.put("old.json", "something else")
+        chooseFile("old.json")
+        assertEquals("something else", documents.text("old.json"))
+
+        // A name and the starter categories are no ledger yet: they never replace what a file holds.
+        assertTrue(app.repository.startFresh("Rafi", "BDT") is Outcome.Done)
+        assertNull(save())
+        assertEquals("something else", documents.text("old.json"))
+    }
+
+    @Test
+    fun aLongerOldFileLeavesNothingBehind() {
+        begin()
+        documents.put(Backups.FILE_NAME, "x".repeat(200_000))
+        chooseFile()
+        assertEquals(first, entries(documents.text(Backups.FILE_NAME)))
+        // Also for a storage app that knows only one of the ways to empty it.
+        documents.modes = setOf("r", "rwt")
+        documents.put(Backups.FILE_NAME, "x".repeat(200_000))
+        add("Tea")
+        assertNull(save())
+        assertEquals(first + "Tea", entries(documents.text(Backups.FILE_NAME)))
+    }
+
+    @Test
+    fun aPlaceThatNeverEmptiesAFileKeepsItsGoodBackup() {
+        begin()
+        chooseFile()
+        repeat(30) { add("Tea $it") }
+        assertNull(save())
+        val long = documents.text(Backups.FILE_NAME)
+        // Now the backup becomes shorter, and this storage app leaves the rest of the old one behind it.
+        documents.keepsTheRest = true
+        app.repository.removeEntries((0 until 30).map { "Tea $it" })
+        val problem = save()
+        assertNotNull(problem)
+        assertEquals(problem, backups.state.value.problem)
+        assertEquals(long, documents.text(Backups.FILE_NAME))
+    }
+
+    @Test
+    fun aFullDiskNeverCostsTheGoodBackup() {
+        begin()
+        chooseFile()
+        val good = documents.text(Backups.FILE_NAME)
+        val savedAt = backups.state.value.savedAt
+        add("Tea")
+        documents.failsHalfWay = 3
+        assertNotNull(save())
+        assertEquals(good, documents.text(Backups.FILE_NAME))
+        assertNotNull(backups.state.value.problem)
+        assertEquals(savedAt, backups.state.value.savedAt)
+
+        // There is room again.
+        documents.failsHalfWay = 0
+        assertNull(save())
+        assertNull(backups.state.value.problem)
+        assertEquals(first + "Tea", entries(documents.text(Backups.FILE_NAME)))
+    }
+
+    @Test
+    fun stoppedInTheMiddleOfWritingItIsWrittenAgain() {
+        begin()
+        chooseFile()
+        val change = app.repository.commit(listOf(entry("Tea")))
+        documents.killsHalfWay = true
+        assertTrue(runCatching { save() }.exceptionOrNull() is FakeDocuments.Killed)
+        // Hisab starts again, and the change is taken back: the ledger is the one of the last good backup.
+        documents.killsHalfWay = false
+        app.repository.undo(change)
+        val restarted = Backups(app, app.repository)
+        assertNull(runBlocking { restarted.save() })
+        assertEquals(first, entries(documents.text(Backups.FILE_NAME)))
+    }
+
+    @Test
+    fun aStorageAppThatShowsTheNewFileALittleLater() {
+        begin()
+        chooseFile()
+        add("Tea")
+        documents.showsAfter = 2
+        assertNull(save())
+        assertNull(backups.state.value.problem)
+        assertEquals(first + "Tea", entries(documents.text(Backups.FILE_NAME)))
+    }
+
+    @Test
+    fun aPermissionTakenBackIsSaidOnceAndGivenAgain() {
+        begin()
+        chooseFile()
+        documents.refuses = true
+        add("Tea")
+        assertEquals("Hisab may no longer write there. Choose the place again.", save())
+        assertNotNull(backups.state.value.place)
+        documents.refuses = false
+        chooseFile()
+        assertNull(backups.state.value.problem)
+        assertEquals(first + "Tea", entries(documents.text(Backups.FILE_NAME)))
+    }
+
+    @Test
+    fun aDeletedBackupIsWrittenAgain() {
+        begin()
+        chooseFile()
+        File(documents.folder, Backups.FILE_NAME).delete()
+        app.getSharedPreferences("hisab.backup", Context.MODE_PRIVATE).edit().putLong("savedAt", System.currentTimeMillis() - 2 * DAY).commit()
+        // The ledger hasn't changed, but what was written is gone: that is said, not "saved 2 days ago".
+        assertEquals("The backup isn't there any more. Choose a place again.", runBlocking { Backups(app, app.repository).save() })
+        // One that is still there counts as up to date.
+        chooseFile()
+        app.getSharedPreferences("hisab.backup", Context.MODE_PRIVATE).edit().putLong("savedAt", System.currentTimeMillis() - 2 * DAY).commit()
+        val later = Backups(app, app.repository)
+        assertNull(runBlocking { later.save() })
+        assertTrue(System.currentTimeMillis() - later.state.value.savedAt!! < DAY)
+    }
+
+    @Test
+    fun recordsThatCannotBeReadNeverReachTheBackup() {
+        begin()
+        chooseFile()
+        val good = documents.text(Backups.FILE_NAME)
+        Store(app).writableDatabase.use { it.execSQL("UPDATE records SET body = '{broken' WHERE id = 'rice'") }
+        val repository = Repository(app, app.preferences)
+        runBlocking { repository.loaded() }
+        assertEquals(1, repository.unreadable.value)
+        val later = Backups(app, repository)
+        repository.commit(listOf(entry("Tea")))
+        val problem = runBlocking { later.save() }
+        assertNotNull("Backups stopped, and nothing says so", problem)
+        assertEquals(problem, later.state.value.problem)
+        assertEquals(good, documents.text(Backups.FILE_NAME))
+        // Also not over the copies on this phone.
+        assertEquals(first, entries(copyText(later.copies.value.single())))
+    }
+
+    @Test
+    fun aLedgerBegunAfterDamageDoesNotReplaceTheGoodBackup() {
+        begin()
+        chooseFile()
+        val good = documents.text(Backups.FILE_NAME)
+        val copy = copyText(backups.copies.value.single())
+        // The phone's storage damaged the records: Hisab begins empty, and the person records something.
+        app.getDatabasePath("hisab-damaged.db").writeText("what is left")
+        val repository = app.repository
+        val everything = repository.data.value!!.live()
+        repository.commit((everything.transactions + everything.accounts).map { it.stamped(0, "", deleted = true) })
+        repository.commit(listOf(small().accounts.first(), entry("Tea")))
+        val problem = save()
+        assertNotNull(problem)
+        assertEquals(problem, backups.state.value.problem)
+        assertTrue(backups.state.value.held)
+        assertEquals(good, documents.text(Backups.FILE_NAME))
+        assertEquals(copy, copyText(backups.copies.value.single()))
+
+        // Restored: backups go on.
+        val read = Backup.read(good) as Backup.Read.Ok
+        runBlocking { backups.restore(read) }
+        assertNull(save())
+        assertNull(backups.state.value.problem)
+        assertEquals(first, entries(documents.text(Backups.FILE_NAME)))
+    }
+
+    /** The backup of a ledger from the phone before this one, in the storage app. */
+    private fun anotherBackup(): String {
+        val before = small(now = System.currentTimeMillis() - 400 * DAY)
+        return Backup.write(before.copy(transactions = before.transactions + entry("Years ago")), today, System.currentTimeMillis() - DAY, "test")
+    }
+
+    @Test
+    fun choosingTheFileOfAnotherLedgerDoesNotReplaceIt() {
+        begin()
+        val another = anotherBackup()
+        documents.put(Backups.FILE_NAME, another)
+        chooseFile()
+        assertTrue(backups.state.value.held)
+        assertEquals(
+            "There is another backup in it already: 4 transactions, saved on ${Words.medium(Dates.addDays(today, -1))}. Restore that one if you need it; trying again writes over it.",
+            backups.state.value.problem,
+        )
+        add("Tea")
+        assertNotNull(save())
+        assertEquals(another, documents.text(Backups.FILE_NAME))
+
+        // "Try again" is the person's word for it.
+        assertNull(save(force = true))
+        assertFalse(backups.state.value.held)
+        assertEquals(first + "Tea", entries(documents.text(Backups.FILE_NAME)))
+        add("Coffee")
+        assertNull(save())
+        assertTrue("Coffee" in entries(documents.text(Backups.FILE_NAME)))
+    }
+
+    @Test
+    fun theSameLedgersOwnBackupIsBroughtUpToDate() {
+        val ledger = begin()
+        documents.put(Backups.FILE_NAME, Backup.write(ledger, today, System.currentTimeMillis() - DAY, "saved by hand"))
+        add("Tea")
+        chooseFile()
+        assertNull(backups.state.value.problem)
+        assertEquals(first + "Tea", entries(documents.text(Backups.FILE_NAME)))
+    }
+
+    @Test
+    fun choosingTheFolderOfAnotherLedgerDoesNotReplaceItsBackups() {
+        begin()
+        val another = anotherBackup()
+        documents.put(dated, another)
+        chooseFolder()
+        assertTrue(backups.state.value.held)
+        assertEquals(listOf(dated), documents.names())
+        assertEquals(another, documents.text(dated))
+        assertNull(save(force = true))
+        assertEquals(first, entries(documents.text(dated)))
+    }
+
+    // ---- A folder ----------------------------------------------------------------
+
+    @Test
+    fun aFolderHoldsAFileForEachDayTheNewestTen() {
+        begin()
+        val days = (1..14).map { Backups.fileName(Dates.addDays(today, -it.toLong())) }
+        days.forEach { documents.put(it, "{}") }
+        documents.put("holiday.jpg", "not Hisab's")
+        documents.put("hisab-backup.json", "made by hand")
+        chooseFolder()
+        assertEquals((days.take(9) + dated + "holiday.jpg" + "hisab-backup.json").sorted(), documents.names())
+        assertEquals(first, entries(documents.text(dated)))
+
+        // Today's is rewritten, not joined by others.
+        repeat(3) {
+            add("Tea $it")
+            assertNull(save())
+        }
+        assertEquals(10, documents.names().count { it.startsWith("hisab-backup-") })
+        assertTrue("Tea 2" in entries(documents.text(documents.names().last { it.startsWith("hisab-backup-$today") })))
+    }
+
+    @Test
+    fun aFullDiskLeavesTheFolderAsItWas() {
+        begin()
+        chooseFolder()
+        val good = documents.text(dated)
+        add("Tea")
+        documents.failsHalfWay = 3
+        assertNotNull(save())
+        assertEquals(listOf(dated), documents.names())
+        assertEquals(good, documents.text(dated))
+        documents.failsHalfWay = 0
+        assertNull(save())
+        assertEquals(first + "Tea", entries(documents.text(documents.names().single())))
+    }
+
+    @Test
+    fun aFolderKilledInTheMiddleStillHasTheWholeFile() {
+        begin()
+        chooseFolder()
+        add("Tea")
+        documents.killsHalfWay = true
+        assertTrue(runCatching { save() }.exceptionOrNull() is FakeDocuments.Killed)
+        assertTrue("No whole backup of today is left", documents.names().any { Backup.read(documents.text(it)) is Backup.Read.Ok })
+        documents.killsHalfWay = false
+        assertNull(save())
+        // What the stopped writing left is cleaned up.
+        assertEquals(first + "Tea", entries(documents.text(documents.names().single())))
+    }
+
+    @Test
+    fun aFolderInAnAppThatCanNeitherRenameNorDelete() {
+        begin()
+        documents.renames = false
+        chooseFolder()
+        repeat(3) {
+            add("Tea $it")
+            assertNull(save())
+            assertTrue(documents.names().toString(), documents.names().any { name -> "Tea $it" in entries(documents.text(name)) })
+        }
+        assertEquals(1, documents.names().size)
+        documents.deletes = false
+        add("Coffee")
+        assertNull(save())
+        assertTrue(documents.names().any { name -> "Coffee" in entries(documents.text(name)) })
+    }
+
+    @Test
+    fun theDamagedLedgerIsBackedUpOnceThePersonSaysSo() {
+        begin()
+        chooseFile()
+        app.getDatabasePath("hisab-damaged.db").writeText("what is left")
+        add("Tea")
+        assertNotNull(save())
+        assertNull(save(force = true))
+        // From then on by itself again.
+        add("Coffee")
+        assertNull(save())
+        assertEquals(first + "Tea" + "Coffee", entries(documents.text(Backups.FILE_NAME)))
+    }
+
+    @Test
+    fun aFolderThatIsGoneIsSaid() {
+        begin()
+        chooseFolder()
+        documents.folder.deleteRecursively()
+        add("Tea")
+        assertEquals("The folder can't be found. If it is on a memory card, put that back in the phone, or choose another place.", save())
+        assertFalse(documents.folder.exists())
+    }
+
+    // ---- The job for an app that was closed ------------------------------------------
+
+    private val job get() = app.getSystemService(JobScheduler::class.java).getPendingJob(7)
+
+    @Test
+    fun theJobWaitsOnlyWhileSomethingIsUnsaved() {
+        begin()
+        chooseFile()
+        assertNull(job)
+        add("Tea")
+        val waiting = job!!
+        assertTrue("A phone switched off in between still writes it", waiting.isPersisted)
+        // More changes don't push it back.
+        add("Coffee")
+        assertSame(waiting, job)
+        save()
+        assertNull("Nothing is left to do, but the phone would be woken", job)
+
+        add("Water")
+        assertNotNull(job)
+        assertFalse(runBlocking { backups.saveByJob() })
+        assertTrue("Water" in entries(documents.text(Backups.FILE_NAME)))
+    }
+
+    @Test
+    fun theJobTriesAgainOnlyWhereThatHelps() {
+        begin()
+        chooseFile()
+        add("Tea")
+        documents.failsHalfWay = 1000
+        val again = (1..6).map { runBlocking { backups.saveByJob() } }
+        assertEquals(listOf(true, true, true, true, false, false), again)
+        documents.failsHalfWay = 0
+        assertFalse(runBlocking { backups.saveByJob() })
+        documents.refuses = true
+        add("Coffee")
+        assertFalse("Only the person can give the permission back", runBlocking { backups.saveByJob() })
+    }
+
+    // ---- Several things at once ----------------------------------------------------
+
+    @Test
+    fun aBackupWhileEntriesArrive() {
+        begin()
+        chooseFile()
+        val writer = Thread { repeat(60) { add("Tea $it") } }
+        writer.start()
+        while (writer.isAlive) {
+            assertNull(save())
+            entries(documents.text(Backups.FILE_NAME))
+        }
+        writer.join()
+        assertNull(save())
+        assertEquals(first + (0 until 60).map { "Tea $it" }, entries(documents.text(Backups.FILE_NAME)))
+    }
+
+    @Test
+    fun forgettingWhileABackupIsBeingWritten() {
+        begin()
+        chooseFile()
+        add("Tea")
+        documents.beforeWriting = { backups.forget() }
+        save()
+        documents.beforeWriting = {}
+        assertEquals(Backups.State(), backups.state.value)
+        assertEquals(Backups.State(), Backups(app, app.repository).state.value)
+        assertTrue(app.contentResolver.persistedUriPermissions.isEmpty())
+        assertNull(app.getSystemService(JobScheduler::class.java).getPendingJob(7))
+        // The file stays: it is the person's.
+        assertEquals(first + "Tea", entries(documents.text(Backups.FILE_NAME)))
+    }
+
+    @Test
+    fun anotherPlaceChosenWhileTheOldOneIsBeingWritten() {
+        begin()
+        chooseFile()
+        add("Tea")
+        documents.put("other.json", "")
+        var chosen: kotlinx.coroutines.Job? = null
+        documents.beforeWriting = {
+            if (chosen == null) {
+                chosen = backups.choose(documents.document("other.json"), isFolder = false)
+                until("the new place") { backups.state.value.place?.name == "other.json" }
+            }
+        }
+        save()
+        runBlocking { chosen!!.join() }
+        assertEquals("other.json", backups.state.value.place?.name)
+        assertNull(backups.state.value.problem)
+        assertEquals("The new place never got a backup", first + "Tea", entries(documents.text("other.json")))
+    }
+
+    // ---- Copies on this phone ------------------------------------------------------
+
+    private fun copyText(copy: Backups.Copy) = GZIPInputStream(copy.file.inputStream()).use { it.readBytes() }.toString(Charsets.UTF_8)
+
+    private fun putCopy(date: String, text: String = "{}") {
+        val folder = File(app.filesDir, "copies").apply { mkdirs() }
+        GZIPOutputStream(File(folder, "copy-$date.json.gz").outputStream()).use { it.write(text.toByteArray()) }
+    }
+
+    @Test
+    fun aCopyOfEachDayIsKeptTheNewestTen() {
+        (1..12).forEach { putCopy(Dates.addDays(today, -it.toLong())) }
+        begin()
+        save()
+        val copies = backups.copies.value
+        assertEquals((0..9).map { Dates.addDays(today, -it.toLong()) }, copies.map { it.date })
+        assertEquals(first, entries(copyText(copies.first())))
+        add("Tea")
+        save()
+        assertEquals(first + "Tea", entries(copyText(backups.copies.value.first())))
+        assertEquals(10, backups.copies.value.size)
+    }
+
+    @Test
+    fun copiesFromADayWithAWrongClockDontPushOutTodays() {
+        (1..12).forEach { putCopy(Dates.addDays(today, 3000L + it)) }
+        begin()
+        save()
+        assertTrue(backups.copies.value.toString(), backups.copies.value.any { it.date == today })
+        assertEquals(10, File(app.filesDir, "copies").list()!!.size)
+    }
+
+    // ---- Restoring -----------------------------------------------------------------
+
+    private fun shape(data: LedgerData) = data.live().let { live -> live.accounts.map { it.name to it.openingBalance }.toSet() to live.transactions.map { Triple(it.description, it.amount, it.date) }.toSet() }
+
+    @Test
+    fun aRestoreCanBeTakenBackAndDoneAgain() {
+        val here = shape(begin())
+        val other = small().let { it.copy(accounts = it.accounts.take(1), transactions = listOf(entry("Dinner", 900_00L))) }
+        val text = Backup.write(other, today, System.currentTimeMillis(), "test")
+        assertNull(backups.restoredAt.value)
+        runBlocking { backups.restore(Backup.read(text) as Backup.Read.Ok) }
+        assertEquals(shape(other), shape(app.repository.data.value!!))
+        assertNotNull(backups.restoredAt.value)
+
+        assertTrue(runBlocking { backups.undoRestore() } is Backup.Read.Ok)
+        assertEquals(here, shape(app.repository.data.value!!))
+        // And back once more: the restored ledger was kept in its turn.
+        runBlocking { backups.undoRestore() }
+        assertEquals(shape(other), shape(app.repository.data.value!!))
+        // The same after Hisab was closed.
+        val later = Repository(app, app.preferences)
+        assertEquals(shape(other), shape(runBlocking { later.loaded() }))
+        assertNotNull(Backups(app, later).restoredAt.value)
+    }
+
+    @Test
+    fun aRestoreThatFailsChangesNothingAndCanStillBeUndoneOneStepBack() {
+        val here = shape(begin())
+        val other = small().let { it.copy(transactions = listOf(entry("Dinner", 900_00L))) }
+        runBlocking { backups.restore(Backup.read(Backup.write(other, today, System.currentTimeMillis(), "test")) as Backup.Read.Ok) }
+        // The phone's storage is full: undoing the restore fails half way.
+        Store(app).writableDatabase.use { it.execSQL("CREATE TRIGGER full BEFORE INSERT ON records BEGIN SELECT RAISE(ABORT, 'full'); END") }
+        assertTrue(runCatching { runBlocking { backups.undoRestore() } }.isFailure)
+        assertEquals(shape(other), shape(app.repository.data.value!!))
+        Store(app).writableDatabase.use { it.execSQL("DROP TRIGGER full") }
+        runBlocking { backups.undoRestore() }
+        assertEquals("What was here before the restore is lost", here, shape(app.repository.data.value!!))
+    }
+
+    @Test
+    fun noRoomForACopyIsSaidInPlainWordsAndChangesNothing() {
+        val here = begin()
+        // A folder where the copy's file should be: nothing can be written there.
+        File(app.filesDir, "before-restore.json.gz.present.part").mkdirs()
+        val other = Backup.read(Backup.write(small().copy(transactions = emptyList()), today, System.currentTimeMillis(), "test")) as Backup.Read.Ok
+        val error = runCatching { runBlocking { backups.restore(other) } }.exceptionOrNull()
+        assertEquals("There is no room on this phone to keep a copy of what is here now.", error?.message)
+        assertEquals(here, app.repository.data.value)
+    }
+}

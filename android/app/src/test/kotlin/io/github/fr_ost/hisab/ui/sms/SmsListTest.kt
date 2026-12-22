@@ -1,0 +1,633 @@
+package io.github.fr_ost.hisab.ui.sms
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import androidx.test.core.app.ApplicationProvider
+import io.github.fr_ost.hisab.HisabApplication
+import io.github.fr_ost.hisab.core.Account
+import io.github.fr_ost.hisab.core.AccountType
+import io.github.fr_ost.hisab.core.CategoryKind
+import io.github.fr_ost.hisab.core.Clock
+import io.github.fr_ost.hisab.core.Dates
+import io.github.fr_ost.hisab.core.Edits
+import io.github.fr_ost.hisab.core.EntryInput
+import io.github.fr_ost.hisab.core.EntryType
+import io.github.fr_ost.hisab.core.ExpenseScope
+import io.github.fr_ost.hisab.core.Ids
+import io.github.fr_ost.hisab.core.LedgerData
+import io.github.fr_ost.hisab.core.Transaction
+import io.github.fr_ost.hisab.core.sms.SmsImport
+import io.github.fr_ost.hisab.core.sms.SmsStatus
+import io.github.fr_ost.hisab.data.Outcome
+import io.github.fr_ost.hisab.data.WaitingSms
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** The list behind Import SMS, driven without a screen: reading, the person's changes, adding, and taking it back. */
+@RunWith(RobolectricTestRunner::class)
+class SmsListTest {
+    private val app get() = ApplicationProvider.getApplicationContext<Context>() as HisabApplication
+    private val today = Dates.today()
+    private val yesterday = Dates.addDays(today, -1)
+    private val page = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private lateinit var list: SmsList
+
+    private fun day(date: String) = date.split("-").reversed().joinToString("/")
+
+    /** bKash 2,537 − 2,000 − 37 = 500, as it says. */
+    private val cashOut = "Cash Out Tk 2,000.00 to 01912345678 successful. Fee Tk 37.00. Balance Tk 500.00. TrxID BIT9CD5E6F at ${day(yesterday)} 10:05"
+    private val payment = "Payment Tk 350.00 to Daraz (01712345678) successful. Balance Tk 150.00. TrxID BIU1EF7G8H at ${day(yesterday)} 12:00"
+    private val received = "You have received Tk 500.00 from 01812345678. Ref Lunch. Fee Tk 0.00. Balance Tk 650.00. TrxID BIU2EF7G8H at ${day(yesterday)} 15:30"
+    private val code = "Your bKash verification code is 493021. Do not share it with anyone."
+    private val balance = "Your bKash account balance is Tk 8,000.00."
+
+    private lateinit var cash: String
+    private lateinit var bkash: String
+
+    private fun account(name: String, type: AccountType, opening: Long = 0) =
+        Account(Ids.new(), name, type, "BDT", opening, Dates.addDays(today, -400), createdAt = System.currentTimeMillis())
+
+    @Before
+    fun begin() = runBlocking {
+        app.repository.loaded()
+        val wallet = account("bKash", AccountType.MOBILE_WALLET, 253_700)
+        val notes = account("Cash", AccountType.CASH, 100_000)
+        cash = notes.id
+        bkash = wallet.id
+        app.repository.commit(LedgerData(accounts = listOf(wallet, notes), categories = Edits.starterCategories(1)).let { it.accounts + it.categories })
+        list = SmsList(app.repository, app.preferences)
+        page.launch { list.follow() }
+        Unit
+    }
+
+    @After
+    fun end() = page.cancel()
+
+    private suspend fun shown(until: (SmsListState) -> Boolean = { true }): SmsListState = try {
+        withTimeout(20_000) { list.state.first { it.loaded && until(it) } }
+    } catch (e: Exception) {
+        throw AssertionError("The list never got there: ${list.state.value.messages.map { "${it.status} ${it.item.text.take(30)} ${it.item.issues} ${it.item.doubts} ${it.item.error}" }}", e)
+    }
+
+    private val entries: List<Transaction> get() = app.repository.data.value!!.live().transactions
+    private fun balanceOf(id: String) = app.repository.data.value!!.let { io.github.fr_ost.hisab.core.Ledger(it).balance(id, today) }
+    private fun keyOf(text: String) = SmsImport.fingerprint(text)
+    private fun waiting(text: String, sender: String = "bKash", minutesAgo: Long = 60) = WaitingSms(keyOf(text), text, sender, System.currentTimeMillis() - minutesAgo * 60_000)
+    private fun category(name: String) = app.repository.data.value!!.categories.first { it.kind == CategoryKind.EXPENSE && it.name == name }.id
+
+    private suspend fun tellsUndo(told: Told?): Told? = told!!.undo!!.invoke()
+
+    // ---- Reading ---------------------------------------------------------------
+
+    @Test
+    fun readsSeveralMessagesAndAddsNoneByItself() = runBlocking<Unit> {
+        val told = list.read(listOf(cashOut, payment, received, code, balance).joinToString("\n\n"), auto = false)
+        assertNull(told)
+        val state = shown { it.messages.size == 5 && it.result != null }
+        // In the order they were pasted.
+        assertEquals(listOf(cashOut, payment, received, code, balance), state.messages.map { it.item.text })
+        assertEquals(listOf(SmsStatus.READY, SmsStatus.READY, SmsStatus.READY, SmsStatus.IGNORED, SmsStatus.IGNORED), state.messages.map { it.status })
+        assertEquals("Read 5 messages · 1 to check · 1 not a transaction", state.result)
+        // The balance still has to be saved; the code needs nothing.
+        assertEquals(4, state.toReview)
+        assertEquals(listOf(cashOut, payment, received).map(::keyOf), state.ready)
+        // The newest message that reports a balance is held against Hisab's: 2,537 − 2,037 − 350 + 500.
+        assertTrue(state.messages[2].check!!.matches)
+        assertEquals(emptyList<Transaction>(), entries)
+    }
+
+    @Test
+    fun aNewerReadingIsOnTopAndTheSameMessageIsListedOnce() = runBlocking<Unit> {
+        list.read(cashOut, auto = false)
+        list.read("$payment\n\n${cashOut.uppercase()}", auto = false)
+        val state = shown { it.messages.size == 2 && it.turn == 2 && it.result != null }
+        assertEquals(listOf(payment, cashOut), state.messages.map { it.item.text })
+        assertEquals("Read 1 message · 1 already in the list", state.result)
+
+        val told = list.read(" $cashOut ", auto = true)
+        assertEquals("That message is already in the list below.", told!!.text)
+        // It is shown, and still not added.
+        assertEquals(keyOf(cashOut), shown { it.turn == 3 }.focus)
+        assertEquals(emptyList<Transaction>(), entries)
+        assertEquals("Paste a message first.", list.read("  \n ", auto = true)!!.text)
+    }
+
+    @Test
+    fun aPastedMessageThatThePhoneAlsoReceivedIsOneCard() = runBlocking<Unit> {
+        app.repository.bringBack(listOf(waiting(payment), waiting(cashOut, minutesAgo = 90)))
+        shown { it.messages.size == 2 }
+        list.read(cashOut, auto = false)
+        val state = shown { it.messages.size == 2 && it.messages[0].pasted }
+        assertEquals(listOf(cashOut, payment), state.messages.map { it.item.text })
+        assertEquals("bKash", state.messages[0].from!!.sender)
+        list.add(listOf(keyOf(cashOut)))
+        assertEquals(listOf(payment), app.repository.waiting.value.map { it.text })
+    }
+
+    // ---- Adding by itself ---------------------------------------------------------
+
+    @Test
+    fun addsWhatIsCertainAndTakesAllOfItBackAtOnce() = runBlocking<Unit> {
+        app.preferences.addsCertainSms.value = true
+        val told = list.read(listOf(cashOut, payment, received, code).joinToString("\n\n"), auto = true)!!
+        assertEquals("3 transactions added", told.text)
+        assertEquals("Balances updated from the SMS.", told.detail)
+        var state = shown { s -> s.messages.count { it.status == SmsStatus.ADDED } == 3 }
+        assertEquals("Read 4 messages · 3 added · 1 not a transaction", state.result)
+        assertEquals(0, state.toReview)
+        // The fee is an entry of its own.
+        assertEquals(4, entries.size)
+        assertEquals(65_000, balanceOf(bkash))
+        assertEquals(300_000, balanceOf(cash))
+        // The three balances agree with the entries: none of them needed a correction.
+        assertTrue(app.repository.book.first { it!!.entries.newest.size == 4 }!!.ledger.corrections.none { it.amount != 0L })
+
+        assertEquals("Undone", tellsUndo(told)!!.text)
+        assertEquals(emptyList<Transaction>(), entries)
+        assertEquals(253_700, balanceOf(bkash))
+        state = shown { it.ready.size == 3 }
+        // Taken back once is enough, and what the person took back isn't added by itself again.
+        assertNull(tellsUndo(told))
+        assertEquals("Those messages are already in the list below.", list.read("$cashOut\n\n$payment", auto = true)!!.text)
+        assertEquals(emptyList<Transaction>(), entries)
+    }
+
+    @Test
+    fun withTheSwitchOffNothingIsAddedWithoutATap() = runBlocking<Unit> {
+        app.preferences.addsCertainSms.value = false
+        assertNull(list.read("$cashOut\n\n$balance", auto = true))
+        assertEquals(2, shown { it.result != null }.toReview)
+        assertEquals(253_700, balanceOf(bkash))
+    }
+
+    @Test
+    fun messagesFromThePhoneAreNeverAddedWithoutATap() = runBlocking<Unit> {
+        app.preferences.addsCertainSms.value = true
+        app.repository.bringBack(listOf(waiting(payment, sender = "MYSHOP", minutesAgo = 5), waiting(cashOut, minutesAgo = 50)))
+        val state = shown { it.messages.size == 2 }
+        // The newest first, as they came.
+        assertEquals(listOf(payment, cashOut), state.messages.map { it.item.text })
+        assertEquals(SmsStatus.REVIEW, state.messages[0].status)
+        assertEquals(listOf("Hisab hasn't added a message from “MYSHOP” before."), state.messages[0].item.doubts)
+        assertEquals(SmsStatus.READY, state.messages[1].status)
+        list.read(received, auto = true)
+        shown { s -> s.messages.any { it.status == SmsStatus.ADDED } }
+        assertEquals(1, entries.size)
+        assertEquals(2, app.repository.waiting.value.size)
+    }
+
+    // ---- Adding, once -------------------------------------------------------------------
+
+    @Test
+    fun twoTapsAddOnce() = runBlocking<Unit> {
+        list.read(cashOut, auto = false)
+        val told = List(6) { async(Dispatchers.Default) { list.add(listOf(keyOf(cashOut))) } }.awaitAll().filterNotNull()
+        assertEquals("Transaction added", told.single().text)
+        assertEquals("৳2,000 · Cash out. Balance updated from the SMS.", told.single().detail)
+        assertEquals(2, entries.size)
+        // Nothing is left to add.
+        shown { it.messages.single().status == SmsStatus.ADDED }
+        assertNull(list.add(listOf(keyOf(cashOut))))
+    }
+
+    @Test
+    fun theSameMessageAgainIsAlreadyAdded() = runBlocking<Unit> {
+        list.read(cashOut, auto = false)
+        list.add(listOf(keyOf(cashOut)))
+        shown { it.hasFinished }
+        list.clearFinished()
+        shown { it.messages.isEmpty() }
+        list.read("  ${cashOut.replace(" ", "   ")}", auto = true)
+        val state = shown { it.messages.size == 1 && it.result != null }
+        assertEquals(SmsStatus.EXISTS, state.messages.single().status)
+        assertEquals("Read 1 message · 1 already added", state.result)
+        assertFalse(state.messages.single().canUndo)
+        assertEquals(2, entries.size)
+    }
+
+    @Test
+    fun undoneAndAddedAgain() = runBlocking<Unit> {
+        app.repository.bringBack(listOf(waiting(cashOut)))
+        val key = keyOf(cashOut)
+        shown { it.messages.size == 1 }
+        repeat(3) {
+            assertEquals("Transaction added", list.add(listOf(key))!!.text)
+            assertTrue(shown { it.messages.single().status == SmsStatus.ADDED }.messages.single().canUndo)
+            assertEquals(2, entries.size)
+            assertEquals(50_000, balanceOf(bkash))
+            assertEquals(emptyList<WaitingSms>(), app.repository.waiting.value)
+            assertEquals("Undone", list.undo(key)!!.text)
+            shown { !it.messages.single().finished }
+            assertEquals(emptyList<Transaction>(), entries)
+            assertEquals(253_700, balanceOf(bkash))
+            assertEquals(listOf(key), app.repository.waiting.value.map { it.fingerprint })
+        }
+    }
+
+    @Test
+    fun manyAtOnceInOneGoWithOneUndo() = runBlocking<Unit> {
+        val messages = (1..40).map { "Payment Tk ${100 + it}.00 to Shop $it (01712345678) successful. Balance Tk ${9_000 - it}.00. TrxID BIU1EF${1000 + it} at ${day(yesterday)} ${10 + it / 12}:${10 + it % 12}" }
+        app.preferences.trust("bKash", "bkash")
+        app.repository.bringBack(messages.mapIndexed { index, text -> waiting(text, minutesAgo = 500L - index) })
+        val state = shown { it.ready.size == 40 }
+        assertEquals(40, state.toReview)
+        val told = list.add(state.ready)!!
+        assertEquals("40 transactions added", told.text)
+        assertEquals(40, entries.size)
+        assertEquals(896_000, balanceOf(bkash))
+        assertNull(list.adding.value)
+        assertEquals(0, shown { s -> s.messages.all { it.status == SmsStatus.ADDED } }.toReview)
+        assertEquals("The messages are back on the list.", tellsUndo(told)!!.detail)
+        assertEquals(emptyList<Transaction>(), entries)
+        assertEquals(40, shown { it.ready.size == 40 }.messages.size)
+        assertEquals(40, app.repository.waiting.value.size)
+    }
+
+    @Test
+    fun theOneUndoLeavesOutWhatWasTakenBackAlready() = runBlocking<Unit> {
+        val told = list.run { read("$cashOut\n\n$payment", auto = false); add(listOf(keyOf(cashOut), keyOf(payment)))!! }
+        assertEquals(3, entries.size)
+        list.undo(keyOf(payment))
+        assertEquals(2, entries.size)
+        list.add(listOf(keyOf(payment)))
+        assertEquals(3, entries.size)
+        // The payment was added anew since: this Undo isn't about it.
+        tellsUndo(told)
+        assertEquals("Daraz", entries.single().description)
+    }
+
+    // ---- Accounts --------------------------------------------------------------------------
+
+    private val nagad = "Money Received.\nAmount: Tk 500.00\nSender: 01712345678\nRef: N/A\nTxnID: 73KQ1ZPL\nBalance: Tk 2,500.00\n${day(yesterday)} 11:20"
+
+    @Test
+    fun anAccountMadeForTheMessagesFindsThem() = runBlocking<Unit> {
+        app.preferences.addsCertainSms.value = true
+        list.read(nagad, auto = true)
+        var state = shown { it.accounts.isNotEmpty() && it.result != null }
+        val card = state.messages.single()
+        assertEquals(SmsStatus.REVIEW, card.status)
+        assertEquals(SmsImport.Missing.OWN, card.missing)
+        val found = state.accounts.single()
+        assertEquals("Nagad", found.suggestion.name)
+        assertEquals(1, found.messages)
+        // Before the message it held 2,000.
+        assertEquals(200_000, found.suggestion.openingBalance)
+
+        val told = list.addAccount(found.suggestion, found.currency)!!
+        assertEquals("Nagad added", told.text)
+        assertEquals("1 transaction added to it.", told.detail)
+        val made = app.repository.data.value!!.live().accounts.single { it.name == "Nagad" }
+        assertEquals(AccountType.MOBILE_WALLET, made.type)
+        assertEquals(250_000, balanceOf(made.id))
+        state = shown { it.messages.single().status == SmsStatus.ADDED && it.accounts.isEmpty() }
+
+        // Taken back: the entry and the account.
+        assertEquals("Undone", tellsUndo(told)!!.text)
+        assertEquals(emptyList<Transaction>(), entries)
+        assertTrue(app.repository.data.value!!.live().accounts.none { it.name == "Nagad" })
+        assertEquals(1, shown { it.messages.single().missing == SmsImport.Missing.OWN }.accounts.size)
+    }
+
+    @Test
+    fun anAccountMadeInTheSheetIsTheMessagesUnderAnyName() = runBlocking<Unit> {
+        app.preferences.addsCertainSms.value = true
+        list.read(nagad, auto = true)
+        shown { it.messages.size == 1 && it.result != null }
+        val mine = account("My other wallet", AccountType.MOBILE_WALLET, 200_000)
+        app.repository.commit(listOf(mine))
+        assertEquals("Transaction added", list.accountMade(mine.id, keyOf(nagad))!!.text)
+        assertEquals(mine.id, entries.single().accountId)
+        assertEquals(250_000, balanceOf(mine.id))
+    }
+
+    @Test
+    fun anAccountMadeMeanwhileDoesNotAddThePhonesMessages() = runBlocking<Unit> {
+        app.preferences.addsCertainSms.value = true
+        app.repository.bringBack(listOf(waiting(nagad, sender = "NAGAD")))
+        val state = shown { it.accounts.isNotEmpty() }
+        assertEquals("Your messages now find it.", list.addAccount(state.accounts.single().suggestion, "BDT")!!.detail)
+        assertNull(shown { it.messages.single().missing == null }.messages.single().missing)
+        assertEquals(emptyList<Transaction>(), entries)
+    }
+
+    @Test
+    fun anAccountPutAwayIsUsedAgain() = runBlocking<Unit> {
+        val old = account("Nagad", AccountType.MOBILE_WALLET, 200_000).copy(isActive = false)
+        app.repository.commit(listOf(old))
+        list.read(nagad, auto = false)
+        val card = shown { it.messages.size == 1 }.messages.single()
+        assertEquals(old.id, card.sleeping!!.id)
+        val told = list.addAccount(card.suggestion!!, "BDT")!!
+        assertEquals("Nagad is active again", told.text)
+        assertEquals(old.id, shown { it.messages.single().missing == null }.messages.single().item.draft.accountId)
+        tellsUndo(told)
+        assertFalse(app.repository.data.value!!.accounts.single { it.id == old.id }.isActive)
+    }
+
+    // ---- Recorded already ----------------------------------------------------------------------
+
+    private fun spend(amount: Long, description: String, accountId: String = bkash): Transaction {
+        val id = Ids.new()
+        val input = EntryInput(
+            type = EntryType.EXPENSE, amount = amount, accountId = accountId, toAccountId = null, categoryId = category("Other"), scope = ExpenseScope.PERSONAL,
+            countAsExpense = false, date = yesterday, time = null, description = description, notes = "", affectsBalance = true,
+        )
+        assertTrue(app.repository.edit { data -> listOf(Edits.addTransaction(data, input, Clock.now(), id, System.currentTimeMillis())) } is Outcome.Done)
+        return entries.single { it.id == id }
+    }
+
+    @Test
+    fun aRecordedOneIsShownBesideItAndCanBeLinked() = runBlocking<Unit> {
+        val typed = spend(35_000, "New shoes")
+        list.read(payment, auto = true)
+        val card = shown { it.messages.size == 1 }.messages.single()
+        assertEquals(SmsStatus.DUPLICATE, card.status)
+        assertEquals(typed.id, card.item.similar!!.id)
+        assertFalse(card.joins)
+        assertEquals(1, entries.size)
+
+        val told = list.add(listOf(card.key), sameAs = typed.id)!!
+        assertEquals("Linked to the recorded transaction", told.text)
+        assertEquals("Balance updated from the SMS.", told.detail)
+        val linked = entries.single()
+        assertEquals("New shoes", linked.description)
+        assertEquals("12:00", linked.time)
+        assertEquals(15_000, balanceOf(bkash))
+        assertEquals(SmsStatus.EXISTS, shown { it.messages.single().finished }.messages.single().status)
+
+        // Undone, the recorded one is as it was, not gone.
+        list.undo(card.key)
+        assertNull(entries.single().time)
+        assertNull(entries.single().smsKey)
+        assertEquals(218_700, balanceOf(bkash))
+        assertEquals(SmsStatus.DUPLICATE, shown { !it.messages.single().finished }.messages.single().status)
+    }
+
+    @Test
+    fun aSecondOneLikeItCanBeAddedAnyway() = runBlocking<Unit> {
+        spend(35_000, "New shoes")
+        list.read(payment, auto = false)
+        shown { it.messages.singleOrNull()?.status == SmsStatus.DUPLICATE }
+        // Not among those added in one go.
+        assertEquals(emptyList<String>(), list.state.value.ready)
+        assertEquals("Transaction added", list.add(listOf(keyOf(payment)), allowDuplicate = true)!!.text)
+        assertEquals(2, entries.size)
+    }
+
+    @Test
+    fun theTwoHalvesOfATransferBecomeOne() = runBlocking<Unit> {
+        val bank = account("City Bank 4567", AccountType.BANK, 5_000_000)
+        app.repository.commit(listOf(bank))
+        // The bank's side was recorded as spending; the wallet's says where it went.
+        spend(100_000, "Transfer", bank.id)
+        val addMoney = "Add Money Tk 1,000.00 from City Bank successful. Fee Tk 0.00. Balance Tk 3,537.00. TrxID BIU9EF7G8H at ${day(yesterday)} 12:05"
+        list.read(addMoney, auto = false)
+        val card = shown { it.messages.size == 1 }.messages.single()
+        assertEquals(EntryType.TRANSFER, card.item.draft.type)
+        assertEquals(SmsStatus.DUPLICATE, card.status)
+        assertTrue(card.joins)
+        assertEquals("The two are one transfer now", list.add(listOf(card.key), sameAs = card.item.similar!!.id)!!.text)
+        val transfer = entries.single()
+        assertEquals(EntryType.TRANSFER, transfer.type)
+        assertEquals(bank.id to bkash, transfer.accountId to transfer.toAccountId)
+        assertEquals(4_900_000, balanceOf(bank.id))
+        assertEquals(353_700, balanceOf(bkash))
+    }
+
+    // ---- Only a balance -----------------------------------------------------------------------------
+
+    @Test
+    fun aMessageThatOnlyReportsABalanceSetsIt() = runBlocking<Unit> {
+        list.read(balance, auto = false)
+        val card = shown { it.messages.size == 1 }.messages.single()
+        assertTrue(card.balanceOnly)
+        assertFalse(card.finished)
+        assertEquals(bkash to 800_000L, card.reported!!.let { it.first.id to it.second })
+        val told = list.add(listOf(card.key))!!
+        assertEquals("Balance updated from the SMS", told.text)
+        assertEquals(800_000, balanceOf(bkash))
+        assertTrue(shown { it.messages.single().finished }.messages.single().item.balanceSaved)
+        tellsUndo(told)
+        assertEquals(253_700, balanceOf(bkash))
+        assertFalse(shown { !it.messages.single().finished }.messages.single().item.balanceSaved)
+        // By itself when the person wants that.
+        list.skip(listOf(card.key))
+        shown { it.messages.isEmpty() }
+        app.preferences.addsCertainSms.value = true
+        assertEquals("Balance updated from the SMS", list.read(balance, auto = true)!!.text)
+        assertEquals("Read 1 message · 1 balance updated", shown { it.result != null }.result)
+        assertEquals(800_000, balanceOf(bkash))
+    }
+
+    @Test
+    fun aBalanceOfNoKnownAccountWaitsForOne() = runBlocking<Unit> {
+        list.read("Your account balance is Tk 8,000.00.", auto = true)
+        val card = shown { it.messages.size == 1 && it.result != null }.messages.single()
+        assertTrue(card.balanceOnly)
+        list.pickAccount(card, cash)
+        shown { it.messages.single().reported?.first?.id == cash }
+        list.add(listOf(card.key))
+        assertEquals(800_000, balanceOf(cash))
+    }
+
+    // ---- The person's changes ----------------------------------------------------------------------------
+
+    @Test
+    fun whatThePersonChangedIsKeptWhenTheLedgerChanges() = runBlocking<Unit> {
+        list.read("$cashOut\n\n$payment", auto = false)
+        var card = shown { it.messages.size == 2 }.messages[1]
+        list.pickCategory(card, category("Shopping"))
+        card = shown { it.messages[1].item.draft.categoryId == category("Shopping") }.messages[1]
+        list.pickScope(card, ExpenseScope.FAMILY)
+        list.change(keyOf(cashOut)) { it.copy(fee = "40", includeBalance = false) }
+        spend(1_200, "Tea", cash)
+        app.repository.commit(listOf(account("City Bank 4567", AccountType.BANK)))
+        val state = shown { s -> s.messages[0].item.fee?.amount == 4_000L && s.messages[1].item.draft.scope == ExpenseScope.FAMILY }
+        assertEquals(category("Shopping"), state.messages[1].item.draft.categoryId)
+        assertFalse(state.messages[0].item.includeBalance)
+        // A category deleted meanwhile gives way to what Hisab suggests: nothing points at something that is gone.
+        val shopping = app.repository.data.value!!.categories.single { it.id == category("Shopping") }
+        app.repository.commit(listOf(shopping.copy(isArchived = true)))
+        shown { it.messages[1].item.draft.categoryId.let { id -> id != null && id != shopping.id } }
+        list.add(list.state.value.ready)
+        assertEquals(listOf(4_000L, 35_000L, 200_000L), entries.filter { it.smsKey != null }.map { it.amount }.sorted())
+        assertEquals(ExpenseScope.FAMILY, entries.single { it.amount == 35_000L }.scope)
+        // The fee is 40, and the balance of the cash out was left out; the payment's own counts.
+        assertEquals(15_000, balanceOf(bkash))
+    }
+
+    @Test
+    fun checkedInTheSheetNothingIsDoubtedAnyMore() = runBlocking<Unit> {
+        // From a sender Hisab doesn't know yet.
+        app.repository.bringBack(listOf(waiting(payment, sender = "MYSHOP")))
+        val card = shown { it.messages.size == 1 }.messages.single()
+        assertEquals(SmsStatus.REVIEW, card.status)
+        list.change(card.key) { it.copy(form = card.form.copy(description = "Shoes"), checked = true) }
+        assertEquals(1, shown { it.messages.single().status == SmsStatus.READY }.ready.size)
+        list.add(listOf(card.key))
+        assertEquals("Shoes", entries.single().description)
+        // The next from there needs no look.
+        app.repository.bringBack(listOf(waiting(received, sender = "MYSHOP")))
+        shown { s -> s.messages.any { it.status == SmsStatus.READY } }
+    }
+
+    @Test
+    fun somethingElseCanBeReviewedAnyway() = runBlocking<Unit> {
+        val advert = "bKash offer! Get up to Tk 100 cashback on payment at Shwapno. Enjoy the campaign till Friday."
+        list.read(advert, auto = true)
+        val card = shown { it.messages.size == 1 && it.result != null }.messages.single()
+        assertEquals(SmsStatus.IGNORED, card.status)
+        assertTrue(card.finished)
+        assertNull(list.add(listOf(card.key)))
+        list.change(card.key) { it.copy(anyway = true) }
+        assertEquals(SmsStatus.REVIEW, shown { !it.messages.single().finished }.messages.single().status)
+    }
+
+    // ---- When it goes wrong ---------------------------------------------------------------------------------
+
+    @Test
+    fun aRefusedSaveStaysOnItsCardAndCanBeTriedAgain() = runBlocking<Unit> {
+        list.read("$cashOut\n\n$payment", auto = false)
+        val keys = shown { it.ready.size == 2 }.ready
+        // Something else holds the phone's storage: nothing can be written.
+        val lock = SQLiteDatabase.openDatabase(app.getDatabasePath("hisab.db").path, null, SQLiteDatabase.OPEN_READWRITE)
+        lock.beginTransaction()
+        try {
+            val told = list.add(keys)!!
+            assertEquals("2 couldn't be added", told.text)
+            assertNull(told.undo)
+            assertNull(list.add(keys.take(1)))
+        } finally {
+            lock.endTransaction()
+            lock.close()
+        }
+        val state = shown { s -> s.messages.all { it.status == SmsStatus.ERROR } }
+        assertTrue(state.messages[0].item.error!!.startsWith("Couldn't save"))
+        assertEquals(emptyList<Transaction>(), entries)
+        // Nothing is wrong with the messages themselves: they are still among those to add in one go.
+        assertEquals(keys, state.ready)
+        assertEquals("2 transactions added", list.add(keys)!!.text)
+        assertTrue(shown { s -> s.messages.all { it.status == SmsStatus.ADDED } }.messages.all { it.item.error == null })
+    }
+
+    @Test
+    fun whatIsMissingIsNamedAndNothingIsAdded() = runBlocking<Unit> {
+        list.read(payment, auto = false)
+        val card = shown { it.messages.size == 1 }.messages.single()
+        list.change(card.key) { it.copy(form = card.form.copy(amount = "0"), checked = true) }
+        val open = shown { it.ready.isEmpty() }.messages.single()
+        assertEquals(SmsStatus.REVIEW, open.status)
+        assertFalse(open.complete)
+        assertEquals(listOf("Enter an amount greater than zero."), open.remarks)
+        list.add(listOf(card.key))
+        assertEquals(SmsStatus.ERROR, shown { it.messages.single().item.error != null }.messages.single().status)
+        assertEquals(emptyList<Transaction>(), entries)
+        // Changing the card settles it.
+        list.change(card.key) { it.copy(form = it.form!!.copy(amount = "360")) }
+        assertEquals(36_000L, shown { it.ready.size == 1 }.messages.single().item.draft.amount)
+    }
+
+    // ---- Leaving messages out -----------------------------------------------------------------------------------
+
+    @Test
+    fun skippedMessagesGoAndComeBack() = runBlocking<Unit> {
+        app.repository.bringBack(listOf(waiting(payment)))
+        list.read("$cashOut\n\n$received", auto = false)
+        shown { it.messages.size == 3 }
+        val one = list.skip(listOf(keyOf(payment)))!!
+        assertEquals("Message skipped", one.text)
+        assertEquals(2, shown { it.messages.size == 2 }.messages.size)
+        assertEquals(emptyList<WaitingSms>(), app.repository.waiting.value)
+        tellsUndo(one)
+        assertEquals(1, app.repository.waiting.value.size)
+
+        val all = list.skip(shown { it.messages.size == 3 }.messages.map { it.key })!!
+        assertEquals("3 messages skipped", all.text)
+        shown { it.messages.isEmpty() }
+        tellsUndo(all)
+        assertEquals(listOf(cashOut, received, payment), shown { it.messages.size == 3 }.messages.map { it.item.text })
+    }
+
+    @Test
+    fun aSenderCanBeLeftOutAndTakenBack() = runBlocking<Unit> {
+        app.repository.bringBack(listOf(waiting(payment, sender = "SHOP"), waiting(received, sender = "SHOP", minutesAgo = 5), waiting(cashOut)))
+        shown { it.messages.size == 3 }
+        val told = list.ignoreSender("SHOP")
+        assertEquals("2 waiting messages are off the list.", told.detail)
+        assertEquals(listOf(cashOut), shown { it.messages.size == 1 }.messages.map { it.item.text })
+        assertTrue(app.preferences.ignores("SHOP"))
+        tellsUndo(told)
+        shown { it.messages.size == 3 }
+        assertFalse(app.preferences.ignores("SHOP"))
+    }
+
+    @Test
+    fun clearingLeavesWhatStillNeedsSomething() = runBlocking<Unit> {
+        list.read(listOf(cashOut, payment, code, balance).joinToString("\n\n"), auto = false)
+        shown { it.messages.size == 4 }
+        val told = list.add(listOf(keyOf(cashOut)))!!
+        shown { it.messages[0].finished }
+        list.clearFinished()
+        assertEquals(listOf(payment, balance), shown { it.messages.size == 2 }.messages.map { it.item.text })
+        // The message's Undo still works, and puts it back where it was.
+        tellsUndo(told)
+        assertEquals(listOf(cashOut, payment, balance), shown { it.messages.size == 3 }.messages.map { it.item.text })
+        assertEquals(emptyList<Transaction>(), entries)
+    }
+
+    @Test
+    fun anEntryDeletedElsewhereIsAMessageToReviewAgain() = runBlocking<Unit> {
+        list.read(payment, auto = false)
+        list.add(listOf(keyOf(payment)))
+        shown { it.messages.single().status == SmsStatus.ADDED }
+        app.repository.removeEntries(entries.map { it.id })
+        assertEquals(SmsStatus.READY, shown { !it.messages.single().finished }.messages.single().status)
+        assertEquals("Transaction added", list.add(listOf(keyOf(payment)))!!.text)
+        assertEquals(1, entries.size)
+    }
+
+    // ---- Many -------------------------------------------------------------------------------------------------------
+
+    @Test
+    fun aLongListAppearsAsItIsRead() = runBlocking<Unit> {
+        page.cancel()
+        val messages = (1..400).map { "Payment Tk ${100 + it}.00 to Shop $it (01712345678) successful. Balance Tk ${90_000 - it}.00. TrxID BIU1EF${1000 + it} at ${day(yesterday)} 10:${10 + it % 50}" }
+        app.repository.bringBack(messages.mapIndexed { index, text -> waiting(text, minutesAgo = 1_000L - index) })
+        val sizes = mutableListOf<Int>()
+        val again = SmsList(app.repository, app.preferences)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        scope.launch { again.state.collect { sizes += it.messages.size } }
+        val begin = System.nanoTime()
+        scope.launch { again.follow() }
+        withTimeout(60_000) { again.state.first { it.loaded && it.messages.size == 400 } }
+        println("400 messages: ${(System.nanoTime() - begin) / 1_000_000} ms, in steps of $sizes")
+        // Once read, a change is worked out from what is known.
+        val changed = System.nanoTime()
+        again.change(keyOf(messages[0])) { it.copy(includeBalance = false) }
+        withTimeout(10_000) { again.state.first { state -> state.messages.any { !it.item.includeBalance } } }
+        println("one change: ${(System.nanoTime() - changed) / 1_000_000} ms")
+        delay(10)
+        scope.cancel()
+        assertNotNull(again.state.value.lastAdded.let { it == null })
+    }
+}

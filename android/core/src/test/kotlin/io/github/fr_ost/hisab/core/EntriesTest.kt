@@ -127,6 +127,19 @@ class EntriesTest {
     }
 
     @Test
+    fun findsWhatWasAddedFromAnSms() {
+        val f = Fixture()
+        val cash = f.account("Cash", tk("10000"))
+        f.expense(cash, tk("120"), "2026-09-10")
+        f.add(f.data.transactions.single().copy(id = "sms", smsKey = "sms:abc:0", createdAt = 9))
+        val entries = Entries(f.data)
+        assertEquals(listOf("sms"), entries.select(EntryFilter(fromSms = true), Conversion.only("BDT")).map { it.id })
+        assertEquals(2, entries.select(EntryFilter(), Conversion.only("BDT")).size)
+        assertEquals(1, EntryFilter(fromSms = true).count)
+        assertEquals(EntryFilter(), EntryFilter(fromSms = true).cleared())
+    }
+
+    @Test
     fun filtersKnowTheMonthOrYearTheyCover() {
         assertEquals("2026-02", EntryFilter().inMonth("2026-02").month)
         assertEquals(2026, EntryFilter().inYear(2026).year)

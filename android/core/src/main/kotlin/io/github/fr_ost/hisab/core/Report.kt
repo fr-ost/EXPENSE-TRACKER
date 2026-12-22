@@ -34,7 +34,7 @@ data class Report(
     /** Other currencies counted, at these rates (main-currency units for one). */
     val rates: List<Pair<String, String>>,
     val summary: PeriodSummary,
-    /** Year reports: one point a month (the current year up to this month). */
+    /** Year reports: one point a month (the current year up to this month, or the last one with entries). */
     val months: List<MonthPoint>,
     /** Month reports: spending on each day. */
     val daily: List<Pair<String, Long>>,
@@ -45,13 +45,17 @@ data class Report(
     /** Accounts used in the period, active ones, and any that isn't empty. */
     val accounts: List<AccountActivity>,
     val highestMonth: MonthPoint?,
+    /** From what you had at the start to what you had at the end. */
+    val statement: Statement,
+    /** Entries in the period, whatever they are and whatever their currency. */
+    val count: Int,
 ) {
     val from: String get() = period.from
     val to: String get() = period.to
     val title: String get() = if (period is ReportPeriod.Month) "Monthly report — $label" else "Annual report — $label"
 
     /** Nothing at all was recorded in the period. */
-    val isEmpty: Boolean get() = summary.income == 0L && summary.expenses == 0L && summary.transferCount == 0 && summary.adjustments == 0L
+    val isEmpty: Boolean get() = count == 0 && summary.adjustments == 0L
 
     companion object {
         fun build(analytics: Analytics, period: ReportPeriod, fx: Conversion, today: String): Report {
@@ -59,9 +63,11 @@ data class Report(
             val to = period.to
             val thisMonth = Dates.monthOf(today)
             val yearToDate = period is ReportPeriod.Year && from.take(4) == today.take(4)
+            val dates = analytics.dates(from, to)
             val months = if (period is ReportPeriod.Year) {
-                val last = Dates.monthOf(to)
-                analytics.monthlySeries(Dates.monthOf(from), if (yearToDate) Dates.min(last, thisMonth) else last, fx)
+                // Later months only when something is dated in them already, so the months add up to the year.
+                val last = if (yearToDate) dates.fold(thisMonth) { latest, date -> Dates.max(latest, Dates.monthOf(date)) } else Dates.monthOf(to)
+                analytics.monthlySeries(Dates.monthOf(from), last, fx)
             } else {
                 emptyList()
             }
@@ -82,6 +88,8 @@ data class Report(
                 scopeCategories = ExpenseScope.entries.associateWith { analytics.categoryTotals(from, to, fx, CategoryKind.EXPENSE, it) },
                 accounts = analytics.accountActivity(from, to).filter { it.account.isActive || it.transactionCount > 0 || it.opening != 0L || it.closing != 0L },
                 highestMonth = months.filter { it.expenses > 0 }.maxWithOrNull(compareBy<MonthPoint> { it.expenses }.thenByDescending { it.month }),
+                statement = analytics.statement(from, to, fx),
+                count = dates.size,
             )
         }
     }

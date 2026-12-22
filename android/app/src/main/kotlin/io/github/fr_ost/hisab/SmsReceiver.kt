@@ -5,9 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Telephony
 import io.github.fr_ost.hisab.phone.SmsReading
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import io.github.fr_ost.hisab.phone.work
 
 /**
  * Every SMS the phone receives passes through here while automatic reading
@@ -20,25 +18,14 @@ class SmsReceiver : BroadcastReceiver() {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
         val app = context.applicationContext as HisabApplication
         if (!app.preferences.readsSms.value) return
-        val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent).orEmpty().mapNotNull { part ->
+        val now = System.currentTimeMillis()
+        // A message in several parts comes with all of them at once.
+        val parts = runCatching { Telephony.Sms.Intents.getMessagesFromIntent(intent) }.getOrNull().orEmpty().mapNotNull { part ->
             val body = part?.messageBody ?: return@mapNotNull null
             val sender = part.originatingAddress ?: part.displayOriginatingAddress ?: return@mapNotNull null
-            IncomingSms(sender, body, part.timestampMillis.takeIf { it > 0 } ?: System.currentTimeMillis())
+            IncomingSms(sender, body, SmsReading.moment(part.timestampMillis, now))
         }
         val messages = SmsFilter.join(parts).filter { SmsFilter.reads(it.sender, it.body) }
-        if (messages.isEmpty()) return
-
-        // A moment's work, off the main thread.
-        val pending = goAsync()
-        CoroutineScope(Dispatchers.Default).launch {
-            try {
-                SmsReading.read(app, messages)
-            } catch (_: Exception) {
-                // Nothing was saved (the phone's storage is full, say). The message is still in
-                // the inbox: SmsReading.catchUp reads it the next time Hisab opens.
-            } finally {
-                pending.finish()
-            }
-        }
+        if (messages.isNotEmpty()) work(app) { SmsReading.arrived(app, messages) }
     }
 }

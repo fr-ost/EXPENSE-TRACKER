@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 
 package io.github.fr_ost.hisab.ui.kit
 
@@ -7,9 +7,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -53,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -83,11 +87,22 @@ import java.time.LocalDate
 // a hint or what is wrong under it, as on the website.
 
 @Composable
-private fun FieldLabel(label: String?, optional: Boolean) {
+private fun FieldLabel(label: String?, optional: Boolean, end: (@Composable () -> Unit)? = null) {
     if (label == null) return
-    Row(Modifier.padding(bottom = 6.dp)) {
-        Text(label, style = Hisab.type.label, color = Hisab.colors.text)
-        if (optional) Text(" (optional)", style = Hisab.type.small, color = Hisab.colors.textTertiary)
+    val words = @Composable {
+        Row {
+            Text(label, style = Hisab.type.label, color = Hisab.colors.text)
+            if (optional) Text(" (optional)", style = Hisab.type.small, color = Hisab.colors.textTertiary)
+        }
+    }
+    if (end == null) {
+        Box(Modifier.padding(bottom = 6.dp)) { words() }
+    } else {
+        // With large letters the end goes on a line of its own.
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+            words()
+            end()
+        }
     }
 }
 
@@ -271,6 +286,7 @@ fun AmountHero(
     signed: Boolean = false,
     focusRequester: FocusRequester = remember { FocusRequester() },
     trailing: (@Composable () -> Unit)? = null,
+    color: Color = Hisab.colors.text,
 ) {
     val c = Hisab.colors
     val grouping = LocalGrouping.current
@@ -308,7 +324,7 @@ fun AmountHero(
                             if (error != null) error(error)
                         },
                         singleLine = true,
-                        textStyle = style.copy(color = c.text),
+                        textStyle = style.copy(color = color),
                         cursorBrush = SolidColor(c.accent),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }),
@@ -346,17 +362,24 @@ fun SelectInput(
     detail: String? = null,
     trailingIcon: ImageVector = Lucide.ChevronDown,
     onClear: (() -> Unit)? = null,
+    /** What stands at the end of the label's line: quick choices. */
+    labelEnd: (@Composable () -> Unit)? = null,
 ) {
     val c = Hisab.colors
+    val focus = LocalFocusManager.current
     Column(modifier.fillMaxWidth()) {
-        FieldLabel(label, optional)
+        FieldLabel(label, optional, labelEnd)
         Row(
             Modifier
                 .fillMaxWidth()
                 .clip(Hisab.control)
                 .background(c.surface)
                 .border(if (error != null) 1.5.dp else 1.dp, if (error != null) c.negative else c.borderStrong, Hisab.control)
-                .clickable(role = Role.DropdownList, onClick = onClick)
+                .clickable(role = Role.DropdownList) {
+                    // A keyboard left open would come back when what opens now closes.
+                    focus.clearFocus()
+                    onClick()
+                }
                 .semantics {
                     contentDescription = listOfNotNull(label, value ?: placeholder, detail).joinToString(", ")
                     if (error != null) error(error)

@@ -10,7 +10,6 @@ import io.github.fr_ost.hisab.core.Dates
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
-import kotlinx.coroutines.launch
 
 /**
  * The daily reminder, at the time the person chose. Said only on a day
@@ -18,43 +17,60 @@ import kotlinx.coroutines.launch
  * minute, so the phone can sleep.
  */
 object Reminder {
+    /** Set it for the next time it is due, or not at all when it is off. */
     fun schedule(context: Context) {
         val app = context.applicationContext as HisabApplication
         val alarms = app.getSystemService(AlarmManager::class.java) ?: return
-        val intent = PendingIntent.getBroadcast(app, 0, Intent(app, ReminderReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val time = app.preferences.reminder.value?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+        fun alarm(kind: Int) = PendingIntent.getBroadcast(app, kind, Intent(app, ReminderReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val time = timeOf(app)
         if (time == null) {
-            alarms.cancel(intent)
+            alarms.cancel(alarm(SOON))
+            alarms.cancel(alarm(ASLEEP))
             return
         }
         val zone = ZoneId.systemDefault()
-        val now = System.currentTimeMillis()
-        val today = LocalDate.now(zone).atTime(time).atZone(zone).toInstant().toEpochMilli()
-        val next = if (today > now + 30_000) today else LocalDate.now(zone).plusDays(1).atTime(time).atZone(zone).toInstant().toEpochMilli()
-        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, intent)
+        fun at(day: LocalDate) = day.atTime(time).atZone(zone).toInstant().toEpochMilli()
+        val today = LocalDate.now(zone)
+        val next = if (at(today) > System.currentTimeMillis()) at(today) else at(today.plusDays(1))
+        // Within a quarter of an hour. A phone in deep sleep holds that one back; the second gets
+        // through then, but alone it could be hours late. Whichever comes first sets both anew.
+        alarms.setWindow(AlarmManager.RTC_WAKEUP, next, 15 * 60_000L, alarm(SOON))
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, alarm(ASLEEP))
     }
+
+    internal fun timeOf(app: HisabApplication): LocalTime? = app.preferences.reminder.value?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+
+    private const val SOON = 0
+    private const val ASLEEP = 1
 }
 
-/** The reminder's time has come, or the phone restarted (alarms don't survive that). */
+/** The reminder's time has come; or the phone was started, or its clock or time zone changed, which move that time. */
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as HisabApplication
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
-            app.preferences.unlockedAt = System.currentTimeMillis()
-            Reminder.schedule(app)
-            return
+        // First of all: whatever goes wrong now, it comes again tomorrow.
+        Reminder.schedule(app)
+        when (intent.action) {
+            null -> work(app) { remind(app) }
+            Intent.ACTION_BOOT_COMPLETED -> app.preferences.unlockedAt = System.currentTimeMillis()
+            Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> HomeWidget.refresh(this, app)
         }
-        val pending = goAsync()
-        app.scope.launch {
-            try {
-                val today = Dates.today()
-                val live = app.repository.loaded().live()
-                val recorded = live.transactions.any { it.smsKey == null && it.recurringId == null && Dates.local(it.createdAt).first == today }
-                if (!recorded && live.accounts.isNotEmpty()) Notifier(app).reminder()
-                Reminder.schedule(app)
-            } finally {
-                pending.finish()
-            }
-        }
+    }
+
+    private suspend fun remind(app: HisabApplication) {
+        val time = Reminder.timeOf(app) ?: return
+        // It can come a little late: past midnight it is still about the day before.
+        val today = Dates.today()
+        val day = if (LocalTime.now() < time) Dates.addDays(today, -1) else today
+        // Once a day at this time, though two alarms are set for it.
+        if (app.preferences.recall(SAID) == "$day $time" || !app.repository.ready()) return
+        app.preferences.remember(SAID, "$day $time")
+        val live = app.repository.loaded().live()
+        val recorded = live.transactions.any { it.smsKey == null && it.recurringId == null && Dates.local(it.createdAt).first == day }
+        if (!recorded && live.accounts.isNotEmpty()) Notifier(app).reminder()
+    }
+
+    private companion object {
+        const val SAID = "reminder.said"
     }
 }

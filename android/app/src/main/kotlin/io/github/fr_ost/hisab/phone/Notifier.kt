@@ -18,8 +18,9 @@ import io.github.fr_ost.hisab.AppLock
 import io.github.fr_ost.hisab.HisabApplication
 import io.github.fr_ost.hisab.MainActivity
 import io.github.fr_ost.hisab.R
+import io.github.fr_ost.hisab.core.Words
 import io.github.fr_ost.hisab.core.sms.Received
-import kotlinx.coroutines.launch
+import io.github.fr_ost.hisab.data.Outcome
 
 /**
  * What Hisab tells the person while it isn't open: each transaction it added
@@ -57,18 +58,23 @@ class Notifier(context: Context) {
         val added = outcomes.filter { it is Received.Added || it is Received.Balance }
         if (added.isEmpty()) return
         if (added.size > 3) {
-            val title = "${added.size} transactions added from SMS"
+            val balances = added.count { it is Received.Balance }
+            val title = when (balances) {
+                0 -> "${added.size} transactions added from SMS"
+                added.size -> "$balances balances updated from SMS"
+                else -> "${Words.count(added.size - balances, "transaction")} and ${Words.count(balances, "balance")} added from SMS"
+            }
             val lines = NotificationCompat.InboxStyle().setBigContentTitle(title)
             added.take(6).forEach { lines.addLine(if (it is Received.Added) it.title else (it as Received.Balance).title) }
-            val notification = base(ADDED, title, null, OPEN_ACTIVITY).setGroup(ADDED)
-            post(idOf(added.last()), (if (discreet) notification else notification.setStyle(lines)).build())
+            val notification = base(ADDED, title, null, if (balances == added.size) OPEN_ACCOUNTS else OPEN_ACTIVITY, hidden = title)
+            post(idOf(added.last()), (if (discreet) notification else notification.setStyle(lines)).setGroup(ADDED).build())
         } else {
             for (outcome in added) {
                 val id = idOf(outcome)
                 val notification = when (outcome) {
-                    is Received.Added -> base(ADDED, outcome.title, outcome.detail.ifEmpty { null }, outcome.ids.firstOrNull()?.let { "entry:$it" } ?: OPEN_ACTIVITY)
+                    is Received.Added -> base(ADDED, outcome.title, outcome.detail.ifEmpty { null }, outcome.ids.firstOrNull()?.let { "entry:$it" } ?: OPEN_ACTIVITY, "A transaction was added from an SMS")
                         .addAction(0, "Undo", undo(id, outcome.ids))
-                    is Received.Balance -> base(ADDED, outcome.title, outcome.detail.ifEmpty { null }, OPEN_ACCOUNTS)
+                    is Received.Balance -> base(ADDED, outcome.title, outcome.detail.ifEmpty { null }, OPEN_ACCOUNTS, "A balance was updated from an SMS")
                     else -> continue
                 }
                 post(id, notification.setGroup(ADDED).build())
@@ -81,8 +87,18 @@ class Notifier(context: Context) {
     /** The same message always has the same notification. */
     private fun idOf(outcome: Received): Int = FIRST_ADDED + (outcome.records.firstOrNull()?.id.hashCode() and 0x3fffffff)
 
-    /** Hisab is open: what it added is in front of the person. */
-    fun seen() = system.activeNotifications.filter { it.id == SUMMARY || it.id >= FIRST_ADDED }.forEach { manager.cancel(it.id) }
+    /** What this one told of was taken back: it goes, and with the last of them the one that stands for them all. */
+    fun undone(id: Int) {
+        manager.cancel(id)
+        // Android may still list the one that is just going.
+        if (system.activeNotifications.none { it.id >= FIRST_ADDED && it.id != id }) manager.cancel(SUMMARY)
+    }
+
+    /** Hisab is open: what it added, the budgets and the reminder are in front of the person. Messages still wait. */
+    fun seen() = system.activeNotifications.filter { it.id != WAITING }.forEach { manager.cancel(it.id) }
+
+    /** Nothing Hisab has said stays. */
+    fun clear() = manager.cancelAll()
 
     /** Messages wait on Import SMS, and new ones have joined them. */
     fun waiting(count: Int) {
@@ -98,7 +114,7 @@ class Notifier(context: Context) {
     private fun waitingNotification(count: Int) =
         base(ATTENTION, if (count == 1) "1 SMS needs a look" else "$count SMS need a look", "Hisab couldn't add ${if (count == 1) "it" else "them"} by itself. Tap to review.", OPEN_SMS)
 
-    fun budget(id: Int, title: String, detail: String) = post(id, base(BUDGETS, title, detail, OPEN_BUDGETS).build())
+    fun budget(id: Int, title: String, detail: String) = post(id, base(BUDGETS, title, detail, OPEN_BUDGETS, "One of your budgets is nearly or fully used").build())
 
     fun reminder() = post(REMIND, base(REMINDER, "Record today's spending", "A minute now keeps your balances right.", OPEN_NEW).build())
 
@@ -109,16 +125,15 @@ class Notifier(context: Context) {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun base(channel: String, title: String, detail: String?, open: String): NotificationCompat.Builder {
+    /** `hidden`: what it says where amounts and names must not show; null for one that gives nothing away. */
+    private fun base(channel: String, title: String, detail: String?, open: String, hidden: String? = null): NotificationCompat.Builder {
         val builder = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(ContextCompat.getColor(context, R.color.emerald))
             .setContentIntent(MainActivity.pending(context, open))
             .setAutoCancel(true)
             .setCategory(if (channel == REMINDER) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_STATUS)
-        // The reminder and the count of messages give nothing away.
-        if (channel == REMINDER || channel == ATTENTION) return builder.setContentTitle(title).setContentText(detail)
-        val hidden = if (channel == ADDED) "A transaction was added from an SMS" else "One of your budgets is nearly or fully used"
+        if (hidden == null) return builder.setContentTitle(title).setContentText(detail)
         if (discreet) return builder.setContentTitle(hidden)
         // What a locked phone shows instead, when its owner hides sensitive notifications there.
         val public = NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.ic_notification).setContentTitle(hidden).build()
@@ -148,21 +163,14 @@ class Notifier(context: Context) {
     }
 }
 
-/** "Undo" on a notification: the entries made from that message go again. */
+/** "Undo" on a notification: the entries made from that message go again, whatever they have become. Hisab needn't be open. */
 class UndoReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as HisabApplication
         val ids = intent.getStringArrayExtra(ENTRIES)?.toList().orEmpty()
-        NotificationManagerCompat.from(context).cancel(intent.getIntExtra(NOTIFICATION, 0))
-        val pending = goAsync()
-        app.scope.launch {
-            try {
-                app.repository.loaded()
-                app.repository.removeEntries(ids)
-            } finally {
-                pending.finish()
-            }
-        }
+        val notification = intent.getIntExtra(NOTIFICATION, 0)
+        // Where it can't be done (the phone is full), the notification stays, to be tapped again.
+        work(app) { if (app.repository.ready() && app.repository.removeEntries(ids) is Outcome.Done) Notifier(app).undone(notification) }
     }
 
     companion object {

@@ -7,6 +7,7 @@ import android.database.DefaultDatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.core.database.sqlite.transaction
+import io.github.fr_ost.hisab.IncomingSms
 import io.github.fr_ost.hisab.core.Account
 import io.github.fr_ost.hisab.core.Budget
 import io.github.fr_ost.hisab.core.Category
@@ -23,15 +24,21 @@ import kotlinx.serialization.json.Json
 /** A message waiting on Import SMS: its fingerprint (SmsImport.fingerprint), text, sender and when it came. */
 data class WaitingSms(val fingerprint: String, val text: String, val sender: String, val receivedAt: Long)
 
+/** A message that has just come, kept under `id` until it has been read. */
+class ArrivedSms(val id: Long, val message: IncomingSms)
+
 /**
  * Where everything recorded lives on the phone: one table of records, each
  * kept as JSON under its kind and id (a deleted one as an empty tombstone),
  * read once at start and kept in memory; each change is written here as it
- * happens. Beside it, the messages waiting on Import SMS and the
- * fingerprints of those the person skipped, so they don't come back.
+ * happens. Beside it, the messages waiting on Import SMS, the fingerprints
+ * of those the person skipped, so they don't come back, and for a moment
+ * the messages that have just come. One thing happens in it at a time.
  */
-class Store(context: Context) : SQLiteOpenHelper(context.applicationContext, NAME, null, 3, KeepDamaged(context.applicationContext)) {
-    private val file: File = context.applicationContext.getDatabasePath(NAME)
+class Store private constructor(context: Context, private val damage: Damage) : SQLiteOpenHelper(context, NAME, null, 4, damage) {
+    constructor(context: Context) : this(context.applicationContext, Damage(context.applicationContext.getDatabasePath(NAME)))
+
+    private val file: File get() = damage.file
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -40,11 +47,13 @@ class Store(context: Context) : SQLiteOpenHelper(context.applicationContext, NAM
         )
         createInbox(db)
         createSkipped(db)
+        createArrived(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createInbox(db)
         if (oldVersion < 3) createSkipped(db)
+        if (oldVersion < 4) createArrived(db)
     }
 
     /**
@@ -62,6 +71,44 @@ class Store(context: Context) : SQLiteOpenHelper(context.applicationContext, NAM
         db.execSQL("CREATE TABLE IF NOT EXISTS skipped (fingerprint TEXT PRIMARY KEY)")
     }
 
+    /** Messages that have just come: here only until they have been read, usually for less than a second. */
+    private fun createArrived(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS arrived (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, sender TEXT NOT NULL, received_at INTEGER NOT NULL)")
+    }
+
+    // ---- Messages --------------------------------------------------------------
+
+    /** Keep messages that have just come until they are read (`read`), whatever happens to Hisab meanwhile. */
+    @Synchronized
+    fun arrive(messages: List<IncomingSms>) {
+        writableDatabase.transaction {
+            for (message in messages) {
+                val values = ContentValues().apply {
+                    put("text", message.body)
+                    put("sender", message.sender)
+                    put("received_at", message.receivedAt)
+                }
+                insertOrThrow("arrived", null, values)
+            }
+        }
+    }
+
+    /** Messages that came and haven't been read, in the order they came. */
+    @Synchronized
+    fun arrived(): List<ArrivedSms> {
+        val found = mutableListOf<ArrivedSms>()
+        readableDatabase.rawQuery("SELECT id, sender, text, received_at FROM arrived ORDER BY id LIMIT $AT_ONCE", null).use { cursor ->
+            while (cursor.moveToNext()) found += ArrivedSms(cursor.getLong(0), IncomingSms(cursor.getString(1), cursor.getString(2), cursor.getLong(3)))
+        }
+        return found
+    }
+
+    @Synchronized
+    fun read(messages: List<ArrivedSms>) {
+        writableDatabase.transaction { for (message in messages) delete("arrived", "id = ?", arrayOf(message.id.toString())) }
+    }
+
+    @Synchronized
     fun waiting(): List<WaitingSms> {
         val found = mutableListOf<WaitingSms>()
         readableDatabase.rawQuery("SELECT fingerprint, text, sender, received_at FROM inbox ORDER BY received_at DESC", null).use { cursor ->
@@ -71,46 +118,59 @@ class Store(context: Context) : SQLiteOpenHelper(context.applicationContext, NAM
     }
 
     /** Keep a message for the person, once; beyond `MAX_WAITING` the oldest give way. */
-    fun keep(message: WaitingSms) {
-        writableDatabase.transaction {
-            val values = ContentValues().apply {
-                put("fingerprint", message.fingerprint)
-                put("text", message.text)
-                put("sender", message.sender)
-                put("received_at", message.receivedAt)
-            }
-            insertWithOnConflict("inbox", null, values, SQLiteDatabase.CONFLICT_IGNORE)
-            execSQL(
-                "DELETE FROM inbox WHERE fingerprint NOT IN (SELECT fingerprint FROM inbox ORDER BY received_at DESC LIMIT $MAX_WAITING)",
-            )
+    @Synchronized
+    fun keep(message: WaitingSms) = writableDatabase.transaction { put(message) }
+
+    private fun SQLiteDatabase.put(message: WaitingSms) {
+        val values = ContentValues().apply {
+            put("fingerprint", message.fingerprint)
+            put("text", message.text)
+            put("sender", message.sender)
+            put("received_at", message.receivedAt)
         }
+        insertWithOnConflict("inbox", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+        execSQL("DELETE FROM inbox WHERE fingerprint NOT IN (SELECT fingerprint FROM inbox ORDER BY received_at DESC LIMIT $MAX_WAITING)")
+    }
+
+    private fun SQLiteDatabase.putSkipped(fingerprint: String) {
+        insertWithOnConflict("skipped", null, ContentValues().apply { put("fingerprint", fingerprint) }, SQLiteDatabase.CONFLICT_IGNORE)
     }
 
     /** These messages no longer wait; `skip`: the person doesn't want them, so they aren't offered again. */
+    @Synchronized
     fun forget(fingerprints: Collection<String>, skip: Boolean = false) {
         if (fingerprints.isEmpty()) return
         writableDatabase.transaction {
             for (fingerprint in fingerprints) {
                 delete("inbox", "fingerprint = ?", arrayOf(fingerprint))
-                if (skip) insertWithOnConflict("skipped", null, ContentValues().apply { put("fingerprint", fingerprint) }, SQLiteDatabase.CONFLICT_IGNORE)
+                if (skip) putSkipped(fingerprint)
             }
         }
     }
 
     /** Skipped by mistake: it may come back. */
+    @Synchronized
     fun unskip(fingerprints: Collection<String>) {
         writableDatabase.transaction { for (fingerprint in fingerprints) delete("skipped", "fingerprint = ?", arrayOf(fingerprint)) }
     }
 
+    @Synchronized
     fun skipped(): Set<String> {
         val found = HashSet<String>()
         readableDatabase.rawQuery("SELECT fingerprint FROM skipped", null).use { cursor -> while (cursor.moveToNext()) found += cursor.getString(0) }
         return found
     }
 
-    /** What was read, and how many records couldn't be (kept as they are, but missing from the screens). */
-    class Loaded(val data: LedgerData, val unreadable: Int)
+    // ---- The ledger ------------------------------------------------------------
 
+    /**
+     * What was read, and how many records couldn't be (kept as they are, but
+     * missing from the screens). `begunAfresh`: the file was damaged, and this
+     * is what the new one holds.
+     */
+    class Loaded(val data: LedgerData, val unreadable: Int, val begunAfresh: Boolean)
+
+    @Synchronized
     fun load(): Loaded {
         val rows = mutableMapOf<String, MutableList<String>>()
         var unreadable = 0
@@ -131,20 +191,47 @@ class Store(context: Context) : SQLiteOpenHelper(context.applicationContext, NAM
             rates = decode(RATE) { json.decodeFromString(Rate.serializer(), it) },
             recurring = decode(RECURRING) { json.decodeFromString(Recurring.serializer(), it) },
         )
-        return Loaded(data, unreadable)
+        return Loaded(data, unreadable, damage.found).also { damage.found = false }
     }
 
+    @Synchronized
     fun save(records: List<Synced>) {
         if (records.isEmpty()) return
         writableDatabase.transaction { put(records) }
     }
 
     /** These records and no others (a backup restored): all of them or none. */
+    @Synchronized
     fun replaceAll(records: List<Synced>) {
         writableDatabase.transaction {
             delete("records", null, null)
             put(records)
         }
+    }
+
+    /**
+     * The file turned out to be damaged while Hisab was running, and a new one
+     * has been begun that lacks everything read so far: write it all (`begin`).
+     */
+    val begunAfresh: Boolean get() = damage.found
+
+    /** Everything there is, into a new file. */
+    @Synchronized
+    fun begin(records: List<Synced>, waiting: List<WaitingSms>, skipped: Set<String>) {
+        writableDatabase.transaction {
+            put(records)
+            waiting.forEach { put(it) }
+            skipped.forEach { putSkipped(it) }
+        }
+        damage.found = false
+    }
+
+    /** Put a damaged file aside, where Android didn't notice the damage itself. */
+    @Synchronized
+    fun setAside() {
+        close()
+        damage.setAside()
+        SQLiteDatabase.deleteDatabase(file)
     }
 
     private fun SQLiteDatabase.put(records: List<Synced>) {
@@ -160,15 +247,17 @@ class Store(context: Context) : SQLiteOpenHelper(context.applicationContext, NAM
         }
     }
 
-    /** Everything: the ledger, the waiting messages and what was skipped. */
+    /**
+     * Everything: the ledger, the messages and what was skipped. The file
+     * itself goes, so nothing can be read in what is left of it, and a phone
+     * without any room can do it too.
+     */
+    @Synchronized
     fun wipe() {
-        writableDatabase.transaction {
-            delete("records", null, null)
-            delete("inbox", null, null)
-            delete("skipped", null, null)
-        }
-        // Deleted rows would stay readable in the file until it is rewritten.
-        writableDatabase.execSQL("VACUUM")
+        close()
+        SQLiteDatabase.deleteDatabase(file)
+        if (file.exists()) writableDatabase.transaction { for (table in listOf("records", "inbox", "skipped", "arrived")) delete(table, null, null) }
+        damage.found = false
     }
 
     private fun encode(record: Synced): Pair<String, String> = when (record) {
@@ -187,19 +276,26 @@ class Store(context: Context) : SQLiteOpenHelper(context.applicationContext, NAM
      * (hisab-damaged.db), so nothing is lost for good, and starts empty; the
      * day's own copy can then be brought back (Backups.copies).
      */
-    private class KeepDamaged(private val context: Context) : DatabaseErrorHandler {
+    private class Damage(val file: File) : DatabaseErrorHandler {
+        /** Damage was found since the ledger was last read or written whole. */
+        @Volatile var found = false
+
         override fun onCorruption(db: SQLiteDatabase) {
-            val file = context.getDatabasePath(NAME)
+            setAside()
+            DefaultDatabaseErrorHandler().onCorruption(db)
+        }
+
+        fun setAside() {
             for (part in listOf("", "-wal")) {
                 val damaged = File(file.path + part)
-                if (damaged.length() > 0) damaged.renameTo(File(file.parentFile, DAMAGED + part))
+                if (damaged.length() > 0) damaged.renameTo(file.resolveSibling(DAMAGED + part))
             }
-            DefaultDatabaseErrorHandler().onCorruption(db)
+            found = true
         }
     }
 
-    /** The phone's storage damaged the records at some point: what is left of them is set aside. */
-    fun wasDamaged(): Boolean = file.resolveSibling(DAMAGED).exists()
+    /** When the phone's storage damaged the records (what is left of them is set aside), or null. */
+    fun damagedAt(): Long? = file.resolveSibling(DAMAGED).takeIf { it.exists() }?.lastModified()
 
     fun deleteDamaged() {
         for (part in listOf("", "-wal")) file.resolveSibling(DAMAGED + part).delete()
@@ -207,9 +303,11 @@ class Store(context: Context) : SQLiteOpenHelper(context.applicationContext, NAM
 
     companion object {
         const val NAME = "hisab.db"
-        /** The damaged file set aside, if that ever happened (see KeepDamaged). */
+        /** The damaged file set aside, if that ever happened (see Damage). */
         private const val DAMAGED = "hisab-damaged.db"
         const val MAX_WAITING = 500
+        /** The most messages read in one go. */
+        private const val AT_ONCE = 100
         private const val SETTINGS = "settings"
         private const val ACCOUNT = "account"
         private const val CATEGORY = "category"

@@ -4,6 +4,7 @@ import io.github.fr_ost.hisab.core.Fixture.Companion.TODAY
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -119,6 +120,34 @@ class EditsTest {
         refused("currency") { Edits.saveAccount(f.data, input.copy(name = "Counted", currency = "USD"), id = counted) }
         val unused = f.account("Unused", 0)
         assertEquals(listOf(unused), Edits.deleteAccount(f.data, unused).map { it.id })
+    }
+
+    @Test
+    fun theBalanceMadeWithAnAccountBelongsToItsOpeningBalance() {
+        val f = Fixture()
+        fun save(records: List<Synced>) { f.data = f.data.withRecords(records) }
+        val input = AccountInput("Nagad", AccountType.MOBILE_WALLET, "BDT", tk("500"), TODAY)
+        save(Edits.addAccount(f.data, input, clock, holdsNow = true, id = "n", createdAt = 77))
+        val first = Edits.firstUpdate(f.data, f.data.accounts.single())!!
+        assertEquals(tk("500"), first.balance)
+        // Nothing was recorded yet, so everything can still be put right, the currency too.
+        assertFalse(Edits.hasHistory(f.data, "n"))
+        save(Edits.changeAccount(f.data, "n", input.copy(currency = "USD", openingBalance = tk("650")), clock))
+        assertEquals("USD", f.data.accounts.single().currency)
+        assertEquals(listOf(first.copy(balance = tk("650"))), f.data.live().checkpoints)
+        assertEquals(tk("650"), f.balance("n"))
+
+        // One checked by hand is something recorded: it fixes the currency, and keeps what it says.
+        save(listOf(Edits.updateBalance(f.data, "n", tk("600"), TODAY, null, clock, createdAt = 99)))
+        assertTrue(Edits.hasHistory(f.data, "n"))
+        refused("currency") { Edits.changeAccount(f.data, "n", input, clock) }
+        save(Edits.changeAccount(f.data, "n", input.copy(currency = "USD", openingBalance = tk("700")), clock))
+        assertEquals(tk("600"), f.balance("n"))
+
+        // Opened on another day, nobody said what it held at the moment it was added.
+        save(Edits.changeAccount(f.data, "n", input.copy(currency = "USD", openingBalance = tk("700"), openingDate = "2026-09-01"), clock))
+        assertEquals(listOf(99L), f.data.live().checkpoints.map { it.createdAt })
+        assertNull(Edits.firstUpdate(f.data, f.data.accounts.single()))
     }
 
     @Test

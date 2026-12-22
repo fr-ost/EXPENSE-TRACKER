@@ -85,7 +85,9 @@ fun BrandMark(modifier: Modifier = Modifier, size: Dp = 28.dp) {
  * back on the others), then one scrolling list that starts with the page's
  * title. The title moves into the bar once it has scrolled away. Cards and
  * rows go in `content` as list items, `gap` apart; on a wide screen they
- * keep to a column of 640 dp.
+ * keep to a column of 640 dp. `mark` stands before the title (an account's
+ * badge). `header` takes the title's place at the top (the overview's
+ * greeting); the title then only names the page in the bar.
  */
 @Composable
 fun Page(
@@ -95,6 +97,8 @@ fun Page(
     gap: Dp = 14.dp,
     actions: (@Composable RowScope.() -> Unit)? = null,
     lead: (@Composable ColumnScope.() -> Unit)? = null,
+    header: (@Composable ColumnScope.() -> Unit)? = null,
+    mark: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val c = Hisab.colors
@@ -118,8 +122,16 @@ fun Page(
             ) {
                 item(key = "page-title") {
                     Column(Modifier.fillMaxWidth().padding(bottom = if (gap == 0.dp) 12.dp else 4.dp)) {
-                        Text(title, style = Hisab.type.title, color = c.text, modifier = Modifier.semantics { heading() })
-                        if (subtitle != null) Text(subtitle, style = Hisab.type.body, color = c.textSecondary, modifier = Modifier.padding(top = 2.dp))
+                        if (header != null) header() else Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (mark != null) {
+                                mark()
+                                Spacer(Modifier.width(14.dp))
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(title, style = Hisab.type.title, color = c.text, modifier = Modifier.semantics { heading() })
+                                if (subtitle != null) Text(subtitle, style = Hisab.type.body, color = c.textSecondary, modifier = Modifier.padding(top = 2.dp))
+                            }
+                        }
                         if (lead != null) {
                             Spacer(Modifier.size(14.dp))
                             lead()

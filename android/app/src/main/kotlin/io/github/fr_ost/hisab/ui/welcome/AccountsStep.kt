@@ -1,0 +1,180 @@
+package io.github.fr_ost.hisab.ui.welcome
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import io.github.fr_ost.hisab.core.AccountType
+import io.github.fr_ost.hisab.core.Money
+import io.github.fr_ost.hisab.core.Words
+import io.github.fr_ost.hisab.ui.AccountBadge
+import io.github.fr_ost.hisab.ui.LocalBook
+import io.github.fr_ost.hisab.ui.iconKey
+import io.github.fr_ost.hisab.ui.icons.Lucide
+import io.github.fr_ost.hisab.ui.kit.AmountInput
+import io.github.fr_ost.hisab.ui.kit.ButtonKind
+import io.github.fr_ost.hisab.ui.kit.Gap
+import io.github.fr_ost.hisab.ui.kit.GroupTitle
+import io.github.fr_ost.hisab.ui.kit.HButton
+import io.github.fr_ost.hisab.ui.kit.HRow
+import io.github.fr_ost.hisab.ui.kit.Hairline
+import io.github.fr_ost.hisab.ui.kit.IconBadge
+import io.github.fr_ost.hisab.ui.kit.ListCard
+import io.github.fr_ost.hisab.ui.kit.TextInput
+import io.github.fr_ost.hisab.ui.kit.TextLink
+import io.github.fr_ost.hisab.ui.theme.Hisab
+
+/** Where the person's money is: the accounts found in the messages, filled in, then the usual ones to tick. All of them are made at once. */
+@Composable
+internal fun AccountsStep(welcome: Welcoming) {
+    val book = LocalBook.current
+    val focus = LocalFocusManager.current
+    val offers = welcome.offers(book)
+    val found = offers.filter { it.found != null }
+    val usual = offers.filter { it.found == null }
+    val ticked = offers.filter(welcome::ticked)
+    // With the first problem brought into view, once.
+    val views = remember { mutableMapOf<String, BringIntoViewRequester>() }
+    LaunchedEffect(welcome.refused) { offers.firstOrNull { it.key in welcome.refused }?.let { views[it.key]?.bringIntoView() } }
+
+    StepPage(
+        "Where is your money?",
+        "Tick what you use, and say what it holds now if you know. There is always time to add more.",
+        buttons = {
+            if (ticked.isEmpty()) {
+                HButton(if (book.accounts.isEmpty()) "Go on without accounts" else "Continue", { welcome.addAccounts(emptyList()) }, Modifier.fillMaxWidth(), kind = if (book.accounts.isEmpty()) ButtonKind.SECONDARY else ButtonKind.PRIMARY, busy = welcome.busy)
+            } else {
+                HButton("Add ${Words.count(ticked.size, "account")}", { focus.clearFocus(); welcome.addAccounts(ticked) }, Modifier.fillMaxWidth(), busy = welcome.busy)
+            }
+        },
+    ) {
+        if (book.accounts.isNotEmpty()) {
+            GroupTitle("Added already", Modifier.padding(bottom = 8.dp))
+            ListCard {
+                book.accounts.forEach { account ->
+                    HRow(account.name, leading = { AccountBadge(account) }, trailing = {
+                        Text(book.money(book.summary(account.id)?.balance ?: 0L, account.currency), style = Hisab.type.amount, color = Hisab.colors.text, maxLines = 1, softWrap = false)
+                    })
+                }
+            }
+            Gap(20)
+        }
+        if (found.isNotEmpty()) {
+            GroupTitle("Found in your messages", Modifier.padding(bottom = 8.dp))
+            Offers(found, welcome, views)
+            Gap(20)
+        }
+        if (usual.isNotEmpty()) {
+            GroupTitle(if (found.isEmpty() && book.accounts.isEmpty()) "What do you use?" else "What else do you use?", Modifier.padding(bottom = 8.dp))
+            Offers(usual, welcome, views)
+        }
+    }
+}
+
+@Composable
+private fun Offers(offers: List<Offer>, welcome: Welcoming, views: MutableMap<String, BringIntoViewRequester>) {
+    ListCard {
+        offers.forEachIndexed { index, offer ->
+            if (index > 0) Hairline(inset = 18.dp)
+            OfferRow(offer, welcome, Modifier.bringIntoViewRequester(views.getOrPut(offer.key) { BringIntoViewRequester() }))
+        }
+    }
+}
+
+@Composable
+private fun OfferRow(offer: Offer, welcome: Welcoming, modifier: Modifier) {
+    val c = Hisab.colors
+    val on = welcome.ticked(offer)
+    val problem = welcome.refused[offer.key]
+    val typed = welcome.nameOf(offer).trim()
+    Column(modifier) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .toggleable(value = on, enabled = !welcome.busy, role = Role.Checkbox, onValueChange = { tick -> welcome.say(offer) { it.copy(ticked = tick) } })
+                .heightIn(min = 60.dp)
+                .padding(horizontal = 18.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconBadge(Lucide.ledger(offer.type.iconKey), c.palette(offer.color))
+            Spacer(Modifier.width(13.dp))
+            Column(Modifier.weight(1f)) {
+                Text(if (on && typed.isNotEmpty()) typed else offer.name, style = Hisab.type.bodyStrong, color = c.text)
+                Text(offer.hint, style = Hisab.type.small, color = c.textTertiary)
+            }
+            Spacer(Modifier.width(12.dp))
+            Tick(on)
+        }
+        AnimatedVisibility(on) {
+            Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 16.dp, top = 2.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (offer.named) {
+                    TextInput(
+                        welcome.nameOf(offer),
+                        { name -> welcome.say(offer) { it.copy(name = name.take(LONGEST_NAME)) } },
+                        label = "Name",
+                        optional = true,
+                        placeholder = if (offer.type == AccountType.CARD) "e.g. City Bank Card 9876" else "e.g. City Bank 1234",
+                        hint = "With the bank and the last digits, its SMS find it by themselves.",
+                        error = problem,
+                        enabled = !welcome.busy,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
+                    )
+                }
+                AmountInput(
+                    welcome.holds(offer),
+                    { holds -> welcome.say(offer) { it.copy(holds = holds) } },
+                    label = if (offer.type == AccountType.CARD) "What you owe on it now" else "What it holds now",
+                    optional = true,
+                    currency = offer.currency,
+                    hint = if (offer.found?.latestBalance != null && welcome.holds(offer) == Money.editable(offer.found.latestBalance ?: 0L)) "As its newest message says." else null,
+                    error = problem.takeIf { !offer.named },
+                    imeAction = ImeAction.Done,
+                )
+                if (offer.type == AccountType.BANK && offer.named && welcome.draft.banks < MOST_BANKS && offer.key == "bank:${welcome.draft.banks - 1}") {
+                    TextLink("Another bank account", welcome::anotherBank, Modifier.offset(x = (-4).dp))
+                }
+            }
+        }
+    }
+}
+
+/** As many bank accounts as the step offers; more can be added in Hisab itself. */
+private const val MOST_BANKS = 8
+
+/** The square mark of something that can be ticked. */
+@Composable
+private fun Tick(on: Boolean) {
+    val c = Hisab.colors
+    val shape = RoundedCornerShape(7.dp)
+    Box(Modifier.size(22.dp).clip(shape).then(if (on) Modifier.background(c.ink) else Modifier.border(1.5.dp, c.borderStrong, shape)), contentAlignment = Alignment.Center) {
+        if (on) Icon(Lucide.Check, contentDescription = null, tint = c.onInk, modifier = Modifier.size(15.dp))
+    }
+}

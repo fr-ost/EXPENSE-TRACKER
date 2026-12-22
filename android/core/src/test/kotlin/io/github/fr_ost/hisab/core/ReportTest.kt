@@ -31,7 +31,7 @@ class ReportTest {
         val ledger = Ledger(demo)
         for (activity in year.accounts) {
             assertEquals(ledger.balance(activity.account.id, "2026-12-31"), activity.closing)
-            assertEquals(activity.closing, activity.opening + activity.inflow - activity.outflow)
+            assertEquals(activity.closing, activity.opening + activity.inflow - activity.outflow + activity.corrections)
         }
     }
 

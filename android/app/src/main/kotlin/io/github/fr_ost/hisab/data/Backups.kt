@@ -8,7 +8,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.core.content.edit
@@ -17,9 +16,13 @@ import io.github.fr_ost.hisab.BuildConfig
 import io.github.fr_ost.hisab.HisabApplication
 import io.github.fr_ost.hisab.core.Backup
 import io.github.fr_ost.hisab.core.Dates
+import io.github.fr_ost.hisab.core.LedgerData
+import io.github.fr_ost.hisab.core.Words
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
+import java.time.Instant
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.CoroutineScope
@@ -39,15 +42,20 @@ import kotlinx.coroutines.withContext
  * picks a file or a folder once with Android's own picker — on the phone, a
  * memory card, or in an app that offers its storage there, like Google Drive
  * — and Hisab writes the backup there after every change. In a folder it
- * keeps the newest ten, a file for each day. Restoring first keeps a copy of
- * what was here, on this phone, so a restore can be taken back.
+ * keeps the newest ten, a file for each day. A good backup is never replaced
+ * by a broken one, nor without asking by a ledger that has lost records or
+ * is another one than the backup's. Restoring first keeps a copy of what was
+ * here, on this phone, so a restore can be taken back.
  */
 class Backups(context: Context, private val repository: Repository) {
     private val context = context.applicationContext
     private val prefs = this.context.getSharedPreferences("hisab.backup", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** One backup is written at a time; that can take as long as the storage app likes. */
     private val writing = Mutex()
-    @Volatile private var scheduledAt = 0L
+    /** What is remembered about the place and the job, for a moment only. */
+    private val lock = Any()
+    private var scheduled = false
 
     data class Place(val uri: String, val name: String, val isFolder: Boolean)
 
@@ -58,6 +66,8 @@ class Backups(context: Context, private val repository: Repository) {
         /** Why the last one couldn't be written. */
         val problem: String? = null,
         val saving: Boolean = false,
+        /** Hisab doesn't write over the backup that is there by itself (`problem` says why): only `save(force = true)` does. */
+        val held: Boolean = false,
     )
 
     private val status = MutableStateFlow(read())
@@ -67,34 +77,40 @@ class Backups(context: Context, private val repository: Repository) {
         place = prefs.getString("uri", null)?.let { Place(it, prefs.getString("name", null) ?: "Backup", prefs.getBoolean("folder", false)) },
         savedAt = prefs.getLong("savedAt", 0).takeIf { it > 0 },
         problem = prefs.getString("problem", null),
+        held = prefs.getBoolean("held", false),
     )
 
     /** Keep the backup here from now on, and write the first one. */
     fun choose(uri: Uri, isFolder: Boolean): Job = scope.launch {
-        val before = status.value.place
-        val problem = runCatching {
+        val lasting = runCatching {
             context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        }.exceptionOrNull()
-        prefs.edit {
-            putString("uri", uri.toString())
-            putString("name", nameOf(uri, isFolder))
-            putBoolean("folder", isFolder)
-            remove("savedAt")
-            remove("digest")
-            // Without a lasting permission the place is only good until Hisab closes.
-            if (problem != null) putString("problem", "That place doesn't let Hisab come back to it. Choose another one.") else remove("problem")
+        }.isSuccess
+        val name = nameOf(uri, isFolder)
+        val before = synchronized(lock) {
+            val before = status.value.place
+            prefs.edit {
+                PLACE.forEach(::remove)
+                putString("uri", uri.toString())
+                putString("name", name)
+                putBoolean("folder", isFolder)
+                // Without a lasting permission the place is only good until Hisab closes.
+                if (!lasting) putString("problem", "That place doesn't let Hisab come back to it. Choose another one.")
+            }
+            status.value = read()
+            before
         }
         if (before != null && before.uri != uri.toString()) release(before.uri)
-        status.value = read()
         save()
     }
 
     /** Stop keeping a backup there. The files already written stay. */
     fun forget() {
-        status.value.place?.let { release(it.uri) }
-        prefs.edit { listOf("uri", "name", "folder", "savedAt", "problem", "digest").forEach(::remove) }
-        status.value = read()
-        context.getSystemService(JobScheduler::class.java)?.cancel(JOB)
+        synchronized(lock) {
+            status.value.place?.let { release(it.uri) }
+            prefs.edit { PLACE.forEach(::remove) }
+            status.value = read()
+            cancelJob()
+        }
     }
 
     private fun release(uri: String) {
@@ -103,89 +119,217 @@ class Backups(context: Context, private val repository: Repository) {
 
     /**
      * Something was recorded: write it to the backup soon. When the app goes
-     * away `saveSoon` does it at once; this job covers an app that is closed
-     * before that is done.
+     * away `saveSoon` does it at once; this job covers an app that is closed,
+     * or a phone that is switched off, before that is done.
      */
     fun changed() {
-        // Once a minute is enough: the job runs later than that.
-        val now = SystemClock.elapsedRealtime()
-        if (scheduledAt != 0L && now - scheduledAt < 60_000L) return
-        scheduledAt = now
-        val job = JobInfo.Builder(JOB, ComponentName(context, BackupJob::class.java))
-            .setMinimumLatency(2 * 60_000L)
-            .setOverrideDeadline(60 * 60_000L)
-            .build()
-        runCatching { context.getSystemService(JobScheduler::class.java)?.schedule(job) }
+        synchronized(lock) {
+            // The one that is waiting covers this change too.
+            if (scheduled) return
+            scheduled = true
+            val job = JobInfo.Builder(JOB, ComponentName(context, BackupJob::class.java))
+                .setMinimumLatency(2 * 60_000L)
+                .setOverrideDeadline(60 * 60_000L)
+                .setPersisted(true)
+                .build()
+            runCatching { context.getSystemService(JobScheduler::class.java)?.schedule(job) }
+        }
+    }
+
+    private fun cancelJob() {
+        scheduled = false
+        context.getSystemService(JobScheduler::class.java)?.cancel(JOB)
     }
 
     fun saveSoon(): Job = scope.launch { save() }
 
     /**
+     * The job's turn. Says whether another try is worth waking the phone up
+     * for: not when only the person can put it right, and not for ever.
+     */
+    internal suspend fun saveByJob(): Boolean {
+        // What is recorded from now on needs another one.
+        synchronized(lock) { scheduled = false }
+        val problem = save()
+        return problem != null && !status.value.held && problem !in listOf(NO_RECORDS, NOT_ALLOWED, NO_FILE, NO_FOLDER) && prefs.getInt("tries", 0) < MAX_TRIES
+    }
+
+    /**
      * Write the backup now if anything changed since the last one (always
      * with `force`), and the day's copy on this phone; returns what went wrong.
      */
-    suspend fun save(force: Boolean = false): String? = writing.withLock {
-        val data = repository.loaded()
-        // Never write a ledger that is missing records over a backup that has them.
-        if (data.isEmpty() || repository.unreadable.value > 0) return null
-        // The same ledger gives the same text apart from when it was written.
-        val digest = digest(Backup.write(data, "", 0, ""))
-        keepCopy(digest)
-        val place = status.value.place ?: return null
-        if (!force && status.value.problem == null && digest == prefs.getString("digest", null)) return null
-        status.value = status.value.copy(saving = true)
-        val problem = try {
-            val text = repository.backupText(BuildConfig.VERSION_NAME)
-            val uri = place.uri.toUri()
-            if (place.isFolder) saveToFolder(uri, text) else write(uri, text)
+    suspend fun save(force: Boolean = false): String? {
+        if (!repository.ready()) return NO_RECORDS
+        return writing.withLock { write(repository.loaded(), force) }
+    }
+
+    private fun write(data: LedgerData, force: Boolean): String? {
+        // A name and the starter categories are nothing to keep yet, and never replace a file that holds more.
+        if (!hasAnything(data)) return null
+        val place = status.value.place
+        val digest = digestOf(data)
+        val loss = loss()
+        // Records are missing here that the backups of before still have.
+        if (loss != null && !force && loss != prefs.getString("accepted", null)) return if (place == null) null else fail(place, lossSaid(), held = true)
+        keepCopy(data, digest)
+        if (place == null) return null
+        return try {
+            if (!force && status.value.problem == null && digest == prefs.getString("digest", null) && isStillThere(place)) {
+                cancelIfSaved(data)
+                return null
+            }
+            if (!force && !prefs.getBoolean("ours", false)) other(place, data)?.let { return fail(place, it, held = true) }
+            synchronized(lock) {
+                // Taken back once it is whole: should Hisab be stopped half way, it is written again.
+                if (isStill(place)) prefs.edit(commit = true) { remove("digest") }
+                status.value = status.value.copy(saving = true)
+            }
+            val text = repository.backupText(BuildConfig.VERSION_NAME, data = data)
+            if (place.isFolder) saveToFolder(place.uri.toUri(), text) else save(place.uri.toUri(), text)
+            synchronized(lock) {
+                // Another place was chosen meanwhile, or none: its own backup is not this one.
+                if (!isStill(place)) return null
+                prefs.edit(commit = true) {
+                    putLong("savedAt", System.currentTimeMillis())
+                    putString("digest", digest)
+                    putBoolean("ours", true)
+                    if (loss == null) remove("accepted") else putString("accepted", loss)
+                    listOf("problem", "held", "tries").forEach(::remove)
+                }
+                status.value = read()
+            }
+            cancelIfSaved(data)
             null
         } catch (_: SecurityException) {
-            "Hisab may no longer write there. Choose the place again."
+            fail(place, NOT_ALLOWED)
+        } catch (_: NoFolder) {
+            fail(place, NO_FOLDER)
         } catch (e: Exception) {
-            "The backup couldn't be written (${(e.message ?: e.javaClass.simpleName).take(120)}). Try again, or choose another place."
+            val gone = !place.isFolder && runCatching { displayName(place.uri.toUri()) == null }.getOrDefault(false)
+            fail(place, if (gone) NO_FILE else "The backup couldn't be written (${(e.message ?: e.javaClass.simpleName).take(120)}). Try again, or choose another place.")
         }
+    }
+
+    private fun hasAnything(data: LedgerData) = data.accounts.any { !it.deleted } || data.transactions.any { !it.deleted }
+
+    private fun isStill(place: Place) = status.value.place?.uri == place.uri
+
+    private fun fail(place: Place, problem: String, held: Boolean = false): String? = synchronized(lock) {
+        if (!isStill(place)) return null
         prefs.edit {
-            if (problem == null) {
-                putLong("savedAt", System.currentTimeMillis())
-                putString("digest", digest)
-                remove("problem")
-            } else {
-                putString("problem", problem)
-            }
+            putString("problem", problem)
+            putBoolean("held", held)
+            putInt("tries", prefs.getInt("tries", 0) + 1)
         }
         status.value = read()
         problem
     }
 
-    private fun write(uri: Uri, text: String) = Files.save(context, uri, text.toByteArray(Charsets.UTF_8))
+    /** Nothing has changed since what was just saved: the job has nothing left to do. */
+    private fun cancelIfSaved(data: LedgerData) = synchronized(lock) { if (repository.data.value === data) cancelJob() }
 
-    /** One file for each day, today's rewritten; only the newest ten of Hisab's own stay. */
-    private fun saveToFolder(tree: Uri, text: String) {
-        val folder = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-        val name = fileName(Dates.today())
-        val files = list(tree)
-        val today = files.firstOrNull { it.second == name }?.first
-            ?: DocumentsContract.createDocument(context.contentResolver, folder, "application/json", name)
-            ?: throw IOException("The folder doesn't take new files.")
-        write(today, text)
-        files.filter { DATED.matches(it.second) && it.second != name }.sortedByDescending { it.second }.drop(KEEP - 1).forEach { (old, _) ->
-            runCatching { DocumentsContract.deleteDocument(context.contentResolver, old) }
-        }
+    // ---- What must not be written over -----------------------------------------------
+
+    /** A mark for the records this phone has lost (damaged storage, records that can't be read), or null. */
+    private fun loss(): String? {
+        val damaged = repository.damagedAt()
+        val unreadable = repository.unreadable.value
+        return if (damaged == null && unreadable == 0) null else "$damaged/$unreadable"
     }
 
-    private fun list(tree: Uri): List<Pair<Uri, String>> {
+    private fun lossSaid(): String = repository.unreadable.value.let { count ->
+        if (count > 0) "${Words.count(count, "record")} on this phone can't be read, so the backup from before is left as it is. Restore it to have them back; trying again writes over it."
+        else "This phone's storage damaged what was recorded, so the backup from before is left as it is. Restore it to have everything back; trying again writes over it."
+    }
+
+    /** A new place may hold the backup of another ledger, the one of the last phone say: perhaps the only one. */
+    private fun other(place: Place, data: LedgerData): String? {
+        val file = if (place.isFolder) list(place.uri.toUri()).maxByOrNull { it.date }?.uri ?: return null else place.uri.toUri()
+        val there = runCatching { Backup.read(Files.read(context, file)) }.getOrNull() as? Backup.Read.Ok ?: return null
+        val mine = data.accounts.mapTo(HashSet()) { it.createdAt }
+        if (there.data.accounts.isEmpty() || there.data.accounts.any { it.createdAt in mine }) return null
+        val made = runCatching { Dates.local(Instant.parse(there.exportedAt).toEpochMilli()).first }.getOrDefault(there.asOf)
+        return "There is another backup in it already: ${Words.count(there.data.transactions.size, "transaction")}, saved on ${Words.medium(made)}. Restore that one if you need it; trying again writes over it."
+    }
+
+    /** Looked at twice a day at most, while nothing changes: a backup that was deleted or moved is no backup. */
+    private fun isStillThere(place: Place): Boolean {
+        val savedAt = status.value.savedAt ?: return false
+        val now = System.currentTimeMillis()
+        if (now - savedAt in 0 until LOOK_AFTER) return true
+        val there = if (place.isFolder) list(place.uri.toUri()).isNotEmpty() else displayName(place.uri.toUri()) != null
+        if (there) synchronized(lock) {
+            if (isStill(place)) {
+                prefs.edit { putLong("savedAt", now) }
+                status.value = read()
+            }
+        }
+        return there
+    }
+
+    // ---- Writing ---------------------------------------------------------------------
+
+    private fun save(uri: Uri, text: String) = Files.save(context, uri, text.toByteArray(Charsets.UTF_8))
+
+    /** The folder can't be found: deleted, or on a memory card that isn't in the phone. */
+    private class NoFolder : IOException()
+
+    /** One of Hisab's own files in the folder. `plain`: it has the name it should, and not one it was given on the way there. */
+    private class Dated(val uri: Uri, val date: String, val plain: Boolean)
+
+    /**
+     * One file for each day. Today's is written beside the one that is there
+     * and takes its place once it is whole, so there is a good one at any
+     * moment. Only the newest ten of Hisab's own stay.
+     */
+    private fun saveToFolder(tree: Uri, text: String) {
+        val resolver = context.contentResolver
+        val today = Dates.today()
+        val all = list(tree)
+        val before = all.filter { it.date == today }
+        // Two of today already: the storage app doesn't delete files, or Hisab was stopped in between. Then no third.
+        val beside = if (before.size > 1) null else {
+            val folder = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            runCatching { DocumentsContract.createDocument(resolver, folder, Files.JSON, if (before.isEmpty()) fileName(today) else "hisab-backup-$today.new.json") }.getOrNull()
+        }
+        val file = beside ?: before.minByOrNull { it.plain }?.uri ?: throw IOException("The folder doesn't take new files.")
+        try {
+            save(file, text)
+        } catch (e: Exception) {
+            if (file == beside && before.none { it.uri == file }) delete(file)
+            throw e
+        }
+        val others = before.filter { it.uri != file }
+        val alone = others.map { delete(it.uri) }.all { it }
+        val isPlain = if (file == beside) before.isEmpty() else before.any { it.uri == file && it.plain }
+        if (alone && !isPlain) runCatching { DocumentsContract.renameDocument(resolver, file, fileName(today)) }
+        val stay = newest(all.map { it.date } + today, today)
+        all.filter { it.date !in stay }.forEach { delete(it.uri) }
+    }
+
+    private fun delete(file: Uri): Boolean = runCatching { DocumentsContract.deleteDocument(context.contentResolver, file) }.getOrDefault(false)
+
+    /** Hisab's own files in the folder. */
+    private fun list(tree: Uri): List<Dated> {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
         val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-        val found = mutableListOf<Pair<Uri, String>>()
-        context.contentResolver.query(children, columns, null, null, null)?.use { cursor ->
-            while (cursor.moveToNext()) found += DocumentsContract.buildDocumentUriUsingTree(tree, cursor.getString(0)) to (cursor.getString(1) ?: "")
+        val found = mutableListOf<Dated>()
+        (context.contentResolver.query(children, columns, null, null, null) ?: throw NoFolder()).use { cursor ->
+            while (cursor.moveToNext()) {
+                val name = cursor.getString(1).orEmpty()
+                val date = DATED.matchEntire(name)?.groupValues?.get(1) ?: continue
+                found += Dated(DocumentsContract.buildDocumentUriUsingTree(tree, cursor.getString(0)), date, plain = name == fileName(date))
+            }
         }
         return found
     }
 
+    /** What a document is called where it is kept; null when it isn't there. */
+    private fun displayName(document: Uri): String? =
+        context.contentResolver.query(document, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0).orEmpty() else null }
+
     private fun nameOf(uri: Uri, isFolder: Boolean): String = runCatching {
-        val document = if (isFolder) DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri)) else uri
-        context.contentResolver.query(document, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+        displayName(if (isFolder) DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri)) else uri)?.takeIf { it.isNotBlank() }
     }.getOrNull() ?: if (isFolder) "Chosen folder" else "Chosen file"
 
     // ---- Copies on this phone ----------------------------------------------------
@@ -195,6 +339,7 @@ class Backups(context: Context, private val repository: Repository) {
 
     private val folder get() = File(context.filesDir, "copies")
     private val kept = MutableStateFlow(findCopies())
+    private val copying = Any()
 
     /**
      * Copies Hisab keeps by itself, a day each, the newest first: to go back
@@ -207,21 +352,33 @@ class Backups(context: Context, private val repository: Repository) {
         .mapNotNull { file -> COPY.matchEntire(file.name)?.let { Copy(it.groupValues[1], file.lastModified(), file) } }
         .sortedByDescending { it.date }
 
-    private fun keepCopy(digest: String) {
+    private fun keepCopy(data: LedgerData, digest: String) = synchronized(copying) {
         if (digest == prefs.getString("copyDigest", null)) return
         runCatching {
-            writeCopy(File(folder.apply { mkdirs() }, "copy-${Dates.today()}.json.gz"))
+            val today = Dates.today()
+            writeCopy(File(folder.apply { mkdirs() }, "copy-$today.json.gz"), data)
             prefs.edit { putString("copyDigest", digest) }
-            findCopies().drop(KEEP).forEach { it.file.delete() }
+            val stay = newest(findCopies().map { it.date }, today)
+            findCopies().filter { it.date !in stay }.forEach { it.file.delete() }
         }
         kept.value = findCopies()
     }
 
     /** Whole or not at all: written beside it first, then put in its place. */
-    private fun writeCopy(file: File) {
+    private fun writeCopy(file: File, data: LedgerData) {
         val part = File(file.parentFile, file.name + ".part")
-        GZIPOutputStream(part.outputStream()).use { it.write(repository.backupText(BuildConfig.VERSION_NAME).toByteArray(Charsets.UTF_8)) }
-        if (!part.renameTo(file)) throw IOException("There is no room on this phone to keep a copy of what is here now.")
+        try {
+            FileOutputStream(part).use { out ->
+                val zip = GZIPOutputStream(out)
+                zip.write(repository.backupText(BuildConfig.VERSION_NAME, data = data).toByteArray(Charsets.UTF_8))
+                zip.finish()
+                out.fd.sync()
+            }
+            if (!part.renameTo(file)) throw IOException(NO_ROOM)
+        } catch (e: IOException) {
+            part.delete()
+            throw IOException(NO_ROOM, e)
+        }
     }
 
     private fun readCopy(file: File): Backup.Read = Backup.read(GZIPInputStream(file.inputStream()).use { it.readBytes() }.toString(Charsets.UTF_8))
@@ -232,20 +389,36 @@ class Backups(context: Context, private val repository: Repository) {
 
     private val beforeRestore get() = File(context.filesDir, "before-restore.json.gz")
     private val undoable = MutableStateFlow(findBefore())
+    private val restoring = Mutex()
 
     /** When the last restore replaced what was here (milliseconds), while it can still be taken back. */
     val restoredAt: StateFlow<Long?> = undoable.asStateFlow()
 
     private fun findBefore() = beforeRestore.takeIf { it.length() > 0 }?.lastModified()
 
-    /** Replace everything here with a backup, keeping what was here so it can come back. */
+    /**
+     * Replace everything here with a backup, keeping what was here so it can
+     * come back. When that fails nothing has changed, and the restore before
+     * this one can still be taken back.
+     */
     suspend fun restore(backup: Backup.Read.Ok) = withContext(Dispatchers.IO) {
-        val before = repository.loaded().live()
-        if (before.accounts.isNotEmpty() || before.transactions.isNotEmpty()) {
-            writeCopy(beforeRestore)
+        restoring.withLock {
+            val now = repository.loaded()
+            val earlier = File(beforeRestore.path + ".earlier")
+            val present = File(beforeRestore.path + ".present")
+            if (hasAnything(now)) writeCopy(present, now)
+            beforeRestore.renameTo(earlier)
+            present.renameTo(beforeRestore)
+            try {
+                repository.restore(backup)
+            } catch (e: Exception) {
+                beforeRestore.delete()
+                earlier.renameTo(beforeRestore)
+                throw e
+            }
+            earlier.delete()
             undoable.value = findBefore()
         }
-        repository.restore(backup)
     }
 
     /** Back to what was here before the last restore (and that, in turn, is kept). */
@@ -254,22 +427,44 @@ class Backups(context: Context, private val repository: Repository) {
     }
 
     /** No copies left on this phone. */
-    fun deleteCopies() {
-        beforeRestore.delete()
+    fun deleteCopies() = synchronized(copying) {
+        context.filesDir.listFiles { file -> file.name.startsWith(beforeRestore.name) }?.forEach { it.delete() }
         undoable.value = null
         folder.deleteRecursively()
+        prefs.edit { remove("copyDigest") }
         kept.value = emptyList()
     }
+
+    private var known: Pair<LedgerData, String>? = null
+
+    /** The same ledger gives the same text apart from when it was written. */
+    private fun digestOf(data: LedgerData): String = known?.takeIf { it.first === data }?.second
+        ?: digest(Backup.write(data, "", 0, "")).also { known = data to it }
 
     companion object {
         private const val JOB = 7
         private const val KEEP = 10
-        private val DATED = Regex("""hisab-backup-\d{4}-\d{2}-\d{2}\.json""")
+        private const val LOOK_AFTER = 12 * 3_600_000L
+        /** How often the job comes back after a failure (it waits longer each time); after that Hisab tries when it is opened. */
+        private const val MAX_TRIES = 5
+        private const val NO_RECORDS = "This phone doesn't give Hisab its records."
+        private const val NO_FILE = "The backup isn't there any more. Choose a place again."
+        private const val NOT_ALLOWED = "Hisab may no longer write there. Choose the place again."
+        private const val NO_FOLDER = "The folder can't be found. If it is on a memory card, put that back in the phone, or choose another place."
+        private const val NO_ROOM = "There is no room on this phone to keep a copy of what is here now."
+        /** Everything remembered about the place, apart from the copies. */
+        private val PLACE = listOf("uri", "name", "folder", "savedAt", "problem", "held", "digest", "ours", "accepted", "tries")
+        /** Hisab's own files, also as a storage app names a second one ("… (1).json", ".json (1)"). */
+        private val DATED = Regex("""hisab-backup-(\d{4}-\d{2}-\d{2})(?:\.new)?(?: ?\(\d+\))?\.json(?: ?\(\d+\))?""")
         private val COPY = Regex("""copy-(\d{4}-\d{2}-\d{2})\.json\.gz""")
 
         fun fileName(date: String) = "hisab-backup-$date.json"
         /** The one file that is rewritten after each change. */
         const val FILE_NAME = "hisab-backup.json"
+
+        /** The days whose files stay: the newest ten. A day still to come was written with the clock set wrong and doesn't push out a real one. */
+        private fun newest(dates: List<String>, today: String): Set<String> =
+            dates.distinct().sortedWith(compareBy<String> { it > today }.thenByDescending { it }).take(KEEP).toSet()
 
         private fun digest(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
     }
@@ -280,9 +475,9 @@ class BackupJob : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onStartJob(params: JobParameters): Boolean {
+        val backups = (application as HisabApplication).backups
         scope.launch {
-            val problem = runCatching { (application as HisabApplication).backups.save() }.getOrNull()
-            jobFinished(params, problem != null)
+            jobFinished(params, runCatching { backups.saveByJob() }.getOrDefault(false))
         }
         return true
     }

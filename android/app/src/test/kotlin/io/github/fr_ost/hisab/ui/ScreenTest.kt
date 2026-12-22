@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -67,6 +68,14 @@ abstract class ScreenTest {
     /** Android takes the app's window away and brings it back (rotation, dark mode, a long time in the background). */
     fun recreate() {
         scenario!!.recreate()
+        rule.waitForIdle()
+    }
+
+    /** Hisab goes out of sight (another app, the home screen), and comes back once `meanwhile` is done. */
+    fun away(meanwhile: () -> Unit = {}) {
+        scenario!!.moveToState(Lifecycle.State.CREATED)
+        meanwhile()
+        scenario!!.moveToState(Lifecycle.State.RESUMED)
         rule.waitForIdle()
     }
 

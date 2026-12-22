@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.database.sqlite.SQLiteException
 import android.util.Log
 import io.github.fr_ost.hisab.IncomingSms
+import io.github.fr_ost.hisab.core.Account
 import io.github.fr_ost.hisab.core.Backup
 import io.github.fr_ost.hisab.core.Clock
 import io.github.fr_ost.hisab.core.Dates
@@ -23,9 +24,11 @@ import io.github.fr_ost.hisab.core.sms.SmsItem
 import io.github.fr_ost.hisab.core.sms.SmsResult
 import io.github.fr_ost.hisab.core.sms.SmsSender
 import io.github.fr_ost.hisab.core.sms.SmsStatus
+import java.io.IOException
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -53,8 +56,7 @@ sealed interface Outcome {
  * in memory and changed only through `edit`, which stamps each changed record
  * (when, and on which phone) and writes it before the screens see it.
  */
-class Repository(context: Context, val preferences: Preferences) {
-    private val store = Store(context)
+class Repository(context: Context, val preferences: Preferences, private val store: Store = Store(context)) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val device get() = preferences.device
 
@@ -88,6 +90,9 @@ class Repository(context: Context, val preferences: Preferences) {
     /** Why the phone wouldn't give the records at all (its storage is full or failing), or null. */
     val problem: StateFlow<String?> = trouble.asStateFlow()
 
+    /** How often everything here has been erased: a reading of messages begun before that stops. */
+    private var wipes = 0
+
     private val held = MutableStateFlow<Recurrings.Due?>(null)
 
     /** Recurring entries so long overdue that the person is asked before they are added (see `newDay`). */
@@ -101,35 +106,57 @@ class Repository(context: Context, val preferences: Preferences) {
     }
 
     /** Read everything from the phone's storage (again, after a problem). */
-    fun open() {
-        scope.launch {
-            try {
-                // Damaged records are set aside by the first attempt (Store); the second starts afresh.
-                val loaded = runCatching { store.load() }.getOrElse { store.load() }
-                val data = loaded.data
-                clock.observe(data.latestStamp())
-                inbox.value = store.waiting()
-                skipped = store.skipped()
-                missing.value = loaded.unreadable
-                // Deleted by an earlier version, which kept what was written in them.
-                val old = data.records().filter { it.deleted }.map { it to it.erased() }.filter { (record, erased) -> record != erased }.map { it.second }
-                if (old.isNotEmpty()) runCatching { store.save(old) }
-                trouble.value = null
-                state.value = data.withRecords(old)
-            } catch (e: SQLiteException) {
-                Log.e("Hisab", "The records can't be read", e)
-                trouble.value = e.message ?: e.javaClass.simpleName
-                return@launch
+    fun open(): Job = scope.launch { if (read()) newDay() }
+
+    /** A second reading finds what is in memory: every change goes into the phone's storage first. */
+    @Synchronized
+    private fun read(): Boolean {
+        val before = state.value
+        try {
+            // Damaged records are set aside by the first attempt (Store); the second starts afresh.
+            val loaded = runCatching { store.load() }.getOrElse { store.load() }
+            if (loaded.begunAfresh && before != null) {
+                rewrite(before)
+                return false
             }
-            newDay()
+            val data = loaded.data
+            clock.observe(data.latestStamp())
+            inbox.value = store.waiting()
+            skipped = store.skipped()
+            missing.value = loaded.unreadable
+            // Deleted by an earlier version, which kept what was written in them.
+            val old = data.records().filter { it.deleted }.map { it to it.erased() }.filter { (record, erased) -> record != erased }.map { it.second }
+            if (old.isNotEmpty()) runCatching { store.save(old) }
+            trouble.value = null
+            state.value = data.withRecords(old)
+            return true
+        } catch (e: RuntimeException) {
+            Log.e("Hisab", "The records can't be read", e)
+            trouble.value = e.message ?: e.javaClass.simpleName
+            return false
         }
     }
 
     /** The phone's storage damaged the records at some point (what is left of them is set aside). */
-    fun wasDamaged(): Boolean = store.wasDamaged()
+    fun wasDamaged(): Boolean = damagedAt() != null
+
+    /** A mark of that damage: another one gives another number. */
+    fun damagedAt(): Long? = store.damagedAt()
 
     /** The ledger, once it has been read. */
     suspend fun loaded(): LedgerData = state.filterNotNull().first()
+
+    /**
+     * Wait until the ledger has been read. False when the phone won't give it
+     * (`problem`): work without a screen gives up then, instead of waiting for good.
+     */
+    suspend fun ready(): Boolean {
+        if (state.value == null && trouble.value != null) open().join()
+        return combine(state, trouble) { data, problem -> if (data != null) true else if (problem != null) false else null }.filterNotNull().first()
+    }
+
+    /** The ledger with its totals as of now, for work without a screen: `book` may still be a change, or a day, behind. */
+    fun bookNow(): Book = Book(current, Dates.today(), preferences.hideAmounts.value).prepare()
 
     /**
      * The day may have changed (the app came back, midnight passed, another
@@ -170,7 +197,8 @@ class Repository(context: Context, val preferences: Preferences) {
         if (Dates.today() != day.value) scope.launch { newDay() }
     }
 
-    private val current: LedgerData get() = state.value ?: LedgerData()
+    /** The ledger as it is now, read first if it hasn't been: an empty one must never be taken for it. */
+    private val current: LedgerData get() = state.value ?: run { read(); state.value } ?: throw SQLiteException("The records can't be read.")
 
     /** Save records as this phone's change; returns how to take it back. */
     @Synchronized
@@ -182,29 +210,27 @@ class Repository(context: Context, val preferences: Preferences) {
         val undo = Undo(records.map { known[it::class to it.id] ?: it.stamped(0, "", deleted = true) })
 
         // What is deleted is really gone: only its id stays, so a deletion is known.
-        val stamped = records.map { record -> record.stamped(clock.next(), device).let { if (it.deleted) it.erased() else it } }
-        val changed = current.withRecords(stamped)
-        write(stamped, changed)
-        state.value = changed
-        onChange()
+        save(records.map { record -> record.stamped(clock.next(), device).let { if (it.deleted) it.erased() else it } })
         return undo
     }
 
-    private fun write(records: List<Synced>, all: LedgerData) {
+    /** Records that carry their stamps: into the phone's storage first, then for the screens to see. */
+    private fun save(stamped: List<Synced>) {
+        val changed = current.withRecords(stamped)
         try {
-            store.save(records)
+            store.save(stamped)
         } catch (_: SQLiteDatabaseCorruptException) {
-            // The damaged file is set aside (Store) and a new one begun: everything is still in memory, so write it all.
-            store.save(all.records())
+            store.setAside()
         }
+        if (store.begunAfresh) rewrite(changed)
+        state.value = changed
+        onChange()
     }
 
-    /** Records that already carry their own stamps: saved as they are. */
-    @Synchronized
-    private fun absorb(records: List<Synced>) {
-        records.forEach { clock.observe(it.updatedAt) }
-        store.save(records)
-        state.value = current.withRecords(records)
+    /** The file was damaged while Hisab ran, and a new one begun: everything is still in memory, so nothing is lost. */
+    private fun rewrite(data: LedgerData) {
+        store.begin(data.records(), inbox.value, skipped)
+        if (missing.value == 0) store.deleteDamaged()
     }
 
     /** Make a change with the ledger's rules; a refusal, or a phone without room, changes nothing. */
@@ -227,11 +253,14 @@ class Repository(context: Context, val preferences: Preferences) {
 
     /** A new ledger: preferences and the starter categories. */
     fun startFresh(name: String, currency: String): Outcome = refusing {
+        val before = current.settings
         // The starter categories have the same ids on every phone and count as
         // the oldest change there is, so a phone that started later never undoes
         // what another phone did to them.
-        absorb(Edits.starterCategories(System.currentTimeMillis()).map { it.stamped(1, "") })
-        commit(listOf(current.settings.copy(displayName = name.trim().take(60), baseCurrency = currency, timezone = ZoneId.systemDefault().id)))
+        val categories = Edits.starterCategories(System.currentTimeMillis()).map { it.stamped(1, "") }
+        val settings = before.copy(displayName = name.trim().take(60), baseCurrency = currency, timezone = ZoneId.systemDefault().id)
+        save(categories + settings.stamped(clock.next(), device))
+        Undo(listOf(before))
     }
 
     /**
@@ -251,18 +280,20 @@ class Repository(context: Context, val preferences: Preferences) {
         newDay()
     }
 
-    fun backupText(appVersion: String, exportedAt: Long = System.currentTimeMillis()): String =
-        Backup.write(current.let { it.copy(settings = it.settings.copy(timezone = ZoneId.systemDefault().id)) }, Dates.today(), exportedAt, appVersion)
+    fun backupText(appVersion: String, exportedAt: Long = System.currentTimeMillis(), data: LedgerData = current): String =
+        Backup.write(data.copy(settings = data.settings.copy(timezone = ZoneId.systemDefault().id)), Dates.today(), exportedAt, appVersion)
 
     /** Everything recorded on this phone, gone for good. */
     @Synchronized
     fun wipe() {
+        wipes++
         store.wipe()
         store.deleteDamaged()
         skipped = emptySet()
         missing.value = 0
         held.value = null
         inbox.value = emptyList()
+        trouble.value = null
         state.value = LedgerData()
         onChange()
     }
@@ -277,47 +308,59 @@ class Repository(context: Context, val preferences: Preferences) {
      * is taken for one message at a time, so the app stays usable meanwhile.
      * Each is read as of the moment it came, so messages read late give the
      * same balances as ones read at once. Results are in the order given.
+     * Throws when a message could be neither added nor kept (the phone is
+     * full): reading them all again later adds nothing twice.
      */
     fun receive(messages: List<IncomingSms>, progress: (Int) -> Unit = {}): List<Received> {
         val outcomes = arrayOfNulls<Received>(messages.size)
         var remembered: Map<String, String>? = null
-        var kept = false
+        var accounts: List<Account>? = null
+        var sorted = false
+        val begun = synchronized(this) { wipes }
         // Later than the one before it, so entries of the same minute keep their order.
         var now = 0L
-        for ((done, entry) in messages.withIndex().sortedBy { it.value.receivedAt }.withIndex()) {
-            val (index, message) = entry
-            val fingerprint = runCatching { SmsImport.fingerprint(message.body) }.getOrNull()
-            outcomes[index] = synchronized(this) {
-                if (fingerprint == null || fingerprint in skipped || preferences.ignores(message.sender)) return@synchronized Received.Ignored
-                now = maxOf(now + 1, System.currentTimeMillis())
-                val receivedAt = minOf(message.receivedAt, now)
-                val (date, time) = Dates.local(receivedAt)
-                val outcome = try {
-                    if (current.isEmpty()) {
+        try {
+            for ((done, entry) in messages.withIndex().sortedBy { it.value.receivedAt }.withIndex()) {
+                val (index, message) = entry
+                val fingerprint = runCatching { SmsImport.fingerprint(message.body) }.getOrNull()
+                outcomes[index] = synchronized(this) {
+                    if (fingerprint == null || fingerprint in skipped || preferences.ignores(message.sender) || wipes != begun) return@synchronized Received.Ignored
+                    now = maxOf(now + 1, System.currentTimeMillis())
+                    val receivedAt = minOf(message.receivedAt, now)
+                    val (date, time) = Dates.local(receivedAt)
+                    val outcome = try {
+                        if (current.isEmpty()) {
+                            Received.Review
+                        } else {
+                            // Worked out from every message added so far: once, unless the accounts are others now (a backup restored meanwhile).
+                            val known = remembered?.takeIf { accounts === current.accounts } ?: SmsImport.rememberedAccounts(current, Dates.today()).also { remembered = it }
+                            accounts = current.accounts
+                            SmsImport.receive(current, message.body, ReceivedAt(date, time), Clock.at(receivedAt), known, now, senderOf(message.sender)).also { commit(it.records) }
+                        }
+                    } catch (e: Throwable) {
+                        // One message that can't be read or saved must not lose the others, nor itself,
+                        // whatever is wrong with it (or missing from this phone's Android).
+                        Log.e("Hisab", "A message wasn't added", e)
                         Received.Review
-                    } else {
-                        val known = remembered ?: SmsImport.rememberedAccounts(current, Dates.today()).also { remembered = it }
-                        SmsImport.receive(current, message.body, ReceivedAt(date, time), Clock.at(receivedAt), known, now, senderOf(message.sender)).also { commit(it.records) }
                     }
-                } catch (e: RuntimeException) {
-                    // One message that can't be read or saved must not lose the others, nor itself.
-                    Log.e("Hisab", "A message wasn't added", e)
-                    Received.Review
-                }
-                runCatching {
-                    if (outcome == Received.Review) {
-                        store.keep(WaitingSms(fingerprint, message.body, message.sender.take(40), receivedAt))
-                        kept = true
-                    } else if (inbox.value.any { it.fingerprint == fingerprint }) {
-                        store.forget(listOf(fingerprint))
-                        kept = true
+                    try {
+                        if (outcome == Received.Review) {
+                            store.keep(WaitingSms(fingerprint, message.body, message.sender.take(40), receivedAt))
+                            sorted = true
+                        } else if (inbox.value.any { it.fingerprint == fingerprint }) {
+                            store.forget(listOf(fingerprint))
+                            sorted = true
+                        }
+                    } catch (e: SQLiteException) {
+                        if (outcome == Received.Review) throw IOException("This phone's storage may be full: not every message could be saved.", e)
                     }
+                    outcome
                 }
-                outcome
+                progress(done + 1)
             }
-            progress(done + 1)
+        } finally {
+            if (sorted) sorting { }
         }
-        if (kept) refreshWaiting()
         return outcomes.map { it ?: Received.Review }
     }
 
@@ -337,16 +380,14 @@ class Repository(context: Context, val preferences: Preferences) {
     fun ignoreSender(name: String): List<WaitingSms> {
         preferences.ignoredSenders.value += name
         val its = inbox.value.filter { SmsCheck.senderKey(it.sender) == SmsCheck.senderKey(name) }
-        store.forget(its.map { it.fingerprint })
-        refreshWaiting()
+        sorting { store.forget(its.map { it.fingerprint }) }
         return its
     }
 
     @Synchronized
     fun readSender(name: String, messages: List<WaitingSms> = emptyList()) {
         preferences.ignoredSenders.value = preferences.ignoredSenders.value.filterTo(HashSet()) { SmsCheck.senderKey(it) != SmsCheck.senderKey(name) }
-        messages.forEach(store::keep)
-        refreshWaiting()
+        sorting { messages.forEach(store::keep) }
     }
 
     /** Add a message from Import SMS (see SmsImport.add); once it is dealt with it stops waiting. */
@@ -382,22 +423,28 @@ class Repository(context: Context, val preferences: Preferences) {
     @Synchronized
     fun dealtWith(texts: List<String>, skip: Boolean = false) {
         val fingerprints = texts.map(SmsImport::fingerprint)
-        store.forget(fingerprints, skip)
-        if (skip) skipped = skipped + fingerprints
-        refreshWaiting()
+        sorting {
+            store.forget(fingerprints, skip)
+            if (skip) skipped = skipped + fingerprints
+        }
     }
 
     /** Skipped by mistake: back on the list. */
     @Synchronized
-    fun bringBack(messages: List<WaitingSms>) {
+    fun bringBack(messages: List<WaitingSms>) = sorting {
         store.unskip(messages.map { it.fingerprint })
         skipped = skipped - messages.mapTo(HashSet()) { it.fingerprint }
         messages.forEach(store::keep)
-        refreshWaiting()
     }
 
-    private fun refreshWaiting() {
-        inbox.value = store.waiting()
+    /** A change to what waits. On a phone without room it isn't made, and the list goes on showing what is really there. */
+    private fun sorting(change: () -> Unit) {
+        try {
+            change()
+            inbox.value = store.waiting()
+        } catch (e: SQLiteException) {
+            Log.e("Hisab", "The waiting messages weren't changed", e)
+        }
     }
 
     companion object {

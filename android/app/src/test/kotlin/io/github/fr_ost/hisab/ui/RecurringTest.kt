@@ -1,0 +1,395 @@
+package io.github.fr_ost.hisab.ui
+
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import io.github.fr_ost.hisab.core.Account
+import io.github.fr_ost.hisab.core.AccountType
+import io.github.fr_ost.hisab.core.CategoryKind
+import io.github.fr_ost.hisab.core.Clock
+import io.github.fr_ost.hisab.core.Dates
+import io.github.fr_ost.hisab.core.Edits
+import io.github.fr_ost.hisab.core.EntryInput
+import io.github.fr_ost.hisab.core.EntryType
+import io.github.fr_ost.hisab.core.ExpenseScope
+import io.github.fr_ost.hisab.core.Frequency
+import io.github.fr_ost.hisab.core.LedgerData
+import io.github.fr_ost.hisab.core.Recurring
+import io.github.fr_ost.hisab.core.RecurringInput
+import io.github.fr_ost.hisab.core.Recurrings
+import io.github.fr_ost.hisab.core.Words
+import io.github.fr_ost.hisab.ui.kit.LocalNotices
+import io.github.fr_ost.hisab.ui.kit.Notices
+import io.github.fr_ost.hisab.ui.recurring.RecurringSheet
+import io.github.fr_ost.hisab.ui.recurring.comingDay
+import io.github.fr_ost.hisab.ui.recurring.comingOn
+import io.github.fr_ost.hisab.ui.theme.HisabTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Recurring transactions: made, paused, skipped, ended, deleted and brought back, with the figures the ledger gives. */
+class RecurringTest : ScreenTest() {
+    private val today = Dates.today()
+    private fun day(ahead: Int) = Dates.addDays(today, ahead.toLong())
+
+    private val categories = Edits.starterCategories(1)
+    private fun category(name: String, kind: CategoryKind = CategoryKind.EXPENSE) = categories.first { it.name == name && it.kind == kind }.id
+
+    private val bank = Account("bank", "City Bank", AccountType.BANK, "BDT", 50_000_00, day(-800), createdAt = 1)
+    private val cash = Account("cash", "Cash", AccountType.CASH, "BDT", 5_000_00, day(-800), createdAt = 2)
+    private val dollars = Account("dollars", "Dollars", AccountType.OTHER, "USD", 100_00, day(-800), createdAt = 3)
+    private val nothing = LedgerData(accounts = listOf(bank, cash, dollars), categories = categories)
+
+    private fun expense(name: String, amount: Long, start: String, frequency: Frequency = Frequency.YEARLY, account: Account = bank, end: String? = null) =
+        RecurringInput(EntryType.EXPENSE, amount, account.id, categoryId = category("Bills"), scope = ExpenseScope.FAMILY, description = name, frequency = frequency, startDate = start, endDate = end)
+
+    /** This ledger with one more rule, made as the form makes it; `past`: with what it has added since its start. */
+    private fun LedgerData.with(id: String, input: RecurringInput, past: Boolean = false) = withRecords(Recurrings.create(this, input, today, backfill = past, id = id, createdAt = recurring.size + 1L))
+
+    private val live: LedgerData get() = app.repository.data.value!!.live()
+    private fun rule(id: String): Recurring? = live.recurring.firstOrNull { it.id == id }
+
+    private fun open(ledger: LedgerData, size: String = "w392dp-h850dp", dark: Boolean = false, letters: Float = 1f) {
+        start(ledger, size, dark, letters)
+        tap("More")
+        tap("Recurring")
+    }
+
+    private fun soon(text: String, exact: Boolean = false) = rule.waitUntil("“$text” shows", 5_000) { shows(text, exact) }
+
+    /** Tap it, wherever it is on the page or the sheet. */
+    private fun press(text: String, exact: Boolean = true) {
+        runCatching { find(text, exact).performScrollTo() }
+        tap(text, exact)
+    }
+
+    private fun type(field: String, text: String) {
+        rule.onAllNodes(hasSetTextAction() and (hasText(field, substring = true) or hasContentDescription(field, substring = true))).onFirst().performTextInput(text)
+        rule.waitForIdle()
+    }
+
+    /** Categories and accounts are chips on some forms, and a list to open on others. */
+    private fun choose(field: String, value: String) {
+        if (!shows(value, exact = true)) press(field, exact = false)
+        press(value)
+    }
+
+    // ---- The next 30 days --------------------------------------------------------------
+
+    @Test
+    fun theNextThirtyDaysAddUp() {
+        val ledger = nothing
+            .with("internet", expense("Internet bill", 1_250_50, day(1)))
+            .with("water", expense("Water", 800_00, day(5)))
+            .with("allowance", RecurringInput(EntryType.INCOME, 9_000_00, bank.id, categoryId = category("Salary", CategoryKind.INCOME), description = "Allowance", frequency = Frequency.YEARLY, startDate = day(3)))
+            .with("saving", RecurringInput(EntryType.TRANSFER, 2_000_00, bank.id, toAccountId = cash.id, description = "Saving", frequency = Frequency.YEARLY, startDate = day(10)))
+            .with("hosting", expense("Hosting", 5_00, day(12), account = dollars))
+            .with("insurance", expense("Insurance", 7_000_00, day(45)))
+        open(ledger)
+        assertTrue(shows("5 scheduled"))
+        assertTrue(shows("+৳9,000"))
+        // The transfer between own accounts is neither; what is in a currency without a rate is said, not added.
+        assertTrue(shows("−৳2,050.50"))
+        assertTrue(shows("Tomorrow"))
+        reach("USD isn't in the totals")
+        assertTrue(shows("USD isn't in the totals"))
+        shoot("recurring-figures")
+        press("Add rate")
+        assertTrue(shows("USD"))
+    }
+
+    @Test
+    fun daysAreSaidAsAPersonWould() {
+        assertEquals("Today", comingDay("2026-12-22", "2026-12-22"))
+        assertEquals("Tomorrow", comingDay("2026-12-23", "2026-12-22"))
+        assertEquals("Friday", comingDay("2026-12-25", "2026-12-22"))
+        assertEquals("29 December", comingDay("2026-12-29", "2026-12-22"))
+        assertEquals("1 January", comingDay("2027-01-01", "2026-12-22"))
+        assertEquals("3 June 2027", comingDay("2027-06-03", "2026-12-22"))
+        assertEquals("30 September", comingDay("2026-09-30", "2026-01-02"))
+    }
+
+    // ---- Making one ----------------------------------------------------------------------
+
+    @Test
+    fun aNewOneIsExactlyWhatWasTyped() {
+        open(nothing)
+        press("New recurring transaction")
+        type("Amount", "1250.50")
+        choose("Category", "Bills")
+        type("Description", "Internet bill")
+        type("Notes", "Line 3")
+        press("Weekly")
+        shoot("recurring-typed")
+        press("Add ৳1,250.50 every week")
+
+        val made = live.recurring.single()
+        assertEquals(1_250_50L, made.amount)
+        assertEquals(EntryType.EXPENSE, made.type)
+        assertEquals(category("Bills"), made.categoryId)
+        assertEquals("Internet bill", made.description)
+        assertEquals("Line 3", made.notes)
+        assertEquals(Frequency.WEEKLY, made.frequency)
+        assertEquals(today, made.startDate)
+        assertNull(made.endDate)
+        assertEquals(day(7), made.nextOccurrence)
+        // Its first day is today: that one is in the ledger already, and it is said.
+        val first = live.transactions.single()
+        assertEquals(today, first.date)
+        assertEquals(1_250_50L, first.amount)
+        assertEquals(made.id, first.recurringId)
+        soon("The first one has just been added.")
+        soon("Internet bill repeats every week")
+        shoot("recurring-made")
+    }
+
+    @Test
+    fun everyProblemStandsAtItsField() {
+        open(nothing)
+        press("New recurring transaction")
+        press("Add recurring transaction")
+        assertTrue(shows("Enter an amount."))
+        assertTrue(shows("Choose a category."))
+        assertTrue(live.recurring.isEmpty())
+        type("Amount", "300")
+        assertFalse(shows("Enter an amount."))
+        assertTrue(shows("Choose a category."))
+        shoot("recurring-problems")
+    }
+
+    @Test
+    fun anEndIsKeptAndSaid() {
+        open(nothing)
+        press("New recurring transaction")
+        type("Amount", "500")
+        choose("Category", "Education")
+        press("Ends on a date")
+        // A year of them, until another day is picked; the first is added today.
+        assertTrue(shows("12 payments, the last on ${Words.medium(Dates.addMonths(today, 11))}."))
+        shoot("recurring-end")
+        press("Add ৳500 every month")
+        val made = live.recurring.single()
+        assertEquals(Dates.addMonths(today, 11), made.endDate)
+        assertEquals(Dates.addMonths(today, 1), made.nextOccurrence)
+        assertEquals(1, live.transactions.size)
+    }
+
+    @Test
+    fun oneThatHasEndedIsSaidToHave() {
+        open(nothing.with("course", expense("Course fees", 3_000_00, day(-20), Frequency.WEEKLY, end = day(-5)), past = true))
+        assertTrue(shows("Nothing scheduled"))
+        reach("Ended ${Words.medium(day(-5))}")
+        assertTrue(shows("Added 3 times"))
+        // Nothing to switch on or to skip any more.
+        assertFalse(shows("Course fees, active"))
+        shoot("recurring-ended")
+        press("More for Course fees")
+        assertFalse(shows("Skip the next one"))
+        press("See what it has added")
+        assertTrue(shows("What it has added so far: 3 transactions"))
+        shoot("recurring-added")
+    }
+
+    @Test
+    fun startsFromATransaction() {
+        val at = day(-10)
+        val paid = EntryInput(EntryType.EXPENSE, 24_000_00, at, accountId = bank.id, categoryId = category("Housing"), scope = ExpenseScope.FAMILY, description = "Flat rent", notes = "To the landlord")
+        val ledger = nothing.withRecords(listOf(Edits.addTransaction(nothing, paid, Clock(today), "rent")))
+        start(ledger)
+        sheet(Sheet.NewRecurring(like = "rent"))
+        val next = Dates.addMonths(at, 1)
+        assertTrue(shows("The one from ${Words.medium(at)} is recorded already"))
+        press("Add ৳24,000 every month")
+        val made = live.recurring.single()
+        assertEquals("Flat rent", made.description)
+        assertEquals("To the landlord", made.notes)
+        assertEquals(ExpenseScope.FAMILY, made.scope)
+        assertEquals(category("Housing"), made.categoryId)
+        // Recorded once already: it goes on with the next one, and doesn't add this one again.
+        assertEquals(next, made.nextOccurrence)
+        assertEquals(1, live.transactions.size)
+    }
+
+    /** One of its sheets by itself, as the app opens it. */
+    private fun sheet(sheet: Sheet) = activity {
+        it.setContent {
+            val notices = remember { Notices() }
+            HisabTheme(false) {
+                CompositionLocalProvider(
+                    LocalApp provides app, LocalBook provides app.repository.book.value!!, LocalNav provides rememberNavigator(), LocalNotices provides notices,
+                    LocalChanges provides remember { Changes(app, notices) },
+                ) { RecurringSheet(sheet) {} }
+            }
+        }
+    }
+
+    @Test
+    fun whatIsTypedOutlivesTheWindow() {
+        open(nothing)
+        press("New recurring transaction")
+        type("Amount", "77.25")
+        type("Description", "Newspaper")
+        press("Yearly")
+        press("Ends on a date")
+        recreate()
+        soon("New recurring transaction")
+        assertTrue(shows("Newspaper"))
+        assertTrue(shows("Add ৳77.25 every year"))
+        assertTrue(shows("Last payment on or before"))
+    }
+
+    // ---- Changing one -----------------------------------------------------------------------
+
+    private fun rent() = nothing.with("rent", expense("House rent", 24_000_00, day(-65), Frequency.MONTHLY), past = true)
+
+    @Test
+    fun pausedItAddsNothingAndGoesOnLater() {
+        open(rent())
+        val before = rule("rent")!!
+        reach("House rent, active")
+        find("House rent, active").assertIsOn()
+        press("House rent, active")
+        assertFalse(rule("rent")!!.isActive)
+        soon("House rent paused")
+        soon("Paused", exact = true)
+        find("House rent, active").assertIsOff()
+        soon("Nothing scheduled")
+        shoot("recurring-paused")
+        tap("Undo")
+        assertTrue(rule("rent")!!.isActive)
+        press("House rent, active")
+        press("House rent, active")
+        soon("House rent goes on")
+        assertEquals(before.nextOccurrence, rule("rent")!!.nextOccurrence)
+        assertEquals(3, live.transactions.size)
+    }
+
+    @Test
+    fun theNextOneIsSkippedAndBroughtBack() {
+        open(rent())
+        val next = rule("rent")!!.nextOccurrence!!
+        reach("More for House rent")
+        press("More for House rent")
+        shoot("recurring-row-menu")
+        press("Skip the next one")
+        val after = rule("rent")!!.nextOccurrence!!
+        assertEquals(Dates.addMonths(day(-65), 4), after)
+        assertTrue(after > next)
+        soon("Skipped the one")
+        shoot("recurring-skipped")
+        tap("Undo")
+        assertEquals(next, rule("rent")!!.nextOccurrence)
+    }
+
+    @Test
+    fun deletedItsTransactionsStay() {
+        open(rent())
+        reach("More for House rent")
+        press("More for House rent")
+        press("Delete")
+        assertTrue(shows("The 3 transactions it has added stay."))
+        assertNotNull(rule("rent"))
+        shoot("recurring-delete")
+        press("Delete")
+        assertNull(rule("rent"))
+        assertEquals(3, live.transactions.size)
+        soon("Nothing recurring yet")
+        tap("Undo")
+        assertNotNull(rule("rent"))
+        assertEquals(3, live.transactions.count { it.recurringId == "rent" })
+        soon("Added 3 times")
+    }
+
+    @Test
+    fun aChangeCountsFromTheNextOneOn() {
+        open(rent())
+        reach("House rent")
+        press("More for House rent")
+        press("Edit")
+        assertTrue(shows("It has added 3 transactions so far."))
+        rule.onAllNodes(hasSetTextAction() and hasText("Description", substring = true)).onFirst().performTextInput("New ")
+        press("Save changes")
+        assertEquals("New House rent".length, rule("rent")!!.description.length)
+        assertEquals(3, live.transactions.count { it.description == "House rent" })
+        assertEquals(3, live.transactions.size)
+    }
+
+    @Test
+    fun oneThatCantAddSaysWhy() {
+        val ledger = rent().let { data -> data.withRecords(listOf(data.accounts.first { it.id == "bank" }.copy(isActive = false), data.recurring.single().copy(isActive = false))) }
+        open(ledger)
+        reach("House rent, active")
+        assertTrue(shows("It can't be added: City Bank is inactive."))
+        press("House rent, active")
+        soon("House rent can't go on yet.")
+        assertFalse(rule("rent")!!.isActive)
+        shoot("recurring-stuck")
+        tap("Edit")
+        assertTrue(shows("Edit recurring transaction"))
+    }
+
+    // ---- None yet, and long overdue ------------------------------------------------------------
+
+    @Test
+    fun anExampleStartsFilledIn() {
+        open(nothing)
+        assertTrue(shows("Nothing recurring yet"))
+        shoot("recurring-empty")
+        reach("Internet bill")
+        press("Internet bill")
+        assertTrue(shows("First ${comingOn(Dates.monthStart(Dates.shiftMonth(Dates.monthOf(today), 1)), today)}, then on "))
+        shoot("recurring-example")
+        type("Amount", "1200")
+        press("Add ৳1,200 every month")
+        val made = live.recurring.single()
+        assertEquals("Internet bill", made.description)
+        assertEquals(category("Bills"), made.categoryId)
+        assertEquals(Dates.monthStart(Dates.shiftMonth(Dates.monthOf(today), 1)), made.nextOccurrence)
+        assertTrue(live.transactions.isEmpty())
+    }
+
+    @Test
+    fun withoutAnAccountItAsksForOneFirst() {
+        open(LedgerData(categories = categories))
+        press("New recurring transaction")
+        assertTrue(shows("Add an account first"))
+        shoot("recurring-no-account")
+    }
+
+    @Test
+    fun whatIsLongOverdueWaitsForAnAnswer() {
+        val old = nothing.with("rent", expense("House rent", 24_000_00, day(1), Frequency.MONTHLY)).let { data ->
+            data.withRecords(listOf(data.recurring.single().copy(startDate = day(-200), nextOccurrence = day(-200), occurrenceIndex = 0)))
+        }
+        start(old)
+        app.repository.newDay()
+        tap("More")
+        tap("Recurring")
+        soon("7 recurring transactions came due since ${Words.medium(day(-200))}")
+        assertTrue(live.transactions.isEmpty())
+        shoot("recurring-overdue")
+        press("Leave out")
+        soon("Left out")
+        rule.waitUntil(5_000) { rule("rent")!!.nextOccurrence!! > today }
+        assertTrue(live.transactions.isEmpty())
+        // Taken back, it asks again.
+        tap("Undo")
+        soon("7 recurring transactions came due")
+        press("Add them")
+        rule.waitUntil(5_000) { live.transactions.size == 7 }
+        soon("Added what came due.")
+        rule.waitUntil(5_000) { !shows("came due since") }
+    }
+}

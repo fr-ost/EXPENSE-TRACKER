@@ -146,6 +146,8 @@ fun HisabRoot(app: HisabApplication) {
                 else -> CompositionLocalProvider(LocalBook provides now, LocalGrouping provides now.settings.numberFormat) {
                     if (welcoming || now.all.isEmpty()) {
                         kept.SaveableStateProvider("welcome") { WelcomeScreen() }
+                        // Everything was erased: the app opens afresh after this, not on the page it was erased from.
+                        LaunchedEffect(Unit) { kept.removeState("app") }
                     } else {
                         kept.SaveableStateProvider("app") { HisabApp(app, notices) }
                     }

@@ -1,10 +1,14 @@
 package io.github.fr_ost.hisab
 
 import android.app.Application
+import android.app.job.JobScheduler
+import android.util.Log
+import io.github.fr_ost.hisab.core.Edits
 import io.github.fr_ost.hisab.data.Backups
 import io.github.fr_ost.hisab.data.Files
 import io.github.fr_ost.hisab.data.Preferences
 import io.github.fr_ost.hisab.data.Repository
+import io.github.fr_ost.hisab.data.Store
 import io.github.fr_ost.hisab.phone.Alerts
 import io.github.fr_ost.hisab.phone.CrashLog
 import io.github.fr_ost.hisab.phone.HomeWidget
@@ -12,11 +16,13 @@ import io.github.fr_ost.hisab.phone.Notifier
 import io.github.fr_ost.hisab.phone.Reminder
 import io.github.fr_ost.hisab.phone.SmsReading
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -26,7 +32,9 @@ class HisabApplication : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val preferences: Preferences by lazy { Preferences(this) }
-    val repository: Repository by lazy { Repository(this, preferences) }
+    val store: Store by lazy { Store(this) }
+    /** Reading it begins with the first use: most SMS that start Hisab are none of its business. */
+    val repository: Repository by lazy { Repository(this, preferences, store).also(::follow) }
     val backups: Backups by lazy { Backups(this, repository) }
     val lock: AppLock by lazy { AppLock(this) }
 
@@ -46,41 +54,63 @@ class HisabApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
-        // The backup, the widget and budget alerts follow every change.
+    }
+
+    /** The backup, the widget, budget alerts and the notification about waiting messages follow every change. */
+    private fun follow(repository: Repository) {
         repository.onChange = { backups.changed() }
         scope.launch {
-            repository.book.filterNotNull().collectLatest { book ->
-                HomeWidget.update(this@HisabApplication, book)
-                Alerts.check(this@HisabApplication, book)
+            combine(repository.book.filterNotNull(), lock.methods) { book, _ -> book }.collectLatest { book ->
+                attempt("widget") { HomeWidget.update(this@HisabApplication, book) }
+                attempt("budget alerts") { Alerts.check(this@HisabApplication, book) }
             }
         }
-        // Messages dealt with in Hisab leave its notification too.
-        scope.launch { repository.waiting.drop(1).collect { Notifier(this@HisabApplication).stillWaiting(it.size) } }
+        scope.launch { repository.waiting.drop(1).collect { attempt("notification") { Notifier(this@HisabApplication).stillWaiting(it.size) } } }
+        scope.launch {
+            // Version 2's 0 minutes were "right away"; in a backup 0 is "never", as on the website.
+            val minutes = repository.loaded().settings.autoLockMinutes
+            if (lock.adopt(minutes) && minutes == 0) repository.edit { listOf(Edits.updateSettings(it) { settings -> settings.copy(autoLockMinutes = 1) }) }
+        }
+    }
+
+    /** One thing going wrong beside the ledger (a storage app, the phone's inbox) must not stop Hisab, nor the rest. */
+    private inline fun attempt(what: String, action: () -> Unit) {
+        runCatching(action).onFailure {
+            if (it is CancellationException) throw it
+            Log.e("Hisab", "Failed: $what", it)
+        }
     }
 
     /** The app came to the front: a new day perhaps, and messages that came while Hisab couldn't run. */
     fun cameToFront() {
         scope.launch {
-            repository.loaded()
+            if (!repository.ready()) return@launch
             repository.newDay()
-            Reminder.schedule(this@HisabApplication)
-            Notifier(this@HisabApplication).seen()
-            SmsReading.catchUp(this@HisabApplication)
-            backups.saveSoon()
-            Files.clean(this@HisabApplication)
+            attempt("reminder") { Reminder.schedule(this@HisabApplication) }
+            attempt("notifications") { Notifier(this@HisabApplication).seen() }
+            attempt("messages") { SmsReading.catchUp(this@HisabApplication) }
+            attempt("backup") { backups.saveSoon() }
+            attempt("shared files") { Files.clean(this@HisabApplication) }
         }
     }
 
     /** Everything recorded or remembered on this phone, gone: Hisab starts as if just installed. */
     fun startOver() {
-        desk.clear()
-        lock.turnOff()
+        // Reading of SMS goes off first, so nothing is added any more.
+        preferences.clear()
+        repository.wipe()
+        // From here on everything finds an empty ledger, so nothing of the old one is written again.
         backups.forget()
         backups.deleteCopies()
-        preferences.clear()
+        lock.clear()
+        desk.clear()
+        opens.value = null
+        sharedText.value = null
+        SmsReading.told()
         Reminder.schedule(this)
+        getSystemService(JobScheduler::class.java)?.cancelAll()
+        Notifier(this).clear()
         Files.clean(this, all = true)
         CrashLog.clear(this)
-        repository.wipe()
     }
 }
