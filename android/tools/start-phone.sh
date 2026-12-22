@@ -5,10 +5,13 @@
 set -euo pipefail
 image="$1" screen="$2" density="$3" language="$4"
 sdk="$ANDROID_HOME"
+export PATH="$sdk/platform-tools:$PATH"
 export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"
 mkdir -p "$ANDROID_AVD_HOME"
 
-(yes || true) | "$sdk/cmdline-tools/latest/bin/sdkmanager" --install emulator platform-tools "$image" > /dev/null
+log="${RUNNER_TEMP:-/tmp}/phone"
+(yes || true) | "$sdk/cmdline-tools/latest/bin/sdkmanager" --install emulator platform-tools "$image" > "$log-install.log" 2>&1 \
+  || { tail -20 "$log-install.log"; echo "Android for the phone couldn't be fetched."; exit 1; }
 echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force --name phone --package "$image" > /dev/null
 
 config="$ANDROID_AVD_HOME/phone.avd/config.ini"
@@ -23,13 +26,13 @@ set_to hw.gsmModem yes
 set_to disk.dataPartition.size 4G
 
 nohup "$sdk/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot \
-  -gpu swiftshader_indirect -camera-back none -camera-front none > "${RUNNER_TEMP:-/tmp}/emulator.log" 2>&1 &
+  -gpu swiftshader_indirect -camera-back none -camera-front none > "$log.log" 2>&1 &
 
 started() {
   timeout 60 adb wait-for-device || return 1
   timeout 420 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d "\r")" = 1 ]; do sleep 2; done'
 }
-started || { tail -40 "${RUNNER_TEMP:-/tmp}/emulator.log"; echo "The phone didn't start."; exit 1; }
+started || { tail -40 "$log.log"; echo "The phone didn't start."; exit 1; }
 
 # Bangladesh's time, and the language asked for (both need the phone's root, which these images give).
 adb root > /dev/null; sleep 2; adb wait-for-device

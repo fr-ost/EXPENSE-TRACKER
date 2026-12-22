@@ -23,16 +23,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    name: Build and test
+  test:
+    name: Test
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
       run:
         working-directory: android
-    outputs:
-      ready: ${{ steps.result.outputs.ready }}
-      version: ${{ steps.result.outputs.version }}
     steps:
       - uses: actions/checkout@v5
 
@@ -42,14 +39,11 @@ jobs:
           java-version: 21
 
       - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: false # branches too: the next push builds in half the time
 
-      # Google Play refuses a number it has seen: the runs only ever count up,
-      # also when a branch is rewritten. (Builds up to 41 counted the commits.)
-      - name: Version number
-        run: echo "HISAB_VERSION_CODE=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
-
-      - name: Check, test and build
-        run: ./gradlew :core:check lintDebug testDebugUnitTest assembleDebug assembleDebugAndroidTest
+      - name: Test the ledger and the screens, and look for mistakes
+        run: ./gradlew :core:check lintDebug testDebugUnitTest
 
       - name: Check the ledger rules only use what Android 8 has
         run: python3 -I tools/check-core-apis.py "$ANDROID_HOME" core/build/classes/kotlin/main
@@ -69,6 +63,37 @@ jobs:
           print(f"**Phone-side tests:** {totals['tests']} ran, {totals['failures'] + totals['errors']} failed, {totals['skipped']} skipped\n")
           PY
           cat "$GITHUB_STEP_SUMMARY"
+
+      - name: What the checks found
+        if: failure()
+        run: cat app/build/reports/lint-results-debug.txt 2>/dev/null || true
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+    outputs:
+      ready: ${{ steps.result.outputs.ready }}
+      version: ${{ steps.result.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: false
+
+      # Google Play refuses a number it has seen: the runs only ever count up,
+      # also when a branch is rewritten. (Builds up to 41 counted the commits.)
+      - name: Version number
+        run: echo "HISAB_VERSION_CODE=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
 
       - name: Signing key
         env:
@@ -91,8 +116,8 @@ jobs:
           echo "::add-mask::$password"
           echo "HISAB_SIGNING_PASSWORD=$password" >> "$GITHUB_ENV"
 
-      - name: Build the app people install
-        run: ./gradlew assembleRelease bundleRelease
+      - name: Build the app people install, and the tests for a phone
+        run: ./gradlew assembleRelease bundleRelease assembleDebug assembleDebugAndroidTest
 
       - name: Check the signature
         run: |
@@ -170,10 +195,6 @@ jobs:
           path: ${{ runner.temp }}/app/
           if-no-files-found: error
 
-      - name: What the checks found
-        if: failure()
-        run: cat app/build/reports/lint-results-debug.txt 2>/dev/null || true
-
   # The app people install, used on emulated phones as a person would use it:
   # the oldest Android it runs on, one in Bangla, and a new one.
   phones:
@@ -215,6 +236,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           sudo apt-get install -y -qq --no-install-recommends imagemagick ffmpeg > /dev/null
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
 
       - name: Start the phone
         run: android/tools/start-phone.sh "${{ matrix.image }}" ${{ matrix.screen }} ${{ matrix.density }} ${{ matrix.language }}
@@ -254,7 +276,7 @@ jobs:
 
   publish:
     name: Publish
-    needs: [build, phones]
+    needs: [test, build, phones]
     if: github.ref == 'refs/heads/main' && needs.build.outputs.ready == 'yes'
     runs-on: ubuntu-latest
     timeout-minutes: 10
