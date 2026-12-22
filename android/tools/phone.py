@@ -272,6 +272,36 @@ def starts(phone: Phone, apk: str) -> None:
 
 
 @story
+def upgrade(phone: Phone, apk: str) -> None:
+    """The version published before (HISAB_BEFORE), then this one over it: everything recorded is still there."""
+    before = os.environ.get("HISAB_BEFORE", "")
+    if not os.path.exists(before):
+        print("    (no earlier version to start from)")
+        return
+    phone.install(before)
+    phone.open()
+    phone.tap("Start", exact=True)
+    phone.tap("Accounts", exact=True)
+    phone.tap("New account")
+    phone.tap("Name", exact=True)
+    phone.type("Pocket money")
+    phone.back()
+    phone.tap("What it holds now", exact=True)
+    phone.type("4321.50")
+    phone.back()
+    phone.tap("Add", exact=True)
+    phone.wait("4,321.50")
+    phone.shoot("before-upgrade")
+    phone.home()
+    phone.install(apk, fresh=False)
+    phone.open()
+    phone.shoot("after-upgrade")
+    phone.wait("4,321.50")
+    phone.tap("Accounts", exact=True)
+    phone.wait("Pocket money")
+
+
+@story
 def message(phone: Phone, apk: str) -> None:
     """An SMS from a sender with a name reaches the phone (a check of the test itself)."""
     phone.sms("bKash", "You have received Tk 500.00 from 01712345678. Fee Tk 0.00. Balance Tk 1,500.00. TrxID CIR7K2M9QX at 22/12/2026 14:05")

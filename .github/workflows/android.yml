@@ -228,8 +228,17 @@ jobs:
           adb uninstall io.github.fr_ost.hisab.debug
           grep -q '^OK (' "$RUNNER_TEMP/tests.txt"
 
+      # Signed with the same key, this version has to install over it and keep what it holds.
+      - name: The version people have now
+        if: needs.build.outputs.ready == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download --repo "$GITHUB_REPOSITORY" --pattern hisab.apk --output for-phones/before.apk || echo "None yet."
+
       - name: Use the app
         if: always()
+        env:
+          HISAB_BEFORE: for-phones/before.apk
         run: python3 -I android/tools/phone.py for-phones/hisab.apk "$RUNNER_TEMP/pictures"
 
       - name: Pictures
