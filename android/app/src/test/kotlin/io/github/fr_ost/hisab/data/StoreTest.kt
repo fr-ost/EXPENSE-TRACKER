@@ -109,6 +109,59 @@ class StoreTest : PhoneTest() {
         assertFalse(app.repository.wasDamaged())
     }
 
+    /** Storage that fails does so again. This time everything is still in memory, but not what the first damage took. */
+    @Test
+    fun damageThatTookNothingDoesNotHideTheOneBefore() {
+        begin()
+        app.store.close()
+        damage(from = 0)
+        val store = Store(app)
+        val again = Repository(app, app.preferences, store)
+        runBlocking { again.loaded() }
+        damaged.setLastModified(damaged.lastModified() - DAY)
+        val mark = again.damagedAt()
+        val left = damaged.readBytes()
+        assertNotNull(mark)
+        for (name in listOf("Rafi", "Karim")) {
+            again.startFresh(name, "BDT")
+            store.close()
+            damage(from = 0)
+        }
+        again.startFresh("Rahim", "BDT")
+        assertEquals("What the first one took is still missing", mark, again.damagedAt())
+        assertTrue("What is left of it is kept", left.contentEquals(damaged.readBytes()))
+        assertEquals("Rahim", Store(app).load().data.settings.displayName)
+        // One that does take something is another one.
+        store.close()
+        damage(from = 0)
+        val later = Repository(app, app.preferences, Store(app))
+        assertTrue(runBlocking { later.loaded() }.isEmpty())
+        assertTrue(later.damagedAt()!! > mark!!)
+        runBlocking { later.restore(Backup.read(Backup.write(small(), Dates.today(), 0, "test")) as Backup.Read.Ok) }
+        assertNull(later.damagedAt())
+        assertEquals(emptyList<String>(), database.parentFile!!.list()!!.filter { "damaged" in it })
+    }
+
+    /** A message that has to wait is the first to come upon the damage. */
+    @Test
+    @Config(sdk = [26, 36])
+    fun damageThatAMessageComesUponLosesNothing() {
+        val before = begin(bigLedger(400))
+        fun sms(amount: Int) = IncomingSms("NEWBANK", "Your A/C XX123 is debited by BDT $amount.00 at SHWAPNO.", System.currentTimeMillis())
+        app.repository.receive(listOf(sms(500)))
+        assertEquals(1, app.repository.waiting.value.size)
+        app.store.close()
+        damage()
+        // Where it couldn't be kept, it is read again later.
+        runCatching { app.repository.receive(listOf(sms(600))) }
+        app.repository.receive(listOf(sms(600)))
+        assertEquals(2, app.repository.waiting.value.size)
+        val written = Store(app)
+        assertEquals(2, written.waiting().size)
+        assertEquals("Everything is still in memory, and Hisab may be stopped any moment", before, written.load().data)
+        assertFalse(app.repository.wasDamaged())
+    }
+
     /** Someone restores a backup because the phone's storage is failing. */
     @Test
     fun aBackupIsRestoredOverADamagedFile() {

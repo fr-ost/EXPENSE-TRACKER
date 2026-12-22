@@ -67,7 +67,7 @@ class HomeWidget : AppWidgetProvider() {
             val spent = book.analytics.periodSummary(Dates.monthStart(book.month), Dates.monthEnd(book.month), book.fx).expenses
             views.setTextViewText(
                 R.id.widget_month,
-                if (empty) "Add your first account" else "${shown.money(spent, sign = Money.Sign.NEVER)} spent in ${Words.month(book.month).substringBefore(' ')}",
+                if (empty) "Add your first account" else "${shown.money(spent, sign = Money.Sign.NEVER)} spent in ${Words.monthName(book.month)}",
             )
             views.setOnClickPendingIntent(R.id.widget, MainActivity.pending(app, "overview"))
             views.setOnClickPendingIntent(R.id.widget_add, MainActivity.pending(app, "new"))

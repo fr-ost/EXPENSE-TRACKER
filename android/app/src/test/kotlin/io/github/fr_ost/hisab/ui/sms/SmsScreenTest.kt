@@ -1,6 +1,7 @@
 package io.github.fr_ost.hisab.ui.sms
 
 import android.Manifest
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.pm.PackageManager
@@ -43,6 +44,7 @@ import io.github.fr_ost.hisab.core.sms.SmsImport
 import io.github.fr_ost.hisab.data.WaitingSms
 import io.github.fr_ost.hisab.phone.FakeSms
 import io.github.fr_ost.hisab.phone.PhoneMaker
+import io.github.fr_ost.hisab.phone.SmsReading
 import io.github.fr_ost.hisab.ui.LocalApp
 import io.github.fr_ost.hisab.ui.LocalBook
 import io.github.fr_ost.hisab.ui.LocalNav
@@ -53,11 +55,15 @@ import io.github.fr_ost.hisab.ui.kit.LocalNotices
 import io.github.fr_ost.hisab.ui.kit.NoticeHost
 import io.github.fr_ost.hisab.ui.kit.Notices
 import io.github.fr_ost.hisab.ui.theme.HisabTheme
+import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.util.ReflectionHelpers
 
 /** Import SMS as a person uses it: pasting, checking, adding and taking back, with and without accounts, and on every size of phone. */
 class SmsScreenTest : ScreenTest() {
@@ -557,6 +563,50 @@ class SmsScreenTest : ScreenTest() {
         tap("Turn it off")
         until("Turn on automatic reading")
         assertFalse(app.preferences.readsSms.value)
+    }
+
+    /** What the person says to Android's own question. */
+    private fun androidAllows() = activity {
+        val asked = shadowOf(it).lastRequestedPermission
+        ReflectionHelpers.setField(Activity::class.java, it, "mHasCurrentPermissionsRequest", false)
+        shadowOf(app).grantPermissions(*asked.requestedPermissions)
+        it.onRequestPermissionsResult(asked.requestCode, asked.requestedPermissions, IntArray(asked.requestedPermissions.size) { PackageManager.PERMISSION_GRANTED })
+    }
+
+    @Test
+    fun allowedAgainWhatCameMeanwhileIsReadToo() {
+        app.preferences.readsSms.value = true
+        app.preferences.smsReadUntil = System.currentTimeMillis() - 26 * 3_600_000L
+        FakeSms.inbox(app).messages += IncomingSms("bKash", payment, System.currentTimeMillis() - 3_600_000L)
+        start(open = "sms")
+        until("Automatic reading has stopped")
+        assertEquals(emptyList<Transaction>(), entries)
+        tap("Allow it again")
+        tap("Agree")
+        androidAllows()
+        until("Added 1 transaction from SMS")
+        assertEquals(1_250_00L, entries.single().amount)
+        assertTrue(shows("bank and wallet SMS are added as they arrive"))
+    }
+
+    /** The phone is turned while the last 30 days are read: what came of it is said all the same. */
+    @Test
+    fun turnedWhileReadingTheResultIsStillSaid() {
+        FakeSms.inbox(app).messages += IncomingSms("bKash", payment, System.currentTimeMillis() - 3_600_000L)
+        app.preferences.remember(SmsAccess.AGREED, "1")
+        open(reads = true)
+        val turned = CountDownLatch(1)
+        val busy = CountDownLatch(1)
+        val other = thread { runBlocking { SmsReading.betweenReadings { busy.countDown(); turned.await() } } }
+        busy.await()
+        tap("Read the last 30 days")
+        recreate()
+        turned.countDown()
+        other.join()
+        until("Read 1 message · 1 added")
+        assertEquals(1_250_00L, entries.single().amount)
+        // Said once.
+        rule.waitUntil(20_000) { SmsReading.recent.value == null }
     }
 
     @Test

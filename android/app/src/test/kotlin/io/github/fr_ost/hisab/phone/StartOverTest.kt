@@ -89,7 +89,7 @@ class StartOverTest : PhoneTest() {
         }
         Files.make(app, "report.csv") { it.writeText(trace) }
         File(app.filesDir, "last-problem.txt").writeText(trace)
-        File(app.getDatabasePath(Store.NAME).parentFile, "hisab-damaged.db").writeText(trace)
+        for (damaged in listOf("hisab-damaged.db", "hisab-damaged-before.db")) File(app.getDatabasePath(Store.NAME).parentFile, damaged).writeText(trace)
         runBlocking { app.backups.nothingIsMissing().join() }
         app.desk["pasted"] = trace
         app.opens.value = "sms"

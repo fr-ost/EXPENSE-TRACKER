@@ -162,7 +162,7 @@ fun UpdateBalanceSheet(accountId: String, onClose: () -> Unit) {
             Moment(form.date, form.time, problems) { day, time -> form = form.copy(date = day, time = time) }
             known.next?.let { next ->
                 Note(
-                    "${if (next.opening) "The opening balance of" else "A balance for"} ${Words.medium(next.date)} is already known, so the balance from then on stays as it is. This only corrects the days before it.",
+                    "${if (next.opening) "The opening balance of" else "A balance for"} ${Words.medium(next.date)} is already known, so the balance from then on stays as it is. This only corrects what came before it.",
                     icon = Lucide.History,
                 )
             }

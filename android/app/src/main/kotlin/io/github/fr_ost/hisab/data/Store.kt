@@ -293,7 +293,9 @@ class Store private constructor(context: Context, private val damage: Damage) : 
     /**
      * Android deletes a database it finds damaged. Hisab sets it aside first
      * (hisab-damaged.db), so nothing is lost for good, and starts empty; the
-     * day's own copy can then be brought back (Backups.copies).
+     * day's own copy can then be brought back (Backups.copies). What an
+     * earlier damage left waits beside it: this one may turn out to have taken
+     * nothing (`madeGood`), and that one did.
      */
     private class Damage(val file: File) : DatabaseErrorHandler {
         /** Damage was found since the ledger was last read or written whole. */
@@ -305,11 +307,21 @@ class Store private constructor(context: Context, private val damage: Damage) : 
         }
 
         fun setAside() {
-            for (part in listOf("", "-wal")) {
-                val damaged = File(file.path + part)
-                if (damaged.length() > 0) damaged.renameTo(file.resolveSibling(DAMAGED + part))
+            if (file.length() > 0) {
+                if (!found) move(aside, earlier)
+                move(file, aside)
             }
             found = true
+        }
+
+        fun madeGood() = move(earlier, aside)
+
+        private val aside get() = file.resolveSibling(DAMAGED)
+        private val earlier get() = file.resolveSibling(EARLIER)
+
+        /** Where there is nothing to move, nothing is there afterwards. */
+        private fun move(from: File, to: File) {
+            for (part in PARTS) if (!File(from.path + part).renameTo(File(to.path + part))) File(to.path + part).delete()
         }
     }
 
@@ -317,13 +329,19 @@ class Store private constructor(context: Context, private val damage: Damage) : 
     fun damagedAt(): Long? = file.resolveSibling(DAMAGED).takeIf { it.exists() }?.lastModified()
 
     fun deleteDamaged() {
-        for (part in listOf("", "-wal")) file.resolveSibling(DAMAGED + part).delete()
+        for (name in listOf(DAMAGED, EARLIER)) for (part in PARTS) file.resolveSibling(name + part).delete()
     }
+
+    /** Nothing was lost by the last damage, so it is as if it hadn't been. What an earlier one took is still missing. */
+    fun madeGood() = damage.madeGood()
 
     companion object {
         const val NAME = "hisab.db"
         /** The damaged file set aside, if that ever happened (see Damage). */
         private const val DAMAGED = "hisab-damaged.db"
+        private const val EARLIER = "hisab-damaged-before.db"
+        /** A database, and what may lie beside it. */
+        private val PARTS = listOf("", "-wal")
         /** More than the first look at the inbox brings (`SmsReading.MAX_RECENT`): before there are accounts, all of it waits. */
         const val MAX_WAITING = 2_000
         /** The most messages read in one go. */

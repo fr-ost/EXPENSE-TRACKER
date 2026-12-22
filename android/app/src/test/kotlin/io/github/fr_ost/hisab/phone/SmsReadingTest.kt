@@ -296,6 +296,53 @@ class SmsReadingTest : PhoneTest() {
         assertNull(SmsReading.caughtUp.value)
     }
 
+    /** "Your balance is Tk 8,000" is still in the inbox the next time: it has been said, and nobody held it back. */
+    @Test
+    fun aBalanceSeenAgainIsNoNews() {
+        begin()
+        val inbox = FakeSms.inbox(app)
+        val now = System.currentTimeMillis()
+        val balance = IncomingSms("bKash", "Your bKash account balance is Tk 8,000.00.", now - 3_600_000L)
+        app.preferences.smsReadUntil = now - 3 * 3_600_000L
+        inbox.messages += balance
+        catchUp()
+        assertEquals(1, SmsReading.caughtUp.value!!.balances)
+        val late = app.preferences.lateSms.value
+        SmsReading.told()
+
+        app.preferences.smsReadUntil = now - 3 * 3_600_000L
+        catchUp()
+        assertNull(SmsReading.caughtUp.value)
+        assertEquals("It came once", late, app.preferences.lateSms.value)
+        runBlocking { SmsReading.read(app, listOf(balance)) }
+        assertEquals(emptyList<String>(), notifications)
+        assertEquals(SmsReading.Summary(read = 1, added = 0, balances = 0, existing = 1, waiting = 0), runBlocking { SmsReading.readRecent(app) })
+    }
+
+    /** Android took the permission back: what came until it was given again is read then, and the phone isn't blamed for it. */
+    @Test
+    fun whatCameWithoutThePermissionIsReadAndNotCalledLate() {
+        begin()
+        val inbox = FakeSms.inbox(app)
+        ShadowSystemClock.advanceBy(Duration.ofDays(2))
+        val now = System.currentTimeMillis()
+        app.preferences.smsReadUntil = now - 20 * 3_600_000L
+        shadowOf(app).denyPermissions(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS)
+        catchUp()
+        (1..3).forEach { inbox.messages += IncomingSms("bKash", money(30 + it, 100 * it), now - it * 3_600_000L) }
+        shadowOf(app).grantPermissions(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS)
+        catchUp()
+        assertEquals(3, fromSms().size)
+        assertEquals(0, app.preferences.lateSms.value)
+
+        // From then on it is the phone's doing again.
+        app.preferences.smsReadUntil = now - 20 * 3_600_000L
+        (1..2).forEach { inbox.messages += IncomingSms("bKash", money(40 + it, 1_000 + it), now - it * 3_600_000L) }
+        catchUp()
+        assertEquals(5, fromSms().size)
+        assertEquals(2, app.preferences.lateSms.value)
+    }
+
     @Test
     fun anInboxThatCannotBeReadIsReadNextTime() {
         begin()

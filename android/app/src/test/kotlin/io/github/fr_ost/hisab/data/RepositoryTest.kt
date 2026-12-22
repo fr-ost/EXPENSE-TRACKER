@@ -102,6 +102,25 @@ class RepositoryTest : PhoneTest() {
         assertTrue(live.accounts.none { it.id == "nagad" } && live.categories.none { it.id == "snacks" } && live.checkpoints.isEmpty())
     }
 
+    /** Linked to a message, an expense can become a transfer; its category, not used any more, can then be deleted. */
+    @Test
+    fun nothingComesBackToACategoryOrAccountThatIsGone() {
+        begin()
+        repository.edit { data -> listOf(data.categories.first { it.kind == CategoryKind.EXPENSE }.copy(id = "gifts", name = "Presents"), entry("Ring").copy(categoryId = "gifts")) }
+        val linked = repository.edit { data -> listOf(data.transactions.first { it.id == "Ring" }.copy(type = EntryType.TRANSFER, toAccountId = "bkash", categoryId = null, scope = null)) }.undo()
+        val gone = repository.edit { data -> Edits.deleteCategory(data, "gifts") }.undo()
+        assertEquals(Outcome.Refused("Its account or category was deleted after that, so it can't be undone."), repository.undo(linked))
+        assertEquals(EntryType.TRANSFER to null, live.transactions.first { it.id == "Ring" }.let { it.type to it.categoryId })
+        // With the category back, so can the entry be.
+        for (undo in listOf(gone, linked)) assertTrue(repository.undo(undo) is Outcome.Done)
+        assertEquals(EntryType.EXPENSE to "gifts", live.transactions.first { it.id == "Ring" }.let { it.type to it.categoryId })
+        // A category that was never here (its record was damaged) is no reason to lose the entry.
+        repository.edit { listOf(entry("Book").copy(categoryId = "damaged")) }
+        val deleted = repository.edit { data -> Edits.deleteTransaction(data, "Book") }.undo()
+        assertTrue(repository.undo(deleted) is Outcome.Done)
+        assertEquals("damaged", live.transactions.first { it.id == "Book" }.categoryId)
+    }
+
     @Test
     fun twoAtOnceLoseNothing() {
         begin()
@@ -287,6 +306,59 @@ class RepositoryTest : PhoneTest() {
         assertEquals(listOf(101_00L, 103_00L), live.transactions.filter { it.accountId == "bank" }.map { it.amount })
     }
 
+    /** The bank only names a number, so its message waits; the wallet's own says that it was the person's. */
+    @Test
+    fun aWaitingHalfOfATransferIsSettledByTheOtherOne() {
+        val bank = small().accounts.last().copy(id = "bank", name = "City Bank 4567", type = AccountType.BANK, openingBalance = 100_000_00L)
+        begin(small().let { it.copy(accounts = it.accounts + bank) })
+        val day = "${today.substring(8)}/${today.substring(5, 7)}/${today.take(4)}"
+        val fromTheBank = "BDT 3,000.00 has been debited from your A/C ***4567 for bKash 01711112222 on $day 00:01. Avl Bal BDT 97,000.00"
+        val fromTheWallet = "You have received deposit from iBanking of Tk 3,000.00 from City Bank Internet Banking. Fee Tk 0.00. Balance Tk 7,100.00. TrxID CLM1AB2CD3 at $day 00:01"
+        val another = "BDT 3,000.00 has been debited from your A/C ***4567 for bKash 01799998888 on $day 00:01. Avl Bal BDT 94,000.00"
+        fun bank(text: String, ago: Long) = IncomingSms("CITYBANK", text, System.currentTimeMillis() - ago)
+        val halves = listOf(bank(fromTheBank, 2_000), sms(fromTheWallet, 1_000))
+
+        // One after the other, as they come.
+        assertEquals(listOf(Received.Review), repository.receive(halves.take(1)))
+        assertEquals(1, repository.waiting.value.size)
+        assertTrue(repository.receive(halves.drop(1)).single() is Received.Added)
+        assertEquals(emptyList<WaitingSms>(), repository.waiting.value)
+        val move = live.transactions.single { it.smsKey != null }
+        assertEquals(listOf(EntryType.TRANSFER, "bank", "bkash", 3_000_00L), listOf(move.type, move.accountId, move.toAccountId, move.amount))
+        assertEquals(97_000_00L to 7_100_00L, repository.bookNow().let { it.summary("bank")!!.balance to it.summary("bkash")!!.balance })
+        assertEquals("Also after a restart", emptyList<WaitingSms>(), Store(app).use { it.waiting() })
+        // The same amount to somebody else's bKash is still asked about.
+        assertEquals(listOf(Received.Review), repository.receive(listOf(bank(another, 0))))
+        assertEquals(listOf(another), repository.waiting.value.map { it.text })
+    }
+
+    /** Read together from the inbox: what is told of them is what became of them. */
+    @Test
+    fun halvesReadTogetherAreOneTransferAndNothingWaits() {
+        val bank = small().accounts.last().copy(id = "bank", name = "City Bank 4567", type = AccountType.BANK, openingBalance = 100_000_00L)
+        begin(small().let { it.copy(accounts = it.accounts + bank) })
+        val day = "${today.substring(8)}/${today.substring(5, 7)}/${today.take(4)}"
+        val outcomes = repository.receive(listOf(
+            IncomingSms("CITYBANK", "BDT 3,000.00 has been debited from your A/C ***4567 for bKash 01711112222 on $day 00:01. Avl Bal BDT 97,000.00", System.currentTimeMillis() - 2_000),
+            sms("You have received deposit from iBanking of Tk 3,000.00 from City Bank Internet Banking. Fee Tk 0.00. Balance Tk 7,100.00. TrxID CLM1AB2CD3 at $day 00:01", 1_000),
+        ))
+        assertTrue("$outcomes", outcomes[0] is Received.Exists && outcomes[1] is Received.Added)
+        assertEquals(0, repository.waiting.value.size)
+    }
+
+    /** What the person took back to look at again isn't taken off the list for looking like something recorded. */
+    @Test
+    fun whatWasTakenBackStaysOnTheListWhateverComes() {
+        begin()
+        val text = money(1, 600, 5_200)
+        val added = repository.receive(listOf(sms(text, 3_000))).single() as Received.Added
+        repository.removeEntries(added.ids)
+        repository.bringBack(listOf(WaitingSms(SmsImport.fingerprint(text), text, "bKash", System.currentTimeMillis() - 3_000)))
+        val day = "${today.substring(8)}/${today.substring(5, 7)}/${today.take(4)}"
+        assertTrue(repository.receive(listOf(sms("Cash Out Tk 600.00 to 01912345678 successful. Fee Tk 11.10. Balance Tk 4,588.90. TrxID AC00000077 at $day 00:01"))).single() is Received.Added)
+        assertEquals(listOf(text), repository.waiting.value.map { it.text })
+    }
+
     @Test
     fun afterEverythingIsErasedNothingMoreIsAddedOrKept() {
         begin()
@@ -344,7 +416,7 @@ class RepositoryTest : PhoneTest() {
     @Test
     fun aMessageTakenBackStaysOnTheListWhenItIsReadAgain() {
         begin()
-        val shop = sms("Pay Tk 700 at City Bank")
+        val shop = sms("Paid Tk 700 at City Bank")
         repository.receive(listOf(shop))
         val waiting = repository.waiting.value
         assertEquals(listOf(shop.body), waiting.map { it.text })

@@ -94,7 +94,8 @@ class Backups(context: Context, private val repository: Repository) {
         val before = synchronized(lock) {
             val before = status.value.place
             prefs.edit {
-                PLACE.forEach(::remove)
+                // The same one again, as Hisab asks for when it may no longer write there: what this phone wrote there is still its own.
+                (if (before?.uri == uri.toString()) PLACE - WROTE else PLACE).forEach(::remove)
                 putString("uri", uri.toString())
                 putString("name", name)
                 putBoolean("folder", isFolder)
@@ -517,8 +518,8 @@ class Backups(context: Context, private val repository: Repository) {
                         writeCopy(present, now)
                         // Also as today's copy: when this was the wrong file, the next restore replaces the one above.
                         if (missing() == null) keepCopy(now, digestOf(now))
-                        prefs.edit { putString("restoredOn", Dates.today()) }
                     }
+                    if (hasAnything(now) || todaysHasMore(backup)) prefs.edit { putString("restoredOn", Dates.today()) }
                     beforeRestore.renameTo(earlier)
                     present.renameTo(beforeRestore)
                     kept = true
@@ -537,6 +538,12 @@ class Backups(context: Context, private val repository: Repository) {
             earlier.delete()
             undoable.value = findBefore()
         }
+    }
+
+    /** Does today's copy hold what this backup doesn't? After a damage it may be all that is left of today. */
+    private fun todaysHasMore(backup: Backup.Read.Ok): Boolean {
+        val copy = findCopies().firstOrNull { it.date == Dates.today() } ?: return false
+        return (runCatching { read(copy) }.getOrNull() as? Backup.Read.Ok)?.let { holdsMore(it, backup.data) } == true
     }
 
     /** Back to what was here before the last restore (and that, in turn, is kept). */
@@ -581,6 +588,8 @@ class Backups(context: Context, private val repository: Repository) {
         private const val KNOWN = 5
         /** Everything remembered about the place, apart from the copies. */
         private val PLACE = listOf("uri", "name", "folder", "savedAt", "problem", "held", "digest", "written", "ours", "without", "tries")
+        /** Of that, what tells this phone's own backup from another. */
+        private val WROTE = setOf("written", "ours", "without")
         /** Hisab's own files, also as a storage app names a second one ("… (1).json", ".json (1)"). */
         private val DATED = Regex("""hisab-backup-(\d{4}-\d{2}-\d{2})(?:\.new)?(?: ?\(\d+\))?\.json(?: ?\(\d+\))?""")
         private val COPY = Regex("""copy-(\d{4}-\d{2}-\d{2})\.json\.gz""")

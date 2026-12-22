@@ -278,6 +278,14 @@ class SmsEverydayTest {
         Triple("bKash", "আপনি 01811112222 নম্বরে ৳1,000.00 পাঠিয়েছেন। ফি ৳5.00। ব্যালেন্স ৳18,995.00। TrxID CLM7AB2CD2 at 22/12/2026 14:30", "Spent ৳1,000 · bKash transaction | bKash · fee ৳5 · balance ৳18,995"),
     )
 
+    /** The same thing in three wordings; "Money Send" said neither in nor out. */
+    @Test
+    fun nagadsSendMoneyInEveryWording() = assertOutcomes(
+        *listOf("Money Send Successful.", "Send Money Successful.", "Money Sent Successfully.").map {
+            Triple("NAGAD", "$it\nAmount: Tk 500.00\nReceiver: 01811112222\nRef: N/A\nFee: Tk 5.00\nTxnID: 72ABCDEF\nBalance: Tk 4,495.00\n22/12/2026 14:30", "Spent ৳500 · Sent to 01811112222 | Nagad · fee ৳5 · balance ৳4,495")
+        }.toTypedArray(),
+    )
+
     @Test
     fun aRequestThatWasDoneIsDone() = assertOutcomes(
         Triple("bKash", "Mobile Recharge Request of Tk 100.00 for 01711112222 successful. Fee Tk 0.00. Balance Tk 19,900.00. TrxID CLM1AB2CD9 at 22/12/2026 14:30", "Spent ৳100 · Mobile recharge | bKash · balance ৳19,900"),

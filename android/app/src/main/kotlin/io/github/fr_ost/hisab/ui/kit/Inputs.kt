@@ -97,6 +97,7 @@ import io.github.fr_ost.hisab.core.NumberFormat
 import io.github.fr_ost.hisab.core.Words
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.theme.Hisab
+import java.text.DecimalFormatSymbols
 import java.time.LocalDate
 import java.util.Locale
 
@@ -255,10 +256,14 @@ class GroupedAmount(private val grouping: NumberFormat) : VisualTransformation {
     override fun hashCode(): Int = grouping.hashCode()
 }
 
-/** What a keypress made of an amount: a comma typed at the end is the decimal point some keyboards have instead. */
+/**
+ * What a keypress made of an amount. A comma typed at the end is the decimal
+ * point where amounts are written 12,50 (some keyboards there have no other).
+ * Elsewhere it only groups the digits: "1,500" is fifteen hundred.
+ */
 fun typedAmount(before: String, now: String, signed: Boolean = false): String {
-    val point = now.length == before.length + 1 && now.endsWith(",") && now.dropLast(1) == before
-    return Money.typed(if (point) "$before." else now, signed)
+    val comma = now.length == before.length + 1 && now.endsWith(",") && now.dropLast(1) == before
+    return Money.typed(if (comma && DecimalFormatSymbols.getInstance().decimalSeparator == ',') "$before." else now, signed)
 }
 
 /** Turns an amount into money out, or back ("500" and "-500"): number keyboards have no minus. */

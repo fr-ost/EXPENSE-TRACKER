@@ -580,7 +580,69 @@ class SmsListTest {
         assertEquals(353_700, balanceOf(bkash))
     }
 
+    /** Two recharges of the same amount in one day: their numbers differ, so neither is taken for the other. */
+    @Test
+    fun aSecondPaymentOfTheSameAmountNeedsNoLook() = runBlocking<Unit> {
+        fun recharge(id: String, balance: String, time: String) = "Mobile Recharge of Tk 50.00 to 01711112222 is successful. Fee Tk 0.00. Balance Tk $balance. TrxID $id at ${day(yesterday)} $time"
+        val (first, second) = recharge("CLM1RA2CZ1", "2,487.00", "10:00") to recharge("CLM1RA2CZ2", "2,437.00", "18:00")
+        list.read(first, auto = false)
+        list.add(listOf(keyOf(first)))
+        list.read(second, auto = false)
+        assertEquals(listOf(SmsStatus.READY, SmsStatus.ADDED), shown { it.messages.size == 2 && it.messages[0].status != SmsStatus.REVIEW }.messages.map { it.status })
+        list.add(listOf(keyOf(second)))
+        assertEquals(243_700, balanceOf(bkash))
+    }
+
+    /** Whose number it is, is asked about once: the others on the list with it know it from then on. */
+    @Test
+    fun whoseNumberItIsCountsForTheOthersOnTheList() = runBlocking<Unit> {
+        app.repository.commit(listOf(account("City Bank 4567", AccountType.BANK, 5_000_000)))
+        app.preferences.trust("CITYBANK", "city")
+        fun toBkash(amount: String, time: String, balance: String) = "BDT $amount has been debited from your A/C ***4567 for bKash 01799998888 on ${day(yesterday)} $time. Avl Bal BDT $balance"
+        val texts = listOf(toBkash("3,000.00", "10:00", "47,000.00"), toBkash("2,000.00", "11:00", "45,000.00"))
+        app.repository.bringBack(texts.mapIndexed { at, text -> waiting(text, "CITYBANK", minutesAgo = 90L - at) })
+        val asked = "It went to 01799998888. If that isn't your bKash, make it an expense."
+        val cards = shown { it.messages.size == 2 }.messages
+        assertEquals(listOf(listOf(asked), listOf(asked)), cards.map { it.remarks })
+        // Somebody else's. The next one there is spent as well, without a question.
+        val first = cards.single { it.item.text == texts[0] }
+        list.change(first.key) { it.copy(form = first.form.copy(type = EntryType.EXPENSE, expenseCategoryId = category("Other")), checked = true) }
+        shown { it.ready == listOf(first.key) }
+        list.add(listOf(first.key))
+        val next = shown { s -> s.messages.single { it.item.text == texts[1] }.ready }.messages.single { it.item.text == texts[1] }
+        assertEquals(EntryType.EXPENSE, next.item.draft.type)
+        list.add(listOf(next.key))
+        assertEquals(253_700, balanceOf(bkash))
+    }
+
+    /** A message that doesn't say in or out, corrected into cash that was paid in: the balance it reports is the wallet's. */
+    @Test
+    fun aCorrectedTransferSetsTheBalanceOfTheMessagesOwnAccount() = runBlocking<Unit> {
+        val text = "Tk 700.00 Nagad wallet adjustment done. Balance Tk 5,700.00. TxnID 73ABCDEZ ${day(yesterday)} 14:30"
+        val nagad = account("Nagad", AccountType.MOBILE_WALLET, 500_000)
+        app.repository.commit(listOf(nagad))
+        list.read(text, auto = false)
+        val card = shown { it.messages.singleOrNull()?.form?.accountId == nagad.id }.messages.single()
+        list.change(card.key) { it.copy(form = card.form.copy(type = EntryType.TRANSFER, accountId = cash, toAccountId = nagad.id), checked = true) }
+        val done = shown { it.ready.size == 1 }.messages.single()
+        assertEquals(nagad.id to 570_000L, done.reported!!.let { it.first.id to it.second })
+        list.add(listOf(card.key))
+        assertEquals(30_000L to 570_000L, balanceOf(cash) to balanceOf(nagad.id))
+    }
+
     // ---- Only a balance -----------------------------------------------------------------------------
+
+    /** "Your balance as on 30 June", sent weeks later: what followed that day still counts. */
+    @Test
+    fun aBalanceOfAnEarlierDayIsSetForThatDay() = runBlocking<Unit> {
+        val then = Dates.addDays(today, -20)
+        spend(50_000, "Shoes")
+        app.repository.bringBack(listOf(waiting("Dear Customer, your bKash account balance is Tk 9,000.00 as on ${day(then)}.")))
+        val card = shown { it.messages.singleOrNull()?.balanceOnly == true }.messages.single()
+        assertEquals(then, card.heldOn)
+        list.add(listOf(card.key))
+        assertEquals(850_000, balanceOf(bkash))
+    }
 
     @Test
     fun aMessageThatOnlyReportsABalanceSetsIt() = runBlocking<Unit> {

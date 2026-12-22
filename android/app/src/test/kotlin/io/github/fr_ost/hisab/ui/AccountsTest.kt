@@ -582,6 +582,25 @@ class AccountsTest : LedgerFormsTest() {
     }
 
     @Test
+    fun aBalanceKnownFromLaterThatDayCorrectsOnlyWhatCameBeforeIt() {
+        val yesterday = LocalDate.parse(daysAgo(1))
+        val known = Checkpoint("cp", "cash", daysAgo(1), time = "23:59", balance = 900_00, createdAt = 90)
+        host(small.copy(checkpoints = listOf(known)), Screen.Account("cash"), Sheet.UpdateBalance("cash"))
+        type("What it holds, ৳", "300")
+        press("As of", exact = false)
+        if (yesterday.dayOfMonth == yesterday.lengthOfMonth()) tap("Change to previous month")
+        tap(yesterday.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", Locale.US)))
+        tap("Choose")
+        press("Time,", exact = false)
+        tap("Choose")
+        assertTrue(shows("In Hisab then"))
+        // The rest of that same day is corrected too: not "the days before it".
+        assertTrue(shows("A balance for ${Words.medium(daysAgo(1))} is already known, so the balance from then on stays as it is. This only corrects what came before it."))
+        press("Update balance ·", exact = false)
+        assertEquals(900_00L, holds("cash"))
+    }
+
+    @Test
     fun aBalanceFromBeforeTheOpeningOneIsHistory() {
         val early = Checkpoint("cp", "cash", Dates.addDays(cash.openingDate, -20), balance = 200_00, createdAt = 90)
         host(small.copy(transactions = listOf(spent("a", 60_00, Dates.addDays(cash.openingDate, -10))), checkpoints = listOf(early)), Screen.Account("cash"))

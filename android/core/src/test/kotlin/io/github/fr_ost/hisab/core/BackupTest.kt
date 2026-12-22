@@ -216,7 +216,7 @@ class BackupTest {
         for ((date, day) in listOf("0000-01-01" to "1900-01-01", "0987-11-10" to "1900-01-01", "1900-01-01" to "1900-01-01", "2200-12-31" to "2200-12-31", "2201-01-01" to "2200-12-31", "9999-12-31" to "2200-12-31")) {
             assertEquals(day, assertIs<Backup.Read.Ok>(with(date)).data.transactions[2].date, date)
         }
-        for (date in listOf("2026-02-31", "20260920", "99999-12-31", "yesterday", "")) assertIs<Backup.Read.Bad>(with(date), date)
+        for (date in listOf("2026-02-31", "20260920", "99999-12-31", "২০২৬-০৯-২০", "yesterday", "")) assertIs<Backup.Read.Bad>(with(date), date)
     }
 
     /** The website refuses a file with such a day in it. */

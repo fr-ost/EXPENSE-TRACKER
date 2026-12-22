@@ -295,6 +295,45 @@ class SmsImportTest {
         assertEquals(SmsStatus.ADDED, book.add(another, later).status)
     }
 
+    /** A salary often comes a day or two before its date, an instalment is taken before the weekend. */
+    @Test
+    fun aRecurringPaymentWhoseMessageCameBeforeItsDateIsntAddedAgain() {
+        fun rule(due: String, frequency: Frequency = Frequency.MONTHLY, amount: Long = 35_000): String {
+            val made = Recurrings.create(book.data, RecurringInput(EntryType.EXPENSE, amount, bkash, categoryId = shopping, scope = ExpenseScope.PERSONAL, description = "DPS", frequency = frequency, startDate = due), "2026-09-01", backfill = false, createdAt = book.now())
+            book.save(made)
+            return made.first().id
+        }
+        val dps = rule("2026-10-03")
+        assertEquals(SmsStatus.ADDED, book.add(payment()).status)
+        book.save(Recurrings.postAllDue(book.data, "2026-10-03", book.now()))
+        val paid = book.transactions().single()
+        assertEquals(listOf(TODAY, dps, "2026-10-03"), listOf(paid.date, paid.recurringId, paid.occurrenceDate))
+        assertEquals("2026-11-03", book.data.live().recurring.single().nextOccurrence)
+        assertEquals(15_000, book.balance(bkash, "2026-10-03"))
+        // That message has told of October. November is added on its day, like any month without one.
+        book.save(Recurrings.postAllDue(book.data, "2026-11-03", book.now()))
+        assertEquals(listOf("2026-10-03" to TODAY, "2026-11-03" to "2026-11-03"), book.transactions().map { it.occurrenceDate to it.date }.sortedBy { it.first })
+    }
+
+    @Test
+    fun onlyAPaymentLikeItFromTheDaysBeforeStandsForARecurringOne() {
+        fun rule(due: String, frequency: Frequency = Frequency.MONTHLY, amount: Long = 35_000) =
+            book.save(Recurrings.create(book.data, RecurringInput(EntryType.EXPENSE, amount, bkash, categoryId = shopping, scope = ExpenseScope.PERSONAL, description = "DPS", frequency = frequency, startDate = due), "2026-09-01", backfill = false, createdAt = book.now()))
+        // Recorded before there was a rule: that was the one before.
+        assertEquals(SmsStatus.ADDED, book.add(payment()).status)
+        rule("2026-10-01")
+        book.save(Recurrings.postAllDue(book.data, "2026-10-01", book.now()))
+        assertEquals(listOf(null, "2026-10-01"), book.transactions().map { it.occurrenceDate }.sortedBy { it.orEmpty() })
+        // Another amount, one from too long before, or one of the week before.
+        rule("2026-10-20", amount = 35_100)
+        rule("2026-10-24")
+        rule("2026-10-21", Frequency.WEEKLY)
+        val later = book.item(PAYMENT.replace("BIU1EF7G8H", "BJ21EF7G8K"), draft(EntryType.EXPENSE, 35_000, bkash, "2026-10-16", "12:00", categoryId = shopping, description = "Daraz"))
+        assertEquals(SmsStatus.ADDED, book.add(later, Clock("2026-10-16", "18:00:00")).status)
+        book.save(Recurrings.postAllDue(book.data, "2026-10-24", book.now()))
+        assertEquals(listOf("2026-10-01", "2026-10-20", "2026-10-21", "2026-10-24"), book.transactions().filter { it.smsKey == null }.map { it.date }.sorted())
+    }
+
     @Test
     fun whatWasRecordedAheadIsKnownAgainToo() {
         val ahead = book.spend(EntryInput(EntryType.EXPENSE, 35_000, "2026-10-01", accountId = bkash, categoryId = shopping, scope = ExpenseScope.PERSONAL, description = "Eid gift"), Clock("2026-09-20", "21:00:00"))

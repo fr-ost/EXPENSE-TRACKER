@@ -8,12 +8,14 @@ import io.github.fr_ost.hisab.IncomingSms
 import io.github.fr_ost.hisab.core.Account
 import io.github.fr_ost.hisab.core.Backup
 import io.github.fr_ost.hisab.core.Category
+import io.github.fr_ost.hisab.core.Checkpoint
 import io.github.fr_ost.hisab.core.Clock
 import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.EditError
 import io.github.fr_ost.hisab.core.Edits
 import io.github.fr_ost.hisab.core.EntryType
 import io.github.fr_ost.hisab.core.LedgerData
+import io.github.fr_ost.hisab.core.Recurring
 import io.github.fr_ost.hisab.core.Recurrings
 import io.github.fr_ost.hisab.core.SyncClock
 import io.github.fr_ost.hisab.core.Synced
@@ -61,6 +63,15 @@ class Undo internal constructor(internal val before: List<Synced>, internal val 
 
 /** Which record it is: ids are unique among those of a kind. */
 private val Synced.key: Pair<Any, String> get() = this::class to id
+
+/** The accounts and the category it is on. */
+private val Synced.on: List<String>
+    get() = when (this) {
+        is Transaction -> listOfNotNull(accountId, toAccountId, categoryId)
+        is Recurring -> listOfNotNull(accountId, toAccountId, categoryId)
+        is Checkpoint -> listOf(accountId)
+        else -> emptyList()
+    }
 
 /** What came of an edit: done (and how to take it back), or why not and which field to point at. */
 sealed interface Outcome {
@@ -267,7 +278,7 @@ class Repository(context: Context, val preferences: Preferences, private val sto
     /** The file was damaged while Hisab ran, and a new one begun: everything is still in memory, so nothing is lost. */
     private fun rewrite(data: LedgerData) {
         store.begin(data.records(), inbox.value, skipped)
-        if (missing.value == 0) store.deleteDamaged()
+        if (missing.value == 0) store.madeGood()
     }
 
     /** Make a change with the ledger's rules; a refusal, or a phone without room, changes nothing. */
@@ -307,6 +318,9 @@ class Repository(context: Context, val preferences: Preferences, private val sto
         // An account or category it added goes by the rules for deleting one: never with something recorded on it since.
         val (places, others) = back.partition { it.deleted && (it is Account || it is Category) }
         val data = current.withRecords(others)
+        // Nor does something return to an account or category that was deleted meanwhile: it would be in no total.
+        val gone = (data.accounts.filter { it.deleted } + data.categories.filter { it.deleted }).mapTo(HashSet()) { it.id }
+        if (others.any { !it.deleted && it.on.any(gone::contains) }) throw EditError("Its account or category was deleted after that, so it can't be undone.")
         commit(others + places.flatMap { if (it is Account) Edits.deleteAccount(data, it.id) else Edits.deleteCategory(data, it.id) })
     }
 
@@ -458,7 +472,7 @@ class Repository(context: Context, val preferences: Preferences, private val sto
                 if (done < messages.lastIndex) Thread.sleep(1)
             }
         } finally {
-            if (sorted) showWaiting()
+            if (sorted || store.begunAfresh) showWaiting()
         }
         return outcomes.map { it ?: Received.Review }
     }
@@ -574,8 +588,11 @@ class Repository(context: Context, val preferences: Preferences, private val sto
     }
 
     /** What waits, as it is stored now. */
+    @Synchronized
     private fun showWaiting() {
         try {
+            // It was a message that came upon the damage: the new file has nothing yet of what waits, or is recorded.
+            if (store.begunAfresh) rewrite(current)
             inbox.value = store.waiting()
         } catch (e: SQLiteException) {
             Log.e("Hisab", "The waiting messages couldn't be read", e)

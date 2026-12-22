@@ -112,6 +112,7 @@ object SmsCheck {
         Regex("""(?i)\bpayment\s+of\s+(?=$CURRENCY\s*$FIGURE\s+(?:(?:has\s+been|is|was)\s+)?(?:received|credited)\b[^.\n]{0,60}\bcard\b)""") to "",
         Regex("""(?i)\bdeposit\b(?=(?:[^.\n]|\.\d){0,50}?\bfrom\s+(?:visa|master\s*card|amex|(?:debit\s+|credit\s+)?card)\b)""") to "Add Money",
         Regex("""(?i)\b(?:bkash|nagad|rocket|upay|wallet)\s+to\s+bank\b|\bbank\s+transfer\b(?=\s+(?:of\s+)?$CURRENCY\s*$FIGURE\s+to\b)""") to "Outgoing bank transfer",
+        Regex("""(?i)\bmoney\s+send\b""") to "Send Money",
         bangla("""ক্যাশ[\s-]*আউট""") to " Cash Out ",
         bangla("""ক্যাশ[\s-]*ইন""") to " Cash In ",
         bangla("""ক্যাশ[\s-]*ব্যাক""") to " Cashback ",
@@ -192,8 +193,11 @@ object SmsCheck {
     /** A number standing alone, no amount, date, time or part of a longer one. */
     private const val CODE_NUMBER = """["'(\[]?(?<!\d[,.:/-]|[\d*#])(?:[A-Za-z]-)?(?:\d{4,8}|\d{3}[ -]\d{3})(?!\d|[,.:/-]\d|\*|\s*(?:tk|bdt|taka|টাকা|/-))["')\]]?"""
 
-    /** "OTP 482913", "your code: 482913", "482913 is your OTP" … */
-    private val CODE = bangla("""(?i)$CODE_NAME(?:\s*(?:no\.?|number|code))?\s*(?:is\b|are\b|[:=–-])?\s*$CODE_NUMBER|$CODE_NUMBER\s*(?:is|as|[:–-])\s*(?:(?!approved|paid)\S+\s+){0,4}?$CODE_NAME|$CODE_NUMBER\s+(?:\S+\s+){0,2}?(?:otp|verification\s+code|ওটিপি|ভেরিফিকেশন)""")
+    /** "OTP 482913", "your code: 482913", "482913 is your OTP", "enter 482913 to confirm" … */
+    private val CODE = bangla(
+        """(?i)$CODE_NAME(?:\s*(?:no\.?|number|code))?\s*(?:is\b|are\b|[:=–-])?\s*$CODE_NUMBER|$CODE_NUMBER\s*(?:is|as|[:–-])\s*(?:(?!approved|paid)\S+\s+){0,4}?$CODE_NAME|$CODE_NUMBER\s+(?:\S+\s+){0,2}?(?:otp|verification\s+code|ওটিপি|ভেরিফিকেশন)""" +
+            """|(?<![A-Za-z])(?:use|enter|type)\s+$CODE_NUMBER\s+(?:to|for|as|on|in)(?![A-Za-z])|$CODE_NUMBER\s*(?:is|[:–-])\s*(?:required|needed|use\s+(?:this|it))(?![A-Za-z])""",
+    )
 
     /** … and "your one-time password for BDT 1,250.00 at DARAZ is 482913". */
     private val CODE_AFTER = bangla("""(?i)$CODE_NAME(?:[^.!?\n]|\.\d){0,80}?(?:\bis|[:=])\s*$CODE_NUMBER""")

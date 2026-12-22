@@ -110,7 +110,8 @@ class SmsAccess internal constructor(private val app: HisabApplication, private 
         private fun describe(summary: SmsReading.Summary): String = when {
             summary.read == 0 -> "No bank or wallet SMS in the last ${SmsReading.RECENT_DAYS} days."
             else -> listOfNotNull(
-                "Read ${Words.count(summary.read, "message", "messages")}",
+                // There can be more of them than are read in one go: then the oldest are left out.
+                if (summary.read < SmsReading.MAX_RECENT) "Read ${Words.count(summary.read, "message", "messages")}" else "Read only the newest ${Words.count(summary.read, "message", "messages")}",
                 "${summary.added} added".takeIf { summary.added > 0 },
                 Words.count(summary.balances, "balance", "balances").plus(" updated").takeIf { summary.balances > 0 },
                 "${summary.existing} already added".takeIf { summary.existing > 0 },

@@ -951,6 +951,78 @@ class BackupsTest : PhoneTest() {
         assertFalse(backups.state.value.held)
     }
 
+    /** Storage that fails does so again, and then everything recorded since is still in memory. */
+    @Test
+    fun anotherDamageThatTookNothingLeavesWhatIsFromBeforeTheFirst() {
+        begin()
+        chooseFile()
+        val full = documents.text(Backups.FILE_NAME)
+        damage()
+        app.repository.removeEntries(listOf("lunch"))
+        assertNotNull(save())
+        app.store.close()
+        app.getDatabasePath(Store.NAME).writeBytes(ByteArray(8192) { 0x5a })
+        add("Tea")
+        assertTrue("What the first one took is still missing", app.repository.wasDamaged())
+        assertNotNull(save())
+        assertEquals(full, documents.text(Backups.FILE_NAME))
+        assertEquals("Today's copy is from before the damage", first, copy())
+    }
+
+    /** Nothing is left, and the person restores the file they find first. */
+    @Test
+    fun anOlderBackupRestoredIntoNothingLeavesTodaysCopy() {
+        begin()
+        val older = app.repository.backupText("test")
+        add("Tea")
+        assertNull(save())
+        fun nothingLeft() {
+            app.repository.wipe()
+            damage()
+        }
+        // Today's copy itself: then the copies go on with it.
+        nothingLeft()
+        restore(copyText(backups.copies.value.single()))
+        add("Bread")
+        assertNull(save())
+        assertEquals(first + "Tea" + "Bread", copy())
+        nothingLeft()
+        restore(older)
+        assertNull(save())
+        assertEquals("The only one with what was recorded since", first + "Tea" + "Bread", copy())
+    }
+
+    /** As Hisab asks for when it may no longer write there. */
+    @Test
+    fun aPlaceChosenAgainStillHasThisPhonesOwnBackup() {
+        begin()
+        for (choose in listOf(::chooseFolder, { chooseFile() })) {
+            choose()
+            val entry = "Tea ${documents.writes}"
+            add(entry)
+            assertNull(save())
+            documents.refuses = true
+            app.repository.removeEntries(listOf(entry))
+            assertEquals("Hisab may no longer write there. Choose the place again.", save())
+            documents.refuses = false
+            choose()
+            assertNull("It is no other backup: " + backups.state.value.problem, backups.state.value.problem)
+            assertTrue(documents.names().any { entries(documents.text(it)) == first })
+        }
+        // Another phone's in the same place is one, also when it is chosen again.
+        documents.put(Backups.FILE_NAME, backupOf("Dinner"))
+        chooseFile()
+        assertTrue(backups.state.value.held)
+        // And so is this phone's own, once records are lost here.
+        assertNull(save(over = true))
+        val full = documents.text(Backups.FILE_NAME)
+        damage()
+        app.repository.removeEntries(listOf("lunch"))
+        chooseFile()
+        assertTrue(backups.state.value.held)
+        assertEquals(full, documents.text(Backups.FILE_NAME))
+    }
+
     @Test
     fun noRoomForACopyIsSaidInPlainWordsAndChangesNothing() {
         val here = begin()

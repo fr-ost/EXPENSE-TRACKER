@@ -58,6 +58,7 @@ import io.github.fr_ost.hisab.ui.kit.ToggleRow
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import io.github.fr_ost.hisab.ui.theme.HisabTheme
 import java.io.File
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -244,5 +245,31 @@ class KitTest {
         rule.waitForIdle()
         assertEquals(1, closed)
         assertTrue(rule.onAllNodes(androidx.compose.ui.test.hasText("Description")).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun aCommaIsWhatItIsInThePhonesLanguage() {
+        var typed by mutableStateOf("")
+        rule.activity.setContent { HisabTheme { AmountHero(typed, { typed = it }, "BDT") } }
+        fun typing(keys: String): String {
+            rule.runOnIdle { typed = "" }
+            keys.forEach { rule.onNodeWithContentDescription("Amount, ৳").performTextInput(it.toString()) }
+            return rule.runOnIdle { typed }
+        }
+        val usual = Locale.getDefault()
+        try {
+            // Number pads have a comma beside the 0: "1,500" is fifteen hundred here, as on the website.
+            for (language in listOf("en-US", "en-BD", "bn-BD")) {
+                Locale.setDefault(Locale.forLanguageTag(language))
+                assertEquals(language, "1500", typing("1,500"))
+                assertEquals(language, "125000.75", typing("1,25,000.75"))
+            }
+            // Where amounts are written 12,50 the keyboard may have nothing else for it.
+            Locale.setDefault(Locale.GERMANY)
+            assertEquals("12.50", typing("12,50"))
+            assertEquals("12.50", typing("12.50"))
+        } finally {
+            Locale.setDefault(usual)
+        }
     }
 }

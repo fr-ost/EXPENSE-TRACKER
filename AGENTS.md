@@ -151,9 +151,11 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   the PDF and in the workbook; what a recurring transaction adds, and what was
   entered ahead of its day, counts from the start of that day
   (`Ledger.START_OF_DAY`), so a balance checked or reported that day has it in
-  it; the balance an SMS reported goes along when its entry gets another
-  account; the amounts along a chart's axis are exact ("1.25L", which the
-  website rounds to "1.3L" and then may say twice).
+  it; a recurring payment whose SMS came in the week before its date is that
+  entry and isn't added again (`Recurrings.paidEarly`); the balance an SMS
+  reported goes along when its entry gets another account; the amounts along a
+  chart's axis are exact ("1.25L", which the website rounds to "1.3L" and then
+  may say twice).
 - On top of the website's SMS rules the phone has its own, because nobody
   looks on while it adds (`SmsCheck.kt`): a doubt (a sender it hasn't added
   from before, an unclear or called-off message, an offer) keeps a message
@@ -184,7 +186,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   balance after them are two payments (`isAnother`). A message linked to an
   entry that another one made, and a balance the person left out, are noted
   as deleted records under their own key, so that reading the message again
-  brings nothing back.
+  brings nothing back. When a transfer is recorded, the message of its other
+  side that came first and waits is read again and joined (`Repository.settle`).
 - An SMS that has just come is stored first (`Store.arrive`) and read after
   (`SmsReading.readArrived`), so none is lost when Android stops Hisab in
   between; `SmsJob` takes up what was left. Opening Hisab catches up from the
@@ -195,8 +198,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   `SyncClock`, device, `deleted` tombstone without contents). `Edits`,
   `Recurrings` and `SmsImport` are pure and return unstamped records;
   `Repository.commit` stamps and saves them in one go. An `Undo` is refused
-  once what it would take back was changed again, or another ledger is here (a
-  backup restored, everything erased). Ids that must agree
+  once what it would take back was changed again, its account or category was
+  deleted, or another ledger is here (a backup restored, everything erased);
+  a notification offers none while Hisab has a lock. Ids that must agree
   between phones are derived (`Ids.stable`): starter categories, backup rows,
   SMS entries (`sms:<fingerprint>:<part>`, the website's fingerprint),
   recurring occurrences, so copies can be merged later (`Sync`). Cloud

@@ -156,6 +156,21 @@ object Recurrings {
     fun occurrenceId(ruleId: String, date: String) = Ids.stable("recurring", ruleId, date)
 
     /**
+     * A salary came two days early, an instalment was taken before the weekend:
+     * its message told of it before its date, so that entry is this occurrence
+     * and there is nothing to add. Only one recorded after the rule was made,
+     * that belongs to no rule yet and is the same in all that counts.
+     */
+    private fun paidEarly(data: LedgerData, rule: Recurring, date: String): Transaction? {
+        val planned = entry(rule, date)
+        val since = Dates.addDays(date, if (rule.frequency == Frequency.WEEKLY) -3 else -7)
+        return data.live().transactions.filter {
+            it.smsKey?.endsWith(":0") == true && it.recurringId == null && it.createdAt > rule.createdAt && it.date in since..date &&
+                it.type == planned.type && it.amount == planned.amount && it.accountId == planned.accountId && it.toAccountId == planned.toAccountId && it.categoryId == planned.categoryId
+        }.maxByOrNull { it.date }
+    }
+
+    /**
      * Post every due occurrence of one rule (the rule, changed, comes first in
      * the result). `planned`: it came due by itself and counts from the start
      * of its day; for a rule made or resumed just now, today's counts from now,
@@ -175,8 +190,9 @@ object Recurrings {
             val id = occurrenceId(rule.id, date)
             // Posted already — here, on another phone, or posted and then deleted.
             val known = working.transactions.any { it.id == id || (!it.deleted && it.recurringId == rule.id && it.occurrenceDate == date) }
+            val paid = if (planned && !known) paidEarly(working, rule, date)?.copy(recurringId = rule.id, occurrenceDate = date) else null
             if (!known) {
-                val transaction = try {
+                val transaction = paid ?: try {
                     // Checked as a brand-new entry.
                     val entry = Edits.resolve(working, entry(rule, date), clock, id, now).copy(recurringId = rule.id, occurrenceDate = date)
                     if (planned) entry.copy(loggedTime = Ledger.START_OF_DAY) else entry

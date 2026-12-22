@@ -116,7 +116,7 @@ object Backup {
     private fun date(value: String, what: String): String =
         (if (DAY.matches(value)) value.inCalendar() else value).also { if (!Dates.isValid(it)) fail("$what \"$value\" is not a date") }
 
-    private val DAY = Regex("""\d{4}-\d{2}-\d{2}""")
+    private val DAY = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
     /** Version 2 took years like 0987 for dates in messages: such a day is read and written as the nearest one of the years Hisab counts with. */
     private fun String.inCalendar(): String = coerceIn("1900-01-01", "2200-12-31")

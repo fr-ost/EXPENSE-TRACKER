@@ -53,7 +53,7 @@ class HomeWidgetTest : PhoneTest() {
     private fun text(view: Int): String = synchronized(HomeWidget) { widgets.getViewFor(id).findViewById<TextView>(view).text.toString() }
     private val total get() = text(R.id.widget_total)
     private val month get() = text(R.id.widget_month)
-    private val name get() = Words.month(Dates.monthOf(Dates.today())).substringBefore(' ')
+    private val name get() = Words.monthName(Dates.monthOf(Dates.today()))
 
     /** Entries of this month only, whatever today is. */
     private fun ledger(): LedgerData = small().copy(transactions = listOf(entry("Shoes", 1_250_00L), entry("Rice", 250_00L, account = "bkash")))

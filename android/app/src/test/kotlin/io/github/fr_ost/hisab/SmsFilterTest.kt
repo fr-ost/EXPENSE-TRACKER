@@ -59,6 +59,26 @@ class SmsFilterTest {
     }
 
     @Test
+    fun aWarningAboutCodesIsNoCodeInAnyWords() {
+        for (text in listOf(
+            "BDT 1,250.00 has been debited from your A/C ***4567 on 22-DEC-26. Do not disclose your PIN, OTP or CVV to anyone.",
+            "Your card ***1234 was charged BDT 500.00 at DARAZ. The bank never asks for your OTP or password.",
+            "Tk 500.00 sent to 01811112222. TrxID CLM1AB2CD3. বিকাশ কখনো আপনার পিন বা ওটিপি জানতে চায় না।",
+            "Payment of BDT 900.00 verified with OTP was successful at DARAZ on 22-DEC-26. Card ***1234.",
+        )) assertTrue(text, SmsFilter.reads("CityBank", text))
+        for (text in listOf(
+            "482913 is your OTP for BDT 1,250.00 at DARAZ. Do not share it with anyone.",
+            "Dear Customer, use 482913 to authorise your transaction of BDT 5,000.00.",
+            "Your OTP for adding BDT 2,000.00 to bKash is: 482913",
+        )) assertFalse(text, SmsFilter.reads("CityBank", text))
+    }
+
+    @Test
+    fun moneyWithASignIsMoney() {
+        for (text in listOf("Your card ***1234 was used for \$12.99 at NETFLIX.COM on 22-DEC-26.", "You spent €45.00 at BOOKING.COM with card ***1234.", "£20 charged to your card ***1234 at STEAM")) assertTrue(text, SmsFilter.reads("EBL", text))
+    }
+
+    @Test
     fun bengaliDigitsReadAsAsciiOnes() {
         assertEquals("Tk 1,250.50", SmsFilter.asciiDigits("Tk ১,২৫০.৫০"))
         assertEquals("plain", SmsFilter.asciiDigits("plain"))
