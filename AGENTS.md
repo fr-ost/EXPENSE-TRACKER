@@ -127,34 +127,59 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   with the user (cascade), like sessions; they are not ledger data, so a
   backup and restore leave them out. The Android app in this repository no
   longer links to the site (below); this stays for other clients.
-- The Android app (`android/`) is an app of its own, fully offline (no
-  server, no account, no INTERNET permission — keep it that way): Compose
-  UI in `android/app`, the ledger rules in plain Kotlin in `android/core`
-  (testable on any JVM). It is built and tested only by
-  `.github/workflows/android.yml` (the Android SDK and Google's Maven aren't
-  reachable from every environment; CI is the build — push and read the
-  run). Keep `android/core` a faithful port of the website: money as `Long`
-  paisa, the ledger/balance/correction rules of the SQL views, `resolveEntry`
-  as `Edits`, recurring, budgets, the backup file format (the website's
+- The Android app (`android/`) is an app of its own, fully offline: no
+  server, no account, no INTERNET permission (CI fails if one slips in with a
+  library). `android/core` is the ledger in plain Kotlin, testable on any JVM;
+  `android/app` is the app: `data/` (`Store`, one SQLite table of JSON
+  records; `Repository`, the only way to change them; `Book`, everything the
+  screens read, worked out once per change), `phone/` (SMS, notifications,
+  reminder, widget, quick tile, crash log) and `ui/` (one folder per page;
+  `Page`, `kit/` and `theme/` are shared: build screens from them).
+- Keep `android/core` a faithful port of the website: money as `Long` paisa,
+  the rules of the SQL views (`Ledger`, `KnownBalance`), `resolveEntry` as
+  `Edits`, recurring, budgets, analytics, the backup file (the website's
   `hisab-backup` v1, read as untrusted), and the SMS reader, suggestions and
   import rules. When a website rule changes, change the port and its tests;
   the SMS fixtures (`android/core/src/test/resources/sms-*.json`) are made by
-  running the website's own reader over its test messages — regenerate them
-  rather than editing them by hand.
+  running the website's own reader over its test messages: regenerate them,
+  never edit them by hand.
+- On top of the website's SMS rules the phone has its own, because nobody
+  looks on while it adds (`SmsCheck.kt`): a doubt (a sender it hasn't added
+  from before, an unclear or called-off message, an offer) keeps a message
+  waiting; a "minimum balance" is no balance; the two halves of a transfer
+  between own accounts become one transfer when linked, and a message linked
+  to a recorded entry brings its fee; what the person deleted is not brought
+  back by the same message. `SmsFilter.kt` decides which messages are read at
+  all (a business sender, about money, never a code).
 - On the phone every record is `Synced` (stable id, `updatedAt` from
-  `SyncClock`, device, `deleted` tombstone); edits go through `Edits` and are
-  stamped by `Repository.commit`. Ids that must agree across phones are
-  derived (`Ids.stable`): starter categories, backup rows, SMS entries
-  (`sms:<fingerprint>:<part>`, the website's fingerprint), recurring
-  occurrences — so copies can be merged record by record later (`Sync`,
-  later change wins). Cloud backup/sync is deliberately left for later (an
-  earlier Google Drive sync is in git history, commit 21c1c92). The app lock
-  and waiting SMS belong to one phone and are never in a backup. Which
-  messages Hisab reads is decided by `SmsFilter.kt` (a business sender, about
-  money, never a code) — keep the app's privacy policy
-  (`docs/privacy-android.md`) saying exactly what it reads and that nothing
-  leaves the phone. Signing keys are
-  secrets, never in the repository. Publishing: `docs/google-play.md`.
+  `SyncClock`, device, `deleted` tombstone without contents). `Edits`,
+  `Recurrings` and `SmsImport` are pure and return unstamped records;
+  `Repository.commit` stamps and saves them in one go. Ids that must agree
+  between phones are derived (`Ids.stable`): starter categories, backup rows,
+  SMS entries (`sms:<fingerprint>:<part>`, the website's fingerprint),
+  recurring occurrences, so copies can be merged later (`Sync`). Cloud
+  sync is left for later (an earlier Google Drive sync is in git history,
+  commit 21c1c92). The app lock and waiting SMS belong to one phone and are
+  never in a backup.
+- Traps of the phone: Android's regular expressions are ICU's, not the JVM's;
+  `core` may only use what Android 8 has (`android/tools/check-core-apis.py`);
+  formatting with the phone's language writes Bangla digits, so numbers and
+  dates are written by `Money` and `Words` only; stay on `targetSdk` 36 while
+  Google Play allows it (from 37 on, Android holds back SMS that look like
+  codes for three hours).
+- What Hisab reads and keeps is said in three places that must agree with the
+  code and with each other: the disclosure (`ui/sms/SmsAccess.kt`), the policy
+  (`docs/privacy-android.md`, shown in the app too) and the forms
+  (`docs/google-play.md`). Google checks them.
+- The app is built and tested by `.github/workflows/android.yml` (the Android
+  SDK and Google's Maven aren't reachable from every environment; push and
+  read the run): the ledger's tests, also in Bangla, the screens' tests
+  (Robolectric), lint, then the signed app on emulated phones, where
+  `android/tools/phone.py` uses it like a person, with real SMS. Its version
+  is `3.0.<run number + 100>`: Google Play never takes a number twice. A push
+  to `main` publishes the result as a release. Signing keys are secrets, never
+  in the repository. Publishing: `docs/google-play.md`; pictures for the store
+  and the icon come from `scripts/generate-play-graphics.mjs`.
 - Displaying money (`formatMoney`) must never throw: it runs during render,
   and amount fields hold partial input like "12.". `ResponsiveSheet` wraps its
   content in `SheetErrorBoundary`, so a crash in a form stays in its sheet;

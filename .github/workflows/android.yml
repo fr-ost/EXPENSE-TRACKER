@@ -115,6 +115,13 @@ jobs:
             exit 1
           fi
 
+      - name: Check it runs on phones with 16 KB memory pages
+        # Google Play asks for this from February 2027. The one native library comes with Compose.
+        run: |
+          zipalign="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/zipalign"
+          "$zipalign" -c -P 16 -v 4 app/build/outputs/apk/release/app-release.apk | grep -v "(OK - compressed)" | tail -20
+          "$zipalign" -c -P 16 4 app/build/outputs/apk/release/app-release.apk
+
       - name: What the phones need
         run: |
           mkdir -p "$RUNNER_TEMP/for-phones"
@@ -256,9 +263,12 @@ jobs:
         run: |
           tag="android-$VERSION"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$tag" hisab.apk --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "$tag" hisab.apk hisab.aab --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$tag" hisab.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            gh release create "$tag" hisab.apk hisab.aab --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
               --title "Hisab for Android $VERSION" \
-              --notes "Download **hisab.apk** on an Android phone and open it to install Hisab. The phone asks once whether to allow installing from the browser."
+              --notes-file - <<'NOTES'
+          - **hisab.aab** is the file Google Play takes: upload it in the Play Console ([how](https://github.com/fr-ost/EXPENSE-TRACKER/blob/main/docs/google-play.md)).
+          - **hisab.apk** is the app itself, for installing without Google Play. Google Play Protect blocks most apps that read SMS when they are downloaded in a browser; from a computer, `adb install hisab.apk` works.
+          NOTES
           fi

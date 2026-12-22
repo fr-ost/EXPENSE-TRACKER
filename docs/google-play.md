@@ -1,146 +1,213 @@
-# Publishing Hisab on Google Play
+# Putting Hisab on Google Play
 
-What to do, in order, to put the Android app (`android/`) on Google Play.
-Most of it is filling in forms in the [Play Console](https://play.google.com/console);
-the answers Hisab needs are below. Do the [Android app](../README.md#android-app)
-set-up in the README first, so GitHub builds a signed `hisab.aab`.
+What to do, in order, with every text to paste. Google moves and renames the
+pages of the [Play Console](https://play.google.com/console) now and then;
+the names here are from December 2026.
 
-The app works on its own and offline: everything is kept on the phone, SMS
-are read on the phone, and it has no internet permission. There is no server
-to run.
+You need:
 
-## Before the first upload
+| What | Where it is |
+| --- | --- |
+| **hisab.aab**, the file Google takes | The newest [release](https://github.com/fr-ost/EXPENSE-TRACKER/releases/latest) of this repository (needs the signing key, see the [README](../README.md#android-app)) |
+| Icon, feature graphic, screenshots | [`docs/play/`](play/) |
+| Name and descriptions | [`docs/play/listing.md`](play/listing.md) |
+| Privacy policy | <https://github.com/fr-ost/EXPENSE-TRACKER/blob/main/docs/privacy-android.md> |
+| A video of SMS reading, for one form | See [step 5](#5-the-sms-form) |
 
-- **The app's id is `io.github.fr_ost.hisab`.** It can never change once the
-  app is on Play. To use another, change `hisabApplicationId` in
-  `android/gradle.properties` before uploading anything.
-- **A public privacy policy.** Play needs a web address for it. The policy is
-  [`docs/privacy-android.md`](privacy-android.md): if the repository is
-  public, its GitHub address works as is; otherwise publish the same text on
-  any public page you control (GitHub Pages, Google Sites, …).
+Two things can't be changed later: the app's id, **`io.github.fr_ost.hisab`**
+(`hisabApplicationId` in `android/gradle.properties`), and that the app is
+free.
 
-## 1. Developer account
+## 1. Your account
 
-Create one at <https://play.google.com/console/signup> (a one-time fee). A
-new personal account must run a **closed test with at least 12 testers for
-14 days in a row** before it can publish to everyone — plan for that.
+- Choose a **Personal** account. A budgeting app doesn't need an organization.
+- Google checks who you are: an ID card, passport or driving licence, and a
+  bill or bank statement with your address, not older than 90 days. Name and
+  address must match your Google payments profile letter for letter.
+- It also asks you to open the Play Console app on a real phone (Android 10
+  or newer).
+- Your name, country and a **contact email** are shown to everyone on Google
+  Play. An address made for the app keeps your own out of it.
 
-## 2. Create the app
+## 2. The privacy policy needs your name
 
-**Create app**: name *Hisab*, default language English, **App**, **Free**.
+At the end of [`privacy-android.md`](privacy-android.md), under *Contact*, put
+the developer name and the contact email from step 1, and push it. Google
+rejects a policy that names nobody.
 
-## 3. App content (Policy → App content)
+Never give Google the website's `/privacy` page: that one is about the
+website, which does keep data on a server.
+
+## 3. Create the app, and its forms
+
+**All apps → Create app**: name *Hisab: SMS expense tracker*, language
+*English*, **App**, **Free**, and tick the declarations.
+
+Then **Policy and programs → App content**, one form after another:
 
 | Form | Answer |
 | --- | --- |
-| Privacy policy | The public address of `docs/privacy-android.md` |
-| App access | All functionality is available without special access: there is no sign-in. (Reading SMS needs a phone with a SIM; see the reviewer notes below.) |
-| Ads | No ads |
-| Content rating | Fill in the questionnaire: a utility / productivity app with no violence, no user-to-user communication, no gambling. |
-| Target audience | 18 and over |
-| News app | No |
-| Data safety | See below |
-| Financial features | Personal finance → budgeting / expense tracking. No loans, no payments, no banking services, no crypto. |
-| Government app | No |
-| Account deletion | The app doesn't let people create an account. |
+| Privacy policy | The address in the table above |
+| Sign-in details | *All functionality is available without special access* |
+| Ads | No |
+| Content rating | Category *utility, productivity or other*; every question **No** |
+| Target audience | *18 and over* only |
+| Data safety | Does your app collect or share any of the required user data types? **No** |
+| Government apps | No |
+| Financial features | **My app doesn't provide any financial features** |
+| Health | No health features |
+| Advertising ID | The app doesn't use it |
 
-### Data safety
+Why these are true:
 
-Nothing leaves the phone: the app has no internet permission, so it can't
-send anything anywhere. Play counts only data sent off the device as
-"collected".
+- **Data safety.** Google counts data as collected when it leaves the phone.
+  Hisab has no internet permission, so nothing can. A backup goes only where
+  you put it with Android's own file picker; if that is Google Drive, it is
+  you handing it to Drive, not Hisab.
+- **Financial features.** The list is about banking, loans, payments, trading
+  and advice. Hisab only keeps your own notes of your money. Don't tick
+  *Financial advice* or *Other*: a real financial feature needs an
+  organization account.
 
-- **Does the app collect or share any of the required user data types?**
-  **No.** (SMS and the ledger are read and kept on the device only.)
-- Play then asks nothing more; the summary shows "No data collected" and
-  "No data shared".
+## 4. First release: your own phone
 
-## 4. SMS permission declaration (Policy → App content → Sensitive permissions)
+**Testing → Internal testing → Create new release.** This is also the way to
+get Hisab onto your phone: Play Protect blocks apps that read SMS when they
+come from a browser, never the ones from Google Play.
 
-Hisab asks for `RECEIVE_SMS` and `READ_SMS`, which Google only allows for
-certain uses. Hisab's is one of them.
+1. Accept **Play App Signing** (Google keeps the key your copies are signed
+   with; ours only proves that an upload comes from you).
+2. Upload **hisab.aab**.
+3. The Console now says the app asks for SMS and opens the
+   [form in step 5](#5-the-sms-form). Fill it in; nothing can be released
+   before it.
+4. **Testers → Create email list**: add your own Google address (and a few
+   helpers, but not the testers of step 7).
+5. **Save**, **Review release**, **Start roll-out**.
+6. Open the **opt-in link** on the phone, accept, and install Hisab from Play.
 
-- **Core functionality:** *SMS-based money management* — "Apps that track,
-  manage, or budget personal finances, using SMS".
-- **Describe how the app uses the permissions** (paste and adjust):
+If an older Hisab is already on the phone: make a backup file in it, uninstall
+it, install the one from Play, and restore the file.
 
-  > Hisab is a personal finance ledger that works on the phone. With the
-  > user's permission, it reads the SMS alerts that banks and mobile wallets
-  > (such as bKash and Nagad) send when money moves, and records each
-  > transaction, its fee and the account balance in the user's ledger
-  > automatically. RECEIVE_SMS reads new alerts as they arrive; READ_SMS is
-  > used only when the user taps "Read the last 30 days". Only messages from
-  > banks and wallets (alphanumeric senders and short codes, never personal
-  > phone numbers) that mention an amount of money are read further;
-  > messages from people and verification codes are not. Messages are read
-  > on the phone and are never sent to the developer or anyone else. The
-  > feature is off until the user turns it on, after a screen that explains
-  > exactly what is read. The app has no internet permission.
+## 5. The SMS form
 
-- **Video:** a short screen recording on a real phone: **More → Import SMS**,
-  turning on **Read bank and wallet SMS**, the explanation and **Continue**,
-  Android's SMS permission dialogs, a bank or wallet SMS arriving, the
-  notification "Spent ৳… · …", and the entry in the app. Upload it to
-  YouTube as *unlisted* and give the link.
-- **Prominent disclosure:** the explanation dialog on Import SMS is shown
-  before Android asks, says what is read and that nothing leaves the phone,
-  and needs the user to press **Continue**.
+**App content → Sensitive permissions and APIs → SMS and Call Log.** Hisab
+asks for `RECEIVE_SMS` and `READ_SMS`. Google allows them only for a few
+uses; this is one of them. It can take **up to several weeks** to be looked
+at, so do it early.
 
-## 5. Store listing (Grow → Store presence → Main store listing)
+- **What the app uses them for:** *SMS-based money management*. Nothing else.
 
-- **Short description** (80 characters): *Your private ledger. Bank and bKash
-  SMS added for you, budgets and reports.*
-- **Full description:** what Hisab does (accounts, transactions, budgets for
-  Personal and Family, recurring entries, reports, several currencies),
-  reading bank and wallet SMS (which messages; everything stays on the
-  phone), backup files and CSV export, the app lock, and that it works
-  offline with no account and no server.
-- **App icon:** 512×512 — `public/icons/icon-512.png`.
-- **Feature graphic:** 1024×500, the logo on the dark ink colour (`#0e0e12`).
-- **Phone screenshots:** at least two — the overview, activity, Import SMS,
-  reports.
-- **Category:** Finance. **Contact email:** required, shown publicly.
+- **Describe the feature:**
 
-## 6. Testing, then production
+  > Hisab is an expense tracker that fills itself in from the SMS that banks
+  > and mobile wallets send when money moves. That is the main purpose of the
+  > app: the person turns it on in the first minute, and from then on every
+  > card payment, transfer, cash withdrawal, salary, fee and balance is
+  > recorded without typing.
+  >
+  > RECEIVE_SMS: when an SMS arrives, Hisab checks on the phone whether it
+  > comes from a bank or wallet and is about money. If so, it records the
+  > transaction, its fee and the balance reported, and shows a notification.
+  > This has to work while the app is closed. READ_SMS: when the person asks
+  > for it, Hisab reads the bank and wallet messages of the last 30 days, so
+  > the ledger doesn't start empty, and it picks up messages that arrived
+  > while Hisab couldn't run.
+  >
+  > Messages from people and verification codes are ignored and not kept.
+  > Nothing leaves the phone: the app has no internet permission and there is
+  > no server and no account.
+  >
+  > There is no other way to do this. Banks and wallets in Bangladesh offer
+  > no interface an app could ask, an SMS is the only record they send, the
+  > SMS Retriever and User Consent APIs only cover one-time codes, and typing
+  > every payment by hand is the work the app exists to take away. People who
+  > decline can still paste a message or type entries.
 
-1. **Test and release → Testing → Closed testing → Create track.** Upload
-   `hisab.aab` from the latest **Android app** run on GitHub (its
-   **Artifacts**). Add your testers' Google addresses (at least 12) and share
-   the opt-in link with them.
-2. Google asks to use **Play App Signing**: accept.
-3. After 14 days of testing, **apply for production** (Dashboard), then
-   create a production release with the same bundle.
+- **Video:** a link to an unlisted YouTube video. It has to show, from the
+  same version you uploaded: opening Hisab for the first time, the page that
+  says what is read (long enough to read it), **Agree**, Android's own
+  question, Hisab being closed, a bank SMS arriving, the notification, the
+  new entry and balance, and **Read the last 30 days**. No real messages of
+  yours.
 
-Every later version: push to `main`; the **Android app** workflow builds a
-new `hisab.aab` with a higher version number; upload it as a new release.
+- **Instructions for the reviewer:**
 
-## Notes for Google's reviewers
+  > There is no sign-in. Open Hisab, press Start and follow the steps; on
+  > "Record from your SMS" press "Turn on automatic reading", read what is
+  > said, press Agree and allow SMS. Then send the phone this SMS, from any
+  > sender name or short code (not a phone number):
+  >
+  > Tk 500.00 spent at SHWAPNO on your A/C **4567. Avl Bal Tk 9,500.00
+  >
+  > On an emulator: adb emu sms send 16216 "Tk 500.00 spent at SHWAPNO on your A/C **4567. Avl Bal Tk 9,500.00"
+  >
+  > A notification says what was added or that a message is waiting; the
+  > entry is on the first page, or under More > Import SMS when Hisab has no
+  > account for that bank yet. Without SMS access, the same text can be
+  > pasted there.
 
-Paste into **App access → instructions** if asked:
+## 6. The store page
 
-> No sign-in: open the app, type a name (optional) and press Start. Add an
-> account under Accounts → + (for example "City Bank 4567", type Bank). To
-> try SMS reading on a phone with a SIM: More → Import SMS → turn on "Read
-> bank and wallet SMS" → Continue → allow. Then send the phone an SMS from an
-> alphanumeric sender or short code such as "Tk 500.00 spent at SHWAPNO on
-> your A/C **4567. Avl Bal Tk 9,500.00". The entry appears with a
-> notification. On an emulator:
-> `adb emu sms send 16216 "Tk 500.00 spent at SHWAPNO on your A/C **4567. Avl Bal Tk 9,500.00"`.
-> Without SMS, paste the same text on Import SMS and tap Read.
+**Grow users → Store presence → Main store listing**: the texts from
+[`docs/play/listing.md`](play/listing.md), and from [`docs/play/`](play/):
 
-## Checking on a real phone
+| Field | File |
+| --- | --- |
+| App icon | `icon-512.png` |
+| Feature graphic | `feature-graphic.png` (or `feature-graphic-dark.png`) |
+| Phone screenshots | `screenshots/1-…png` and on, in that order |
 
-Before inviting testers, on your own Android phone:
+Category **Finance** (if Google asks for an organization account because of
+it: **Productivity**), and the contact email from step 1.
 
-- [ ] Install `hisab.apk` from the latest GitHub release; start a new ledger,
-      or restore a backup file downloaded from the website.
-- [ ] Add accounts and entries; balances, Activity, Reports and budgets agree.
-- [ ] More → Import SMS → turn on → allow SMS and notifications.
-- [ ] A real bank or bKash SMS arrives: a notification says what was added,
-      and the entry and balance are right.
-- [ ] A message from a person, and a verification code: nothing happens.
-- [ ] Read the last 30 days: entries added, the rest waiting for a look.
-- [ ] Airplane mode the whole time: everything above still works.
-- [ ] App lock with a PIN and with the screen lock; it locks after the time
-      away you chose, and not while picking a backup file.
-- [ ] Save a backup file and a CSV export; restore the backup.
+## 7. Twelve testers, fourteen days
+
+A new personal account can publish to everyone only after a **closed test**:
+at least **12 people** who stay opted in for **14 days in a row**. Ask 15 or
+more; somebody always leaves, and their days don't count then.
+
+1. Wait until the SMS form is approved.
+2. **Testing → Closed testing → Create track**, promote the internal release,
+   add the testers' Google addresses, send them the opt-in link. Somebody
+   who is in the internal test has to leave that first.
+3. Give them things to do: turn on SMS reading, add an account, pay
+   something, look at a report, make a backup. Write down what they say;
+   Google asks how you found them, what they tried and what you changed.
+
+## 8. Everyone
+
+After the 14 days: **Dashboard → Apply for production**, answer the
+questions, wait about a week. Then **Production → Create new release** with
+the same bundle.
+
+## Every later version
+
+A push to `main` that changes `android/` builds a new `hisab.aab` with a
+higher number and puts it on the releases page. Upload it as a new release in
+the track you use. When what Hisab reads or keeps changes, change the privacy
+policy (the app shows the same text) and the SMS form with it.
+
+## If Google says no
+
+| They write | What helps |
+| --- | --- |
+| SMS isn't a core feature | Appeal with the description from step 5, and check that the name, the first lines of the listing, the first two screenshots and the video are about SMS |
+| The disclosure isn't prominent | Name the place: it opens in the first minute, right after Start, before Android asks. It is also in the video |
+| The video doesn't show it | Record again with the page held for ten seconds and Hisab visibly closed before the message comes |
+| An organization account is needed | *Financial features* must say none; change the category to Productivity |
+| The privacy policy is missing something | It must name you, with an email; the text in the app must be the same |
+
+## The copy on GitHub
+
+The releases page has the same version as **hisab.apk**. It carries our own
+signature, not Google's, so Android won't update one copy with the other;
+move with a backup file. Play Protect blocks it on most phones when it is
+downloaded in a browser, because it reads SMS; that is a rule for all such
+apps, and turning Play Protect off for it is a bad idea. From a computer,
+`adb install hisab.apk` works.
+
+From 2027 on, Android will install apps from outside Play only when their
+developer is verified. Creating the app in the Play Console does that for the
+Play copy; for the GitHub copy, add its key under the app's developer
+verification page in the Console.
