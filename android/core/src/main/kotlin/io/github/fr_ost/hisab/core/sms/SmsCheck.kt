@@ -81,9 +81,17 @@ object SmsCheck {
         """(?i)\b(?:up\s*to|free\s+of\s+(?:charge|cost)|per\s+(?:day|month)|offer|discount|campaign|avail|enjoy|promo|coupon|voucher|win|lucky|bonus|hurry|register|subscribe|valid(?:ity)?|cash\s*-?\s*back\s+(?:on|at|for))\b|\d\s*%|\*\d{2,}|https?://|www\.|bit\.ly""",
     )
 
-    /** Does it state anything only a real alert does: a transaction number, a date, a balance or an account? */
-    private fun hasEvidence(parsed: ParsedSms, statesDate: Boolean) =
-        parsed.reference != null || statesDate || parsed.balance != null || parsed.accountDigits != null
+    private const val DAY = """(?:\d{1,2}(?:st|nd|rd|th)?[\s/.\-]+(?:\d{1,2}|[a-z]{3,9})(?:[\s/.,\-]+\d{2,4})?|[a-z]{3,9}\s+\d{1,2}(?:st|nd|rd|th)?(?:[\s,]+\d{4})?)"""
+
+    /** "Till 31 Dec", "1 to 15 January", "due on 28/12/2026": how long something runs, not when it happened. */
+    private val RUNS = Regex(
+        """(?i)\b(?:till|until|up\s*to|before|by|ends?(?:\s+on)?|expir(?:es?|y)(?:\s+on)?|last\s+da(?:te|y)(?:\s+is)?|due(?:\s+(?:date|on|by))?|valid\s+(?:on|to|for))\s*:?\s*$DAY""" +
+            """|(?:$DAY|\b\d{1,2})\s*(?:to|till|until|and|-|–)\s*$DAY""",
+    )
+
+    /** Does it state anything only a real alert does: a transaction number, the day it happened, a balance or an account? */
+    private fun hasEvidence(parsed: ParsedSms, plain: String, today: String) =
+        parsed.reference != null || parsed.balance != null || parsed.accountDigits != null || SmsParser.statesDate(plain.replace(RUNS, " "), today)
 
     /**
      * A message read for the phone: the website's reader, told who sent it,
@@ -114,7 +122,7 @@ object SmsCheck {
             val reason = when {
                 CALLED_OFF.containsMatchIn(body) && !GIVEN_BACK.containsMatchIn(body) -> IgnoreReason.FAILED
                 PLANNED.containsMatchIn(body) && !HAPPENED.containsMatchIn(body) && parsed.reference == null -> IgnoreReason.REMINDER
-                OFFER.containsMatchIn(body) && !hasEvidence(parsed, SmsParser.statesDate(plain, today)) -> IgnoreReason.PROMO
+                OFFER.containsMatchIn(body) && !hasEvidence(parsed, plain, today) -> IgnoreReason.PROMO
                 else -> null
             }
             if (reason != null) parsed = parsed.copy(ignored = reason, confidence = Confidence.LOW)
@@ -134,7 +142,7 @@ object SmsCheck {
         if (sender != null && !isKnown(sender, parsed.provider)) add("Hisab hasn't added a message from “${sender.name}” before.")
         val body = body(SmsParser.normalize(parsed.text))
         if (UNSURE.containsMatchIn(body) && !GIVEN_BACK.containsMatchIn(body)) add("Check that this has really happened.")
-        if (!hasEvidence(parsed, SmsParser.statesDate(SmsParser.normalize(parsed.text), today))) add("It states no transaction number, date or balance.")
+        if (!hasEvidence(parsed, SmsParser.normalize(parsed.text), today)) add("It states no transaction number, date or balance.")
         if (own == null) return@buildList
         val digits = parsed.accountDigits
         if (digits != null) {

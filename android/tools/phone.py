@@ -1,20 +1,12 @@
-"""Uses the installed app on a phone as a person would — taps, typing, real SMS,
-Android's own questions — and takes pictures on the way (CI, on emulated
-phones; start-phone.sh). What goes wrong ends it with the reason and a picture.
-
-    python3 -I tools/phone.py <hisab.apk> <pictures folder> [story ...]
-
-It needs a phone whose data may be thrown away: it installs Hisab afresh.
+"""A phone in a person's hands: taps, typing, looking at the screen, SMS arriving,
+Android's own questions, pictures and films. For the emulated phones in CI
+(start-phone.sh); walkthrough.py uses Hisab with it.
 """
 
-import base64
 import datetime
-import os
 import re
 import subprocess
-import sys
 import time
-import traceback
 import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass
 from pathlib import Path
@@ -97,9 +89,12 @@ class Phone:
     def __init__(self, shots: Path):
         self.shots = shots
         shots.mkdir(parents=True, exist_ok=True)
+        self.api = int(self.shell("getprop ro.build.version.sdk"))
+        self.measure()
+
+    def measure(self) -> None:
         size = re.search(r"(\d+)x(\d+)", self.shell("wm size").splitlines()[-1])
         self.width, self.height = int(size[1]), int(size[2])
-        self.api = int(self.shell("getprop ro.build.version.sdk"))
 
     def adb(self, *args: str, check: bool = True, timeout: int = 120) -> bytes:
         result = subprocess.run(["adb", *args], capture_output=True, timeout=timeout)
@@ -199,6 +194,12 @@ class Phone:
     def swipe(self, part: float) -> None:
         x, middle, half = self.width // 2, self.height // 2, int(self.height * part / 2)
         self.shell(f"input swipe {x} {middle + half} {x} {middle - half} 350")
+        time.sleep(0.7)
+
+    def drag(self, node: Node, part: float) -> None:
+        """Pull something down (or up) by a part of the screen's height."""
+        x, y = node.middle
+        self.shell(f"input swipe {x} {y} {x} {y + int(self.height * part)} 400")
         time.sleep(0.7)
 
     def type(self, text: str) -> None:
@@ -409,117 +410,3 @@ class Film:
             cwd=self.phone.shots, check=True,
         )
         raw.unlink()
-
-
-# ---- Stories -----------------------------------------------------------------
-
-STORIES = {}
-
-
-def story(told):
-    STORIES[told.__name__] = told
-    return told
-
-
-@story
-def starts(phone: Phone, apk: str) -> None:
-    """A new installation opens."""
-    phone.install(apk)
-    phone.open()
-    phone.shoot("start")
-
-
-@story
-def upgrade(phone: Phone, apk: str) -> None:
-    """The version published before (HISAB_BEFORE), then this one over it: everything recorded is still there."""
-    before = os.environ.get("HISAB_BEFORE", "")
-    if not os.path.exists(before):
-        print("    (no earlier version to start from)")
-        return
-    phone.install(before)
-    phone.open()
-    phone.tap("Start", exact=True)
-    phone.tap("Accounts", exact=True)
-    phone.tap("New account")
-    phone.tap("Name", exact=True)
-    phone.type("Pocket money")
-    phone.back()
-    phone.tap("What it holds now", exact=True)
-    phone.type("4321.50")
-    phone.back()
-    phone.tap("Add", exact=True)
-    phone.wait("4,321.50")
-    phone.shoot("before-upgrade")
-    phone.home()
-    phone.install(apk, fresh=False)
-    phone.open()
-    phone.shoot("after-upgrade")
-    phone.wait("4,321.50")
-    phone.tap("Accounts", exact=True)
-    phone.wait("Pocket money")
-
-
-@story
-def message(phone: Phone, apk: str) -> None:
-    """An SMS from a sender with a name reaches the phone (a check of the test itself)."""
-    phone.sms("bKash", "You have received Tk 500.00 from 01712345678. Fee Tk 0.00. Balance Tk 1,500.00. TrxID CIR7K2M9QX at 22/12/2026 14:05")
-    print("    " + phone.inbox().replace("\n", "\n    "))
-
-
-@story
-def monkey(phone: Phone, apk: str) -> None:
-    """Thousands of random taps, swipes and keys: nothing may stop Hisab."""
-    phone.open()
-    said = phone.shell(f"monkey -p {PACKAGE} --throttle 40 --pct-syskeys 0 --pct-appswitch 4 --pct-rotation 2 -s 7 -v 4000", check=False, timeout=600)
-    if "Monkey finished" not in said:
-        raise Problem(f"The random taps stopped Hisab: {said[-1500:]}")
-
-
-def show(shots: Path, widest: int = 540) -> None:
-    """The pictures (and films, and pictures for the store as they are) in the log itself: a log can be read where files can't be fetched."""
-
-    def put(kind: str, name: str, data: bytes) -> None:
-        print(f"@@{kind} {name} {len(data)}")
-        print("\n".join(re.findall(".{1,960}", base64.b64encode(data).decode())))
-        print("@@end", flush=True)
-
-    for picture in sorted(shots.glob("*.png")):
-        if picture.name.startswith("store-"):
-            put("file", picture.name, picture.read_bytes())
-        else:
-            put("picture", picture.stem, subprocess.run(["convert", str(picture), "-resize", f"{widest}x", "-quality", "62", "jpg:-"], capture_output=True).stdout)
-    for film in sorted(shots.glob("*.mp4")):
-        put("file", film.name, film.read_bytes())
-
-
-def main(apk: str, folder: str, *wanted: str) -> int:
-    phone = Phone(Path(folder))
-    phone.adb("logcat", "-c", check=False)
-    failed = []
-    for name in wanted or [name for name in STORIES if name != "monkey"] + ["monkey"]:
-        began = time.time()
-        print(f"* {name}: {(STORIES[name].__doc__ or '').strip()}", flush=True)
-        try:
-            STORIES[name](phone, apk)
-            crash = phone.crashes()
-            if crash:
-                raise Problem(f"Hisab stopped:\n{crash}")
-            print(f"  fine ({time.time() - began:.0f} s)", flush=True)
-        except (Problem, subprocess.TimeoutExpired) as problem:
-            failed.append(name)
-            print(f"  FAILED after {time.time() - began:.0f} s: {problem}", flush=True)
-            print(phone.crashes())
-            try:
-                phone.shoot(f"failed-{name}")
-            except Exception:
-                traceback.print_exc()
-        phone.adb("logcat", "-c", check=False)
-    print(f"{len(failed)} failed: {', '.join(failed)}" if failed else "All fine.")
-    return 1 if failed else 0
-
-
-if __name__ == "__main__":
-    if sys.argv[1] == "--pictures":
-        show(Path(sys.argv[2]), int(os.environ.get("WIDEST", "540")))
-        sys.exit(0)
-    sys.exit(main(*sys.argv[1:]))

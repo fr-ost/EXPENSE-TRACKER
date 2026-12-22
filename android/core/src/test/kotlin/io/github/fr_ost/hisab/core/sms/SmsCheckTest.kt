@@ -91,6 +91,26 @@ class SmsCheckTest {
     }
 
     @Test
+    fun theDaysAnOfferRunsAreNotWhenSomethingHappened() {
+        val offers = listOf(
+            "Get 20% cashback up to Tk 100 on payment at SHWAPNO till 31 Dec! Terms apply.",
+            "Tk 50 cashback on payment of Tk 500 at Agora until 31/12/2026. bKash",
+            "Pay Tk 1,000 at Daraz from 1 Oct to 15 Oct and enjoy Tk 100 bonus. bKash",
+            "Eid offer! Payment of Tk 2,000 at Aarong gets 10% cashback, 1-15 October.",
+            "Tk 200 discount on payment of Tk 1,500 at Star Tech. Last date 30 Sep 2026",
+        )
+        for (text in offers) assertEquals(Received.Ignored, receive("bKash", text), text)
+        assertTrue(entries().isEmpty())
+        // A payment that happened, with an offer in the same message.
+        val paid = "Payment of Tk 500.00 to Daraz on 28/09/2026 is successful from your bKash account. Enjoy 10% off till 31 Dec!"
+        assertIs<Received.Added>(receive("bKash", paid))
+        assertEquals(1, entries().size)
+        // The day a bill is due says nothing about whether it was paid.
+        val due = receive("bKash", "Tk 1,200.00 paid to Link3 for your bill due on 28/09/2026", "18:05")
+        assertEquals(Received.Review, due)
+    }
+
+    @Test
     fun aBalanceAnAccountShouldHaveIsntOneItHas() {
         val bank = account("City Bank 4567", AccountType.BANK, 1_000_000)
         val wanted = listOf(
