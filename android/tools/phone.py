@@ -226,6 +226,46 @@ class Phone:
                 raise Problem(f"No notification says “{wanted}” after {seconds:g} s. They say: {said or 'nothing'}")
             time.sleep(1)
 
+    def tidy_bar(self, clock: str = "0930") -> None:
+        """The status bar as in a picture for a shop: a round time, full signal, nothing waiting."""
+        self.shell("settings put global sysui_demo_allowed 1")
+        show = "am broadcast -a com.android.systemui.demo -e command"
+        for command in ("enter", f"clock -e hhmm {clock}", "network -e wifi show -e level 4 -e fully true", "network -e mobile show -e datatype none -e level 4",
+                        "battery -e level 100 -e plugged false", "notifications -e visible false"):
+            self.shell(f"{show} {command}", check=False)
+        time.sleep(1)
+
+    # -- Android's own screens -------------------------------------------------
+
+    def allow(self, seconds: float = 20) -> None:
+        """Android asks for a permission: allow it."""
+        self.wait("id:permission_allow_button", "id:permission_allow_foreground_only_button", seconds=seconds)
+        self.tap("id:permission_allow_button", "id:permission_allow_foreground_only_button")
+
+    def save_file(self) -> None:
+        """Android asks where to keep a file: where it opens (Downloads), under the name offered."""
+        button = self.wait("id:button1", seconds=30)
+        if not button.enabled:
+            # Opened on "Recent", where nothing can be saved: go to Downloads.
+            self.tap("Show roots")
+            self.tap("Downloads", "ডাউনলোড")
+        self.tap("id:button1")
+
+    def pick_file(self, name: str) -> None:
+        """Android asks which file: the one with this name."""
+        self.wait("Search", "Show roots", "Open from", "Recent", seconds=30)
+        if not self.shows(name):
+            self.tap("Show roots")
+            self.tap("Downloads", "ডাউনলোড")
+        self.tap(name, seconds=30)
+
+    def files(self, pattern: str) -> list[str]:
+        """Files in Downloads, the newest first."""
+        return [line for line in self.shell(f"ls -t /sdcard/Download/{pattern} 2>/dev/null", check=False).splitlines() if line]
+
+    def fetch(self, path: str) -> bytes:
+        return self.adb("exec-out", f"cat '{path}'")
+
     # -- Hisab -----------------------------------------------------------------
 
     def install(self, apk: str, fresh: bool = True) -> None:
