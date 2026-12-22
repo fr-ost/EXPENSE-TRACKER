@@ -40,6 +40,7 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as HisabApplication
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+            app.preferences.unlockedAt = System.currentTimeMillis()
             Reminder.schedule(app)
             return
         }

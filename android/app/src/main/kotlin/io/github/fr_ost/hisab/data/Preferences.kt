@@ -55,6 +55,14 @@ class Preferences(context: Context) {
         get() = prefs.getLong("sms.readUntil", 0)
         set(value) = prefs.edit { putLong("sms.readUntil", value) }
 
+    /** When Android last said that the phone had started and been unlocked (milliseconds). */
+    var unlockedAt: Long
+        get() = prefs.getLong("unlockedAt", 0)
+        set(value) = prefs.edit { putLong("unlockedAt", value) }
+
+    /** Messages that were only added when Hisab was opened although the phone was on (`SmsReading.late`), until the person has seen to it. */
+    val lateSms = Pref(prefs.getInt("sms.late", 0)) { prefs.edit { putInt("sms.late", it) } }
+
     /** Senders the person never wants to hear from here, as their names are written. */
     val ignoredSenders = Pref<Set<String>>(prefs.getStringSet("sms.ignored", null)?.toSet().orEmpty()) { prefs.edit { putStringSet("sms.ignored", it) } }
 
@@ -95,6 +103,7 @@ class Preferences(context: Context) {
         hideAmounts.value = false
         readsSms.value = false
         addsCertainSms.value = true
+        lateSms.value = 0
         ignoredSenders.value = emptySet()
         notifyDetails.value = false
         budgetAlerts.value = true

@@ -212,6 +212,27 @@ class Phone:
     def back(self) -> None:
         self.key("BACK")
 
+    def keyboard_away(self) -> None:
+        if self.keyboard() < self.height:
+            self.back()
+
+    def press(self, *wanted: str, exact: bool = False, down: bool = True) -> None:
+        """Scroll to it, and tap it."""
+        self.keyboard_away()
+        self.tap_at(*self.reach(*wanted, exact=exact, down=down).middle)
+
+    def turn(self, sideways: bool) -> None:
+        """Turn the phone on its side, or upright again."""
+        self.shell(f"settings put system accelerometer_rotation 0; settings put system user_rotation {1 if sideways else 0}")
+        if sideways != (self.width > self.height):
+            self.width, self.height = self.height, self.width
+        time.sleep(2.5)
+
+    def shade(self, open: bool = True) -> None:
+        """The list of notifications, pulled down over whatever is on the screen."""
+        self.shell("cmd statusbar expand-notifications" if open else "cmd statusbar collapse")
+        time.sleep(1.5)
+
     def home(self) -> None:
         self.key("HOME")
         time.sleep(0.8)
