@@ -365,14 +365,18 @@ class Phone:
                 raise Problem(f"No notification says “{wanted}” after {seconds:g} s. They say: {said or 'nothing'}")
             time.sleep(1)
 
-    def tidy_bar(self, clock: str = "0930") -> None:
-        """The status bar as in a picture for a shop: a round time, full signal, nothing waiting."""
+    def tidy_bar(self) -> None:
+        """The status bar as in a picture for a shop: full signal, nothing waiting. Its clock stands still (`bar_clock`)."""
         self.shell("settings put global sysui_demo_allowed 1")
-        show = "am broadcast -a com.android.systemui.demo -e command"
-        for command in ("enter", f"clock -e hhmm {clock}", "network -e wifi show -e level 4 -e fully true", "network -e mobile hide",
+        for command in ("enter", "network -e wifi show -e level 4 -e fully true", "network -e mobile hide",
                         "battery -e level 100 -e plugged false", "notifications -e visible false"):
-            self.shell(f"{show} {command}", check=False)
+            self.shell(f"am broadcast -a com.android.systemui.demo -e command {command}", check=False)
+        self.bar_clock()
         time.sleep(1)
+
+    def bar_clock(self) -> None:
+        """The clock of a tidy bar, put to what the phone's own says now: no message in the picture is from later."""
+        self.shell("am broadcast -a com.android.systemui.demo -e command clock -e hhmm $(date +%H%M)", check=False)
 
     # -- Android's own screens (in any language: by their ids, not their words) --
 

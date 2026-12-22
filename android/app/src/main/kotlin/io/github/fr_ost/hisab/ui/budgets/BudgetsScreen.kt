@@ -189,7 +189,7 @@ private fun CategoryLine(part: CategoryTotal, onClick: () -> Unit) {
         WordsAndAmount(
             Modifier.weight(1f),
             words = { Text(part.category.name, style = Hisab.type.body, color = c.text) },
-            amount = { Text(LocalBook.current.money(part.total), style = Hisab.type.amount, color = c.textSecondary, maxLines = 1, softWrap = false) },
+            amount = { FitText(LocalBook.current.money(part.total), Hisab.type.amount, color = c.textSecondary) },
         )
     }
 }

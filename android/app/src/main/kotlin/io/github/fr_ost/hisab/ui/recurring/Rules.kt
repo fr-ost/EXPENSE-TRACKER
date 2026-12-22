@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -26,6 +25,7 @@ import io.github.fr_ost.hisab.ui.EntryRow
 import io.github.fr_ost.hisab.ui.LocalBook
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.EmptyState
+import io.github.fr_ost.hisab.ui.kit.FitText
 import io.github.fr_ost.hisab.ui.kit.HSheet
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import io.github.fr_ost.hisab.ui.title
@@ -66,7 +66,7 @@ fun RuleAmount(rule: Recurring) {
         rule.type == EntryType.EXPENSE || rule.countAsExpense -> book.money(-rule.amount, currency) to c.text
         else -> book.money(rule.amount, currency) to c.textSecondary
     }
-    Text(amount, style = Hisab.type.amount, color = color, maxLines = 1, softWrap = false)
+    FitText(amount, Hisab.type.amount, color = color)
 }
 
 val Frequency.title: String

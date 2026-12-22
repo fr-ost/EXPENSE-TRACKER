@@ -16,6 +16,7 @@ import io.github.fr_ost.hisab.core.sms.Received
 import io.github.fr_ost.hisab.data.Outcome
 import io.github.fr_ost.hisab.data.Store
 import io.github.fr_ost.hisab.data.WaitingSms
+import java.time.Duration
 import java.util.Locale
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -28,6 +29,7 @@ import org.junit.Before
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
 
 /** What Hisab says while it isn't open: how much it gives away, where a tap leads, and Undo. */
 class NotifierTest : PhoneTest() {
@@ -142,6 +144,23 @@ class NotifierTest : PhoneTest() {
         manager.cancelAll()
         Notifier(app).added(listOf(balance))
         assertEquals("A balance was updated from an SMS", titles.single())
+    }
+
+    /** Android shows fifty notifications of one app, and drops every other one after that. */
+    @Test
+    fun aMonthOfThemLeavesRoomForABudgetAndTheReminder() {
+        shadowOf(manager).setEnforceMaxNotificationLimit(true)
+        val notifier = Notifier(app)
+        for (id in 1..60) {
+            ShadowSystemClock.advanceBy(Duration.ofHours(12))
+            notifier.added(listOf(Received.Added("Spent ৳$id", "at a shop", listOf(entry("e$id")), listOf("e$id"))))
+        }
+        assertTrue("$titles", "Spent ৳60" in titles && "Spent ৳45" in titles)
+        notifier.budget(10, "Personal budget is used up", "৳1,000 of ৳1,000")
+        notifier.reminder()
+        notifier.waiting(3)
+        assertTrue("$titles", titles.containsAll(listOf("Personal budget is used up", "Record today's spending", "3 SMS need a look")))
+        assertEquals("Undo is there for the last ones", 1, shown.count { it.title == "Spent ৳60" && it.actions?.size == 1 })
     }
 
     @Test

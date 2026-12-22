@@ -61,12 +61,14 @@ import io.github.fr_ost.hisab.data.Book
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.ColorDot
+import io.github.fr_ost.hisab.ui.kit.FitText
 import io.github.fr_ost.hisab.ui.kit.HButton
 import io.github.fr_ost.hisab.ui.kit.HIconButton
 import io.github.fr_ost.hisab.ui.kit.IconBadge
 import io.github.fr_ost.hisab.ui.kit.NoteTone
 import io.github.fr_ost.hisab.ui.kit.Pick
 import io.github.fr_ost.hisab.ui.kit.PickSheet
+import io.github.fr_ost.hisab.ui.kit.Prose
 import io.github.fr_ost.hisab.ui.kit.Tag
 import io.github.fr_ost.hisab.ui.kit.Tick
 import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
@@ -290,7 +292,7 @@ fun EntryRow(
                             if (accountId != t.accountId) add(from?.name.orEmpty())
                         }
                     }.filter { it.isNotEmpty() }
-                    if (words.isNotEmpty()) Text(words.joinToString(" · "), style = Hisab.type.small, color = c.textTertiary, maxLines = linesFor(2), overflow = TextOverflow.Ellipsis)
+                    if (words.isNotEmpty()) Prose(words.joinToString(" · "), Hisab.type.small, color = c.textTertiary, maxLines = linesFor(2))
                     // Personal is the usual; Family is worth a mark.
                     if (t.scope == ExpenseScope.FAMILY) ScopeMark(ExpenseScope.FAMILY)
                     if (t.countAsExpense) Tag("Counted as expense", NoteTone.INFO)
@@ -298,7 +300,7 @@ fun EntryRow(
                     if (upcoming && t.date > book.today) Tag("Upcoming", NoteTone.WARNING)
                 }
             },
-            amount = { Text(amount, style = Hisab.type.amount, color = tone, maxLines = 1, softWrap = false) },
+            amount = { FitText(amount, Hisab.type.amount, color = tone) },
         )
     }
 }

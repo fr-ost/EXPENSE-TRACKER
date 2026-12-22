@@ -82,6 +82,7 @@ import io.github.fr_ost.hisab.ui.kit.LocalNotices
 import io.github.fr_ost.hisab.ui.kit.Note
 import io.github.fr_ost.hisab.ui.kit.NoteTone
 import io.github.fr_ost.hisab.ui.kit.NoticeKind
+import io.github.fr_ost.hisab.ui.kit.QuietNote
 import io.github.fr_ost.hisab.ui.kit.TextLink
 import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
 import io.github.fr_ost.hisab.ui.kit.onFirstLine
@@ -240,7 +241,7 @@ private fun RuleRow(rule: Recurring, added: Int, menuOpen: Boolean, onMenu: (Boo
                         next <= book.today -> "Due since ${Words.medium(next)}" to c.warningText
                         else -> "Next: ${comingDay(next, book.today).let { if (it == "Tomorrow") "tomorrow" else it }}" to c.textSecondary
                     }
-                    Text(words, style = Hisab.type.smallStrong, color = tone)
+                    QuietNote(words, style = Hisab.type.smallStrong, color = tone)
                     if (added > 0) Text(if (added == 1) "Added once" else "Added $added times", style = Hisab.type.small, color = c.textTertiary)
                 }
                 Spacer(Modifier.width(8.dp))

@@ -3,23 +3,31 @@ package io.github.fr_ost.hisab.ui
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.core.net.toUri
+import io.github.fr_ost.hisab.IncomingSms
 import io.github.fr_ost.hisab.core.Backup
 import io.github.fr_ost.hisab.core.Checkpoint
 import io.github.fr_ost.hisab.core.Dates
@@ -30,7 +38,12 @@ import io.github.fr_ost.hisab.core.Frequency
 import io.github.fr_ost.hisab.core.Recurring
 import io.github.fr_ost.hisab.core.Words
 import io.github.fr_ost.hisab.data.Store
+import io.github.fr_ost.hisab.phone.FakeSms
+import io.github.fr_ost.hisab.ui.sms.SmsAccess
 import java.io.File
+import java.time.Duration
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.TimeZone
 import kotlinx.coroutines.runBlocking
@@ -42,12 +55,15 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowSystemClock
 
 /** What happens to a phone in a pocket: buttons pressed twice, the phone turned while a sheet closes, midnight in the middle of something, everything erased or replaced under what is open. */
 class RobustTest : LedgerFormsTest() {
     @get:Rule val temporary = TemporaryFolder()
 
     private fun waitFor(text: String) = rule.waitUntil(20_000) { shows(text) }
+
+    private val DAY = 86_400_000L
 
     /** Two taps, the second one handled before the screen has drawn what the first one did: a slow phone, still saving, has both waiting. */
     private fun tapTwice(text: String) {
@@ -283,6 +299,115 @@ class RobustTest : LedgerFormsTest() {
         assertEquals(ResolvedTextDirection.Ltr, lines.first().getParagraphDirection(0))
     }
 
+    // ---- Little room ---------------------------------------------------------------------
+
+    /** A phone on its side is lower than a month in Material's calendar. */
+    @Test
+    fun everyDayCanBePickedOnAPhoneOnItsSide() {
+        start(small, size = "w640dp-h360dp-land", open = "new")
+        press("Date, ", exact = false)
+        shoot("robust-calendar-sideways")
+        val first = LocalDate.parse(today).withDayOfMonth(1)
+        for (day in listOf(first, first.minusDays(1))) {
+            if (day != first) find("Change to previous month").performScrollTo().performClick()
+            rule.waitForIdle()
+            find(day.format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.ENGLISH)), exact = false).performScrollTo().performClick()
+            rule.waitForIdle()
+            assertTrue("$day isn't picked", rule.onAllNodes(isSelected()).fetchSemanticsNodes().any { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { "${day.dayOfMonth}, ${day.year}" in it.text } })
+        }
+        tap("Choose")
+        assertTrue(shows(first.minusDays(1).format(DateTimeFormatter.ofPattern("d MMMM", Locale.ENGLISH))))
+    }
+
+    /** With another app over it, for the message with the time in it, say. */
+    @Test
+    fun aTimeCanBeChosenInHalfOfTheScreen() {
+        start(small, size = "w392dp-h400dp", open = "new")
+        press("Time")
+        shoot("robust-time-half")
+        for ((label, typed) in listOf("for hour" to "11", "for minutes" to "59")) {
+            rule.onNode(hasContentDescription(label) and hasSetTextAction()).performTextReplacement(typed)
+            rule.waitForIdle()
+        }
+        tap("AM")
+        shoot("robust-time-half-typed")
+        tap("Choose")
+        assertTrue(shows("11:59 am"))
+    }
+
+    // ---- Years ---------------------------------------------------------------------------
+
+    /** A house is paid off over twenty years. */
+    @Test
+    fun aRecurringTransactionCanEndInTwentyYears() {
+        more(small, "Recurring")
+        press("New recurring transaction")
+        press("Ends on a date")
+        press("Last payment on or before", exact = false)
+        val shown = LocalDate.parse(Dates.addMonths(today, 11))
+        tap(shown.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)), exact = false)
+        val year = hasText("${shown.year + 20}", substring = true)
+        rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(year)
+        rule.onAllNodes(year).onLast().performClick()
+        rule.waitForIdle()
+        find("15, ${shown.year + 20}", exact = false).performClick()
+        rule.waitForIdle()
+        shoot("robust-twenty-years")
+        tap("Choose")
+        assertTrue(shows(Words.medium("${shown.withDayOfMonth(15).plusYears(20)}")))
+    }
+
+    // ---- Taken back ----------------------------------------------------------------------
+
+    /** Reading was on; then Android took the permission back (from an app not opened for months), and two payments came after that. The phone was on all the time. */
+    private fun withoutPermission() {
+        val now = System.currentTimeMillis()
+        val inbox = FakeSms.inbox(app)
+        for ((hours, words) in listOf(30L to "Tk 500.00 from 01700000001. Fee Tk 0.00. Balance Tk 5,500.00. TrxID ABCD123451", 20L to "Tk 700.00 from 01700000002. Fee Tk 0.00. Balance Tk 6,200.00. TrxID ABCD123452")) {
+            val at = now - hours * 3_600_000L
+            val (date, time) = Dates.local(at)
+            inbox.messages += IncomingSms("bKash", "You have received $words at ${date.substring(8)}/${date.substring(5, 7)}/${date.take(4)} $time", at)
+        }
+        app.preferences.readsSms.value = true
+        app.preferences.smsReadUntil = now - 3 * DAY
+        ShadowSystemClock.advanceBy(Duration.ofDays(20))
+        app.preferences.unlockedAt = now - 19 * DAY
+        start(small)
+        waitFor("Hisab can't read your SMS any more")
+    }
+
+    private fun androidAsks(allow: Boolean) = activity {
+        val asked = shadowOf(it).lastRequestedPermission
+        if (allow) shadowOf(app).grantPermissions(*asked.requestedPermissions)
+        it.onRequestPermissionsResult(asked.requestCode, asked.requestedPermissions, IntArray(asked.requestedPermissions.size) { if (allow) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED })
+    }
+
+    private fun thePaymentsAreHere() {
+        waitFor("Added 2 transactions from SMS")
+        assertEquals(6_200_00L, holds("bkash"))
+        assertEquals("No battery saver held them back", 0, app.preferences.lateSms.value)
+    }
+
+    @Test
+    fun whatCameWithoutThePermissionIsAddedOnceItIsBack() {
+        withoutPermission()
+        tap("Allow it again")
+        tap("Agree")
+        androidAsks(allow = true)
+        thePaymentsAreHere()
+    }
+
+    @Test
+    fun whatCameWithoutThePermissionIsAddedOnceItIsBackInTheSettings() {
+        withoutPermission()
+        tap("Allow it again")
+        tap("Agree")
+        androidAsks(allow = false)
+        waitFor("Allow SMS in Android's settings")
+        away { shadowOf(app).grantPermissions(*SmsAccess.PERMISSIONS.toTypedArray()) }
+        thePaymentsAreHere()
+    }
+
     // ---- Refused -------------------------------------------------------------------------
 
     /** The phone's storage takes nothing more, until `then` is done. */
@@ -305,7 +430,7 @@ class RobustTest : LedgerFormsTest() {
         tap("US dollar", exact = false)
         withoutRoom {
             tap("Use USD from now on")
-            assertTrue(shows("Nothing was changed."))
+            waitFor("Nothing was changed.")
         }
         assertEquals("BDT", saved.settings.baseCurrency)
     }
@@ -350,7 +475,7 @@ class RobustTest : LedgerFormsTest() {
         erase()
         assertTrue("Hisab begins afresh", app.repository.data.value!!.isEmpty())
         shoot("robust-erased-name")
-        assertTrue("The first start shows", shows("Look around with example data"))
+        waitFor("Look around with example data")
     }
 
     @Test

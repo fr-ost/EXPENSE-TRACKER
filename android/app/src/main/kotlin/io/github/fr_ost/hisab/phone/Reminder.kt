@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import io.github.fr_ost.hisab.HisabApplication
 import io.github.fr_ost.hisab.core.Dates
 import java.time.Instant
@@ -57,9 +58,15 @@ class ReminderReceiver : BroadcastReceiver() {
         Reminder.schedule(app)
         when (intent.action) {
             null -> work(app) { remind(app) }
-            Intent.ACTION_BOOT_COMPLETED -> app.preferences.unlockedAt = System.currentTimeMillis()
+            Intent.ACTION_BOOT_COMPLETED -> unlocked(app)
             Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> HomeWidget.refresh(this, app)
         }
+    }
+
+    /** From Android 15 on this is also said when Hisab is opened after the phone had stopped it; the phone was unlocked long before then. */
+    private fun unlocked(app: HisabApplication) {
+        val now = System.currentTimeMillis()
+        if (app.preferences.unlockedAt !in now - SystemClock.elapsedRealtime()..now) app.preferences.unlockedAt = now
     }
 
     private suspend fun remind(app: HisabApplication) {

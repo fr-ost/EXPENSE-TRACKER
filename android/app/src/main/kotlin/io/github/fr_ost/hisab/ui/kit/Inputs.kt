@@ -40,9 +40,11 @@ import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TimeInput as TypedTime
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerDialog
 import androidx.compose.material3.getSelectedDate
+import androidx.compose.material3.isInputValid
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -509,6 +511,7 @@ fun DatePick(initial: String, onPick: (String) -> Unit, onDismiss: () -> Unit, l
     }
     // Loans run for decades. The date it has is always one to choose from: a rule from a backup may end in 2099, and a phone's clock may be years behind.
     val state = rememberCalendar(start, minOf(1970, start.year)..maxOf(LocalDate.now().year + 30, start.year), offered)
+    val low = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < 480.dp
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
@@ -518,14 +521,15 @@ fun DatePick(initial: String, onPick: (String) -> Unit, onDismiss: () -> Unit, l
         dismissButton = { HButton("Cancel", onDismiss, kind = ButtonKind.GHOST, compact = true) },
         colors = DatePickerDefaults.colors(containerColor = c.surface),
     ) {
-        // A phone held sideways has no room for six weeks: they scroll, and the heading makes way for them.
-        val low = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < 480.dp
+        // Material cuts off the first and last weeks where a month is higher than the window (a phone on its side,
+        // half of the screen): there it scrolls instead, without the heading, which takes the place of the days.
         val scrolling = Modifier.verticalScroll(rememberScrollState())
         val colors = DatePickerDefaults.colors(
             containerColor = c.surface, selectedDayContainerColor = c.ink, selectedDayContentColor = c.onInk, todayDateBorderColor = c.accent, todayContentColor = c.accentText,
             selectedYearContainerColor = c.ink, selectedYearContentColor = c.onInk, dividerColor = c.border,
         )
-        if (low) DatePicker(state, scrolling, title = null, headline = null, showModeToggle = false, colors = colors) else DatePicker(state, scrolling, colors = colors)
+        if (low && state.displayMode == DisplayMode.Picker) DatePicker(state, scrolling, title = null, headline = null, showModeToggle = false, colors = colors)
+        else DatePicker(state, scrolling, colors = colors)
     }
 }
 
@@ -543,13 +547,16 @@ fun TimeInput(value: String?, onChange: (String?) -> Unit, modifier: Modifier = 
 @Composable
 fun TimePick(initial: String, onPick: (String) -> Unit, onDismiss: () -> Unit, title: String = "What time?") {
     val state = rememberTimePickerState(initialHour = initial.take(2).toIntOrNull() ?: 12, initialMinute = initial.drop(3).take(2).toIntOrNull() ?: 0, is24Hour = false)
+    // The clock with its title and buttons is higher than half of a screen, and too wide for one beside the hours: there the time is typed.
+    val window = LocalWindowInfo.current.containerSize
+    val clock = with(LocalDensity.current) { if (window.width > window.height) window.width.toDp() >= 500.dp else window.height.toDp() >= 560.dp }
     TimePickerDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, style = Hisab.type.section, color = Hisab.colors.text, modifier = Modifier.padding(bottom = 16.dp).semantics { heading() }) },
-        confirmButton = { HButton("Choose", { onPick(Dates.time(state.hour, state.minute)) }, compact = true) },
+        confirmButton = { HButton("Choose", { onPick(Dates.time(state.hour, state.minute)) }, compact = true, enabled = state.isInputValid) },
         dismissButton = { HButton("Cancel", onDismiss, kind = ButtonKind.GHOST, compact = true) },
         containerColor = Hisab.colors.surface,
-    ) { TimePicker(state) }
+    ) { if (clock) TimePicker(state) else TypedTime(state) }
 }
 
 /** A setting that is on or off; all of the row turns it. */

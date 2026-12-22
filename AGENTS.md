@@ -223,6 +223,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Android 8 gives the focus to the first field of every window that opens:
   `leaveFieldsAlone` (`ui/kit/Focus.kt`) keeps the keyboard down there, so a
   field belongs on a page, in an `HSheet` or in a `ConfirmDialog`.
+- A phone's clock can go back or be wrong. What is recorded by hand comes after
+  the balance its account is known to hold today (`Clock.after`, through
+  `Repository.clock(account)`), and a message keeps the network's time where the
+  phone has already seen a later day than today (`SmsReading.moment`).
 - Traps of the phone: Android's regular expressions are ICU's, not the JVM's;
   `core` may only use what Android 8 has (`android/tools/check-core-apis.py`);
   formatting with the phone's language writes Bangla digits, so numbers and

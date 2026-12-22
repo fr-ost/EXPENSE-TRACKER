@@ -115,7 +115,8 @@ fun ListCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() 
 fun CardTitle(title: String, subtitle: String? = null, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
     Column(modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.Top) {
-            Text(title, style = Hisab.type.section, color = Hisab.colors.text, modifier = Modifier.weight(1f).semantics { heading() })
+            // Rather a little smaller than "Ac-counts" beside a long link.
+            BasicText(title, Modifier.weight(1f).semantics { heading() }, style = Hisab.type.section.copy(color = Hisab.colors.text), autoSize = InWholeWords)
             action?.invoke()
         }
         if (!subtitle.isNullOrEmpty()) Text(subtitle, style = Hisab.type.small, color = Hisab.colors.textTertiary)
@@ -411,7 +412,7 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifie
             Icon(icon, contentDescription = null, tint = tint ?: if (selected) c.onInk else c.textSecondary, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(7.dp))
         }
-        Text(text, style = Hisab.type.label, color = if (!selected) c.textSecondary else if (tint != null) c.text else c.onInk, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(text, style = Hisab.type.label, color = if (!selected) c.textSecondary else if (tint != null) c.text else c.onInk, maxLines = linesFor(2), overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -475,7 +476,7 @@ fun NavRow(title: String, icon: ImageVector, onClick: () -> Unit, modifier: Modi
     HRow(
         title = title,
         subtitle = subtitle,
-        subtitleLines = 4,
+        subtitleLines = linesFor(4),
         modifier = modifier,
         leading = {
             Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(c.surfaceMuted), contentAlignment = Alignment.Center) {
@@ -602,28 +603,21 @@ fun WordsAndAmount(modifier: Modifier = Modifier, words: @Composable () -> Unit,
 
 /** One line of text that shrinks to fit the room it has, so a long amount is never cut. */
 @Composable
-fun FitText(text: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = Hisab.colors.text, smallest: Float = 0.45f, textAlign: TextAlign = TextAlign.Start) {
-    // Of the size in pixels: with the phone's larger letters, small text grows more than large text.
-    val least = with(LocalDensity.current) { (style.fontSize.toPx() * smallest).toSp() }
-    BasicText(
-        text,
-        modifier,
-        style = style.copy(color = color, textAlign = textAlign),
-        maxLines = 1,
-        softWrap = false,
-        autoSize = TextAutoSize.StepBased(minFontSize = least, maxFontSize = style.fontSize, stepSize = 0.5.sp),
-    )
-}
+fun FitText(text: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = Hisab.colors.text, textAlign: TextAlign = TextAlign.Start) =
+    BasicText(text, modifier, style = style.copy(color = color, textAlign = textAlign), maxLines = 1, softWrap = false, autoSize = OnItsLine)
 
-/**
- * Words with amounts among them. A line may break after a minus sign, which leaves "−" at the end of one and "৳350" on
- * the next: here the two stay together. Only as it is drawn: a screen reader gets the words as they are.
- */
+/** Where a line may break and shouldn't: after a sign, which leaves "−" at its end and "৳350" on the next, and between "4:41" and "pm". */
+private fun drawn(text: String) = text.replace("−", "−\u2060").replace("+", "+\u2060").replace(BEFORE_PM, "\u00A0")
+
+private val BEFORE_PM = Regex("(?<=:\\d\\d) (?=[ap]m\\b)")
+
+/** Words with amounts and times among them, each in one piece. Only as they are drawn: a screen reader gets the words as they are. */
 @Composable
 fun Prose(text: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = Hisab.colors.text, maxLines: Int = Int.MAX_VALUE) {
+    val drawn = drawn(text)
     Text(
-        text.replace("−", "−\u2060"),
-        if ('−' in text) modifier.semantics { this.text = AnnotatedString(text) } else modifier,
+        drawn,
+        if (drawn != text) modifier.semantics { this.text = AnnotatedString(text) } else modifier,
         color = color,
         style = style,
         maxLines = maxLines,
@@ -633,22 +627,32 @@ fun Prose(text: String, style: TextStyle, modifier: Modifier = Modifier, color: 
 
 /** Quiet words with amounts among them, in as many lines as they need. An amount wider than the room isn't broken in two: the letters get as much smaller as it takes. */
 @Composable
-fun QuietNote(text: String, modifier: Modifier = Modifier) {
-    BasicText(text, modifier, style = Hisab.type.small.copy(color = Hisab.colors.textTertiary), autoSize = WholeWords)
+fun QuietNote(text: String, modifier: Modifier = Modifier, style: TextStyle = Hisab.type.small, color: Color = Hisab.colors.textTertiary) {
+    BasicText(drawn(text), modifier.semantics { this.text = AnnotatedString(text) }, style = style.copy(color = color), autoSize = InWholeWords)
 }
 
-private object WholeWords : TextAutoSize {
+/** The size that letters should have or, as long as something is wrong with them in the room there is, a little less. */
+private abstract class Smaller(private val least: Float) : TextAutoSize {
+    abstract fun wrong(drawn: TextLayoutResult): Boolean
+
     override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
         var size = 1f
-        while (size > 0.5f && performLayout(constraints, text, size.em).breaksAWord()) size -= 0.05f
+        while (size > least && wrong(performLayout(constraints, text, size.em))) size -= 0.02f
         return size.em
     }
 
-    private fun TextLayoutResult.breaksAWord() = (0 until lineCount - 1).any { line ->
-        val end = getLineEnd(line)
-        layoutInput.text[end - 1].isLetterOrDigit() && layoutInput.text.getOrNull(end)?.isLetterOrDigit() == true
-    }
-
     override fun equals(other: Any?) = this === other
-    override fun hashCode() = 1
+    override fun hashCode() = System.identityHashCode(this)
+}
+
+private object OnItsLine : Smaller(least = 0.35f) {
+    override fun wrong(drawn: TextLayoutResult) = drawn.hasVisualOverflow
+}
+
+private object InWholeWords : Smaller(least = 0.5f) {
+    override fun wrong(drawn: TextLayoutResult) = (0 until drawn.lineCount - 1).any { line ->
+        val text = drawn.layoutInput.text
+        val end = drawn.getLineEnd(line)
+        !text[end - 1].isWhitespace() && text.getOrNull(end)?.isWhitespace() == false
+    }
 }

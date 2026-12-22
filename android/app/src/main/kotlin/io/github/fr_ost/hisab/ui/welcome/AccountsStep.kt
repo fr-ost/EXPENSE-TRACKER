@@ -38,6 +38,7 @@ import io.github.fr_ost.hisab.ui.iconKey
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.AmountInput
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
+import io.github.fr_ost.hisab.ui.kit.FitText
 import io.github.fr_ost.hisab.ui.kit.Gap
 import io.github.fr_ost.hisab.ui.kit.GroupTitle
 import io.github.fr_ost.hisab.ui.kit.HButton
@@ -113,7 +114,7 @@ private fun AddedRow(account: Account) {
         WordsAndAmount(
             Modifier.weight(1f),
             words = { Text(account.name, style = Hisab.type.bodyStrong, color = c.text) },
-            amount = { Text(book.money(holds, account.currency), style = Hisab.type.amount, color = c.balance(holds), maxLines = 1, softWrap = false) },
+            amount = { FitText(book.money(holds, account.currency), Hisab.type.amount, color = c.balance(holds)) },
         )
     }
 }

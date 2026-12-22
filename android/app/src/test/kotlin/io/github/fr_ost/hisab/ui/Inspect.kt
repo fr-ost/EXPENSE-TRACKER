@@ -140,12 +140,17 @@ internal fun ScreenTest.faults(contrast: Boolean = true, edge: Float = 8f): List
         if (ended) found += "CUT “$shown”" else if (gone) found += "CUT OFF “$shown” after “${one.text.take(layout.getLineEnd(last)).takeLast(12)}”"
         // A line has some room of its own above and below its letters.
         val room = (layout.getLineBottom(last) - layout.getLineTop(last)) / 10
-        if (!field && !ended && !one.node.partlyAway && (layout.getLineBottom(last) > one.node.size.height + room || one.lines.any { it.width > one.node.size.width + 1.5f })) found += "CLIPPED “$shown” ${layout.size} in ${one.node.size}"
+        // A space at the end may hang over the edge.
+        val wider = !one.text.last().isWhitespace() && one.lines.any { it.width > one.node.size.width + 1.5f }
+        if (!field && !ended && !one.node.partlyAway && (layout.getLineBottom(last) > one.node.size.height + room || wider)) found += "CLIPPED “$shown” ${layout.size} in ${one.node.size}"
         for (line in 0 until last) {
             val end = layout.getLineEnd(line, visibleEnd = false)
-            // "−" at the end of a line and "৳350" on the next is an amount in two pieces as well.
-            if (end in 1 until one.text.length && !one.text[end].isWhitespace() && (one.text[end - 1] in "−+" || one.text[end - 1].isLetterOrDigit() && one.text[end].isLetterOrDigit())) {
-                found += "BROKEN “${one.text.substring(layout.getLineStart(line), end).take(30)}|${one.text.substring(end).take(20)}”"
+            val before = one.text.substring(layout.getLineStart(line), end)
+            val after = one.text.substring(end)
+            if (before.isEmpty() || after.isEmpty() || after[0].isWhitespace()) continue
+            // "−" at the end of a line and "৳350" on the next is an amount in two pieces as well, "4:41" and "pm" a time.
+            if (before.last() in "−+" || before.last().isLetterOrDigit() && after[0].isLetterOrDigit() || Regex("\\d:\\d\\d $").containsMatchIn(before) && Regex("^[ap]m\\b").containsMatchIn(after)) {
+                found += "BROKEN “${before.take(30)}|${after.take(20)}”"
                 break
             }
         }

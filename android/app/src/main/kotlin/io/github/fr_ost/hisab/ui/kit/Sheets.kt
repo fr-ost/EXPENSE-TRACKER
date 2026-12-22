@@ -237,7 +237,7 @@ fun PickRow(title: String, selected: Boolean, onClick: () -> Unit, modifier: Mod
                     if (subtitle != null) Text(subtitle, style = Hisab.type.small, color = c.textTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             },
-            amount = { if (detail != null) Text(detail, style = Hisab.type.smallAmount, color = c.textTertiary, maxLines = 1, softWrap = false) },
+            amount = { if (detail != null) FitText(detail, Hisab.type.smallAmount, color = c.textTertiary) },
         )
         Spacer(Modifier.width(10.dp))
         Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {

@@ -324,7 +324,8 @@ class Repository(context: Context, val preferences: Preferences, private val sto
         commit(others + places.flatMap { if (it is Account) Edits.deleteAccount(data, it.id) else Edits.deleteCategory(data, it.id) })
     }
 
-    fun clock(): Clock = Clock.now()
+    /** Now, for what is recorded by hand on these accounts: after what they are known to hold (`Clock.after`). */
+    fun clock(vararg accounts: String?): Clock = Clock.now().after(state.value?.checkpoints.orEmpty().filter { it.accountId in accounts })
 
     /** A new ledger: preferences and the starter categories. */
     fun startFresh(name: String, currency: String): Outcome = refusing {
@@ -425,7 +426,7 @@ class Repository(context: Context, val preferences: Preferences, private val sto
                 outcomes[index] = synchronized(this) {
                     if (fingerprint == null || fingerprint in skipped || preferences.ignores(message.sender) || wipes != begun) return@synchronized Received.Ignored
                     now = maxOf(now + 1, System.currentTimeMillis())
-                    val receivedAt = minOf(message.receivedAt, now)
+                    val receivedAt = came(message.receivedAt, now)
                     val (date, time) = Dates.local(receivedAt)
                     val outcome = try {
                         if (current.isEmpty()) {
@@ -503,7 +504,10 @@ class Repository(context: Context, val preferences: Preferences, private val sto
     }
 
     /** When a message came, for one the phone received itself: its balance is what the account held then. */
-    private fun clockOf(text: String): Clock = waitingFor(text)?.let { Clock.at(it.receivedAt) } ?: Clock.now()
+    private fun clockOf(text: String, vararg accounts: String?): Clock = waitingFor(text)?.let { Clock.at(came(it.receivedAt, System.currentTimeMillis())) } ?: clock(*accounts)
+
+    /** Not later than now: such a message came while the date was set too far ahead. Only where today's date is the wrong one did it come then (`SmsReading.moment`). */
+    private fun came(at: Long, now: Long): Long = if (minOf(at, preferences.smsReadUntil) > now + DAY) at else minOf(at, now)
 
     /** A sender with what the person has shown Hisab about it, for reading its messages. */
     fun senderOf(name: String): SmsSender = SmsSender(name, preferences.trustedFor(name))
@@ -533,7 +537,7 @@ class Repository(context: Context, val preferences: Preferences, private val sto
     /** Add a message from Import SMS (see SmsImport.add); once it is dealt with it stops waiting. */
     @Synchronized
     fun addSms(item: SmsItem, allowDuplicate: Boolean = false, sameAs: String? = null): Pair<SmsResult, Undo> = try {
-        val result = SmsImport.add(current, item, clockOf(item.text), allowDuplicate, sameAs)
+        val result = SmsImport.add(current, item, clockOf(item.text, item.draft.accountId, item.draft.toAccountId), allowDuplicate, sameAs)
         val undo = commit(result.records)
         // The person took it for what it says: the next one like it from there needs no look.
         if (result.status == SmsStatus.ADDED) item.sender?.let { preferences.trust(it.name, item.parsed.provider?.id ?: SmsCheck.NO_PROVIDER) }
@@ -548,8 +552,8 @@ class Repository(context: Context, val preferences: Preferences, private val sto
     /** Record the balance a message reports (one added before, or one that only reports a balance). */
     @Synchronized
     fun saveSmsBalance(text: String, accountId: String, amount: Long, reportedAt: ReceivedAt?): Outcome = refusing {
-        val came = waitingFor(text)?.let { Clock.at(it.receivedAt) }
-        val clock = if (came == null) Clock.now() else if (reportedAt == null) came else SmsImport.heldAt(reportedAt, came)
+        val read = clockOf(text, accountId)
+        val clock = if (reportedAt != null && waitingFor(text) != null) SmsImport.heldAt(reportedAt, read) else read
         val (saved, records) = SmsImport.saveBalance(current, text, accountId, amount, reportedAt, clock)
         if (!saved) throw EditError("That message's transaction isn't in your ledger.")
         commit(records).also { added(text) }
@@ -602,6 +606,7 @@ class Repository(context: Context, val preferences: Preferences, private val sto
     companion object {
         /** Overdue by more than this, recurring entries are added only when the person says so. */
         private const val LONG_OVERDUE_DAYS = 100L
+        private const val DAY = 86_400_000L
         private const val NOT_SAVED = "Couldn't save: this phone's storage may be full. Nothing was changed."
     }
 }

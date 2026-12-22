@@ -70,6 +70,7 @@ import io.github.fr_ost.hisab.ui.Sheet
 import io.github.fr_ost.hisab.ui.iconKey
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
+import io.github.fr_ost.hisab.ui.kit.FitText
 import io.github.fr_ost.hisab.ui.kit.Gap
 import io.github.fr_ost.hisab.ui.kit.HButton
 import io.github.fr_ost.hisab.ui.kit.HCard
@@ -246,11 +247,11 @@ private fun CardHead(message: ListedSms) {
                         item.draft.type == EntryType.INCOME && !message.balanceOnly -> c.positiveText
                         else -> c.text
                     }
-                    if (amount != null || !skipped) Text(amount ?: "—", style = Hisab.type.amount.copy(fontSize = Hisab.type.section.fontSize), color = tone, maxLines = 1, softWrap = false)
+                    if (amount != null || !skipped) FitText(amount ?: "—", Hisab.type.amount.copy(fontSize = Hisab.type.section.fontSize), color = tone)
                 },
             )
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                Text(said.joinToString(" · "), style = Hisab.type.small, color = c.textTertiary, modifier = Modifier.padding(end = 8.dp))
+                Prose(said.joinToString(" · "), Hisab.type.small, Modifier.padding(end = 8.dp), color = c.textTertiary)
                 StatusTag(message)
             }
         }
@@ -665,7 +666,7 @@ internal fun SmsText(message: ListedSms, modifier: Modifier = Modifier) {
                         val (date, time) = Dates.local(sms.receivedAt)
                         "From ${sms.sender} · ${Words.day(date, book.today)}, ${Words.time(time)}"
                     }
-                    Text(from ?: "Pasted by you", style = Hisab.type.small, color = c.textTertiary, modifier = Modifier.weight(1f))
+                    Prose(from ?: "Pasted by you", Hisab.type.small, Modifier.weight(1f), color = c.textTertiary)
                     HIconButton(Lucide.Copy, "Copy message", {
                         // From Android 13 on the phone says so itself.
                         if (!copyText(context, message.item.text)) notices.problem("The message couldn't be copied.") else if (Build.VERSION.SDK_INT < 33) notices.show("Message copied", kind = NoticeKind.INFO)

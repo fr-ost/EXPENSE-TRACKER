@@ -698,11 +698,12 @@ def store(phone: Phone, apk: str) -> None:
         phone.shoot("store-overview")
         share(phone, "\n\n".join([
             payment("Chaldal", "1,250.00", "14,160.00", "CLM4X9K2PT"),
-            f"Cash Out Tk 2,000.00 to 01912345678 successful. Fee Tk 37.00. Balance Tk 12,123.00. TrxID CLK5R1T7WC at {on(0, '08:41')}",
+            f"Cash Out Tk 2,000.00 to 01912345678 successful. Fee Tk 37.00. Balance Tk 12,123.00. TrxID CLK5R1T7WC at {on(1, '20:41')}",
             f"BDT 3,200.00 debited from your A/C **4567 at DARAZ on {day(0):%d-%m-%Y}. Available Balance BDT 2,75,090.00.",
         ]))
         phone.wait("All done", seconds=40)
         phone.gone("3 transactions added", seconds=40)
+        phone.bar_clock()
         time.sleep(1)
         phone.shoot("store-sms")
         leave(phone)
@@ -784,6 +785,7 @@ def video(phone: Phone, apk: str) -> None:
         film.say("Hisab is closed. A payment is made, and the wallet's SMS arrives.", 1)
         phone.sms("bKash", payment("Chaldal", "1,250.00", "2,513.00", "CLM4X9K2PT"))
         phone.wait_for_notification("Chaldal")
+        phone.bar_clock()
         phone.shade()
         film.say("Hisab has recorded the expense by itself, and says so.", 5)
         phone.tap("Spent ৳1,250")

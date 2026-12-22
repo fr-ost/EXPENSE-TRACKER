@@ -6,6 +6,7 @@ import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
 /**
@@ -82,6 +83,17 @@ object Dates {
 
 /** "Now" for the person: today, and the time of day to the second when known. */
 data class Clock(val today: String, val time: String? = null) {
+    /**
+     * Now, but after what an account is known to have held today. A clock can
+     * go back (at the border to India, or because it was wrong), and a message
+     * is read as of when it came: what comes now isn't in that balance yet.
+     */
+    fun after(known: List<Checkpoint>): Clock {
+        val last = known.filter { !it.deleted && it.date == today }.mapNotNull { it.time ?: it.loggedTime }.maxOrNull()
+        if (time == null || last == null || last <= time) return this
+        return copy(time = minOf(LocalTime.parse(last), LocalTime.of(23, 59, 58)).plusSeconds(1).format(DateTimeFormatter.ISO_LOCAL_TIME))
+    }
+
     companion object {
         fun now(zone: ZoneId = ZoneId.systemDefault()) = Clock(Dates.today(zone), Dates.now(zone, seconds = true))
 

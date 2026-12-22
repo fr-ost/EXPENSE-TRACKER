@@ -53,6 +53,7 @@ import io.github.fr_ost.hisab.ui.LocalBook
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.ConfirmDialog
+import io.github.fr_ost.hisab.ui.kit.FitText
 import io.github.fr_ost.hisab.ui.kit.HButton
 import io.github.fr_ost.hisab.ui.kit.HSheet
 import io.github.fr_ost.hisab.ui.kit.Hairline
@@ -452,7 +453,7 @@ private fun Balances(contents: Contents) {
                         if (difference != null) Prose("The backup says ${book.money(difference.inBackup, currency)}", Hisab.type.small, color = c.warningText)
                     }
                 },
-                amount = { Text(book.money(row.balance, currency), style = Hisab.type.amount, color = c.balance(row.balance), maxLines = 1, softWrap = false) },
+                amount = { FitText(book.money(row.balance, currency), Hisab.type.amount, color = c.balance(row.balance)) },
             )
         }
         if (folds) TextLink(if (all) "Show fewer" else "Show all ${balances.size}", { all = !all }, Modifier.offset(x = (-4).dp))

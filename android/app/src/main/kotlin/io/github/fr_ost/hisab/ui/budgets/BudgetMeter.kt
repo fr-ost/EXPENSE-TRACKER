@@ -28,6 +28,7 @@ import io.github.fr_ost.hisab.core.Words
 import io.github.fr_ost.hisab.ui.LocalBook
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ColorDot
+import io.github.fr_ost.hisab.ui.kit.FitText
 import io.github.fr_ost.hisab.ui.kit.Meter
 import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
 import io.github.fr_ost.hisab.ui.scopeColor
@@ -96,8 +97,8 @@ internal fun BudgetSummary(line: BudgetLine, onClick: () -> Unit, modifier: Modi
             },
             amount = {
                 FlowRow(Modifier.spentOf(line.spent, line.budget), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(book.money(line.spent), style = Hisab.type.amount, color = c.text, maxLines = 1, softWrap = false)
-                    line.budget?.let { Text("/ ${book.money(it)}", style = Hisab.type.amount, color = c.textTertiary, maxLines = 1, softWrap = false) }
+                    FitText(book.money(line.spent), Hisab.type.amount, color = c.text)
+                    line.budget?.let { FitText("/ ${book.money(it)}", Hisab.type.amount, color = c.textTertiary) }
                 }
             },
         )

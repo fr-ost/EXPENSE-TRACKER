@@ -104,7 +104,7 @@ fun UpdateBalanceSheet(accountId: String, onClose: () -> Unit) {
     var pickingCategory by rememberSaveable { mutableStateOf(false) }
 
     val date = form.date ?: book.today
-    val known = remember(book, accountId, date, form.time) { book.ledger.recordedAt(accountId, date, form.time, app.repository.clock()) }
+    val known = remember(book, accountId, date, form.time) { book.ledger.recordedAt(accountId, date, form.time, app.repository.clock(accountId)) }
     val balance = Money.parseInput(form.amount)
     val difference = balance?.minus(known.balance)
     // What fills in the history before every known balance is never spending or income.
@@ -127,7 +127,7 @@ fun UpdateBalanceSheet(accountId: String, onClose: () -> Unit) {
         if (balance == null) return problems.show(mapOf("balance" to "Enter what the account holds."))
         var result: Edits.BalanceResult? = null
         val outcome = app.repository.edit { data ->
-            Edits.setBalance(data, accountId, balance, date, form.time, app.repository.clock(), form.note, form.record && asks, category?.id, form.scope ?: category?.defaultScope).also { result = it }.records
+            Edits.setBalance(data, accountId, balance, date, form.time, app.repository.clock(accountId), form.note, form.record && asks, category?.id, form.scope ?: category?.defaultScope).also { result = it }.records
         }
         if (outcome is Outcome.Refused) return problems.show(mapOf(outcome.field.orEmpty() to outcome.message))
         done = true

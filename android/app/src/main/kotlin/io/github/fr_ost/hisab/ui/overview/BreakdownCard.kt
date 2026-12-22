@@ -139,7 +139,7 @@ private fun Part(name: String, note: String?, total: Long, whole: Long, color: C
                         style = Hisab.type.bodyStrong, color = c.text,
                     )
                 },
-                amount = { Text(LocalBook.current.money(total), style = Hisab.type.amount, color = c.text, maxLines = 1, softWrap = false) },
+                amount = { FitText(LocalBook.current.money(total), Hisab.type.amount, color = c.text) },
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Meter(total.toFloat() / whole, color, Modifier.weight(1f).clearAndSetSemantics {}, height = 4.dp)

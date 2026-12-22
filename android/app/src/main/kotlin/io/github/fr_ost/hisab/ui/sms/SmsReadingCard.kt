@@ -44,6 +44,7 @@ import io.github.fr_ost.hisab.ui.entry.chipRows
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.CardTitle
+import io.github.fr_ost.hisab.ui.kit.FitText
 import io.github.fr_ost.hisab.ui.kit.Gap
 import io.github.fr_ost.hisab.ui.kit.HButton
 import io.github.fr_ost.hisab.ui.kit.HCard
@@ -52,6 +53,7 @@ import io.github.fr_ost.hisab.ui.kit.IconBadge
 import io.github.fr_ost.hisab.ui.kit.Meter
 import io.github.fr_ost.hisab.ui.kit.Note
 import io.github.fr_ost.hisab.ui.kit.NoteTone
+import io.github.fr_ost.hisab.ui.kit.Prose
 import io.github.fr_ost.hisab.ui.kit.TextLink
 import io.github.fr_ost.hisab.ui.kit.ToggleRow
 import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
@@ -165,7 +167,7 @@ private fun LastAdded(last: Transaction?, lately: Int) {
             Column {
                 Text("Last added: ${book.title(last)}", style = Hisab.type.body, color = c.text, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 val said = listOfNotNull(momentOf(last, book.today), "$lately in the last 7 days".takeIf { lately > 1 })
-                Text(said.joinToString(" · "), style = Hisab.type.small, color = c.textTertiary)
+                Prose(said.joinToString(" · "), Hisab.type.small, color = c.textTertiary)
             }
         },
         amount = {
@@ -174,7 +176,7 @@ private fun LastAdded(last: Transaction?, lately: Int) {
                 EntryType.EXPENSE -> book.money(-last.amount, currency) to c.text
                 else -> book.money(last.amount, currency) to c.textSecondary
             }
-            Text(amount, style = Hisab.type.amount, color = tone, maxLines = 1, softWrap = false)
+            FitText(amount, Hisab.type.amount, color = tone)
         },
     )
 }

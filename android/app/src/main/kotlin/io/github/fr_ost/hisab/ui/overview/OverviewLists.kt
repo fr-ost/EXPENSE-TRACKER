@@ -29,6 +29,7 @@ import io.github.fr_ost.hisab.ui.kind
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.CardTitle
 import io.github.fr_ost.hisab.ui.kit.EmptyState
+import io.github.fr_ost.hisab.ui.kit.FitText
 import io.github.fr_ost.hisab.ui.kit.HButton
 import io.github.fr_ost.hisab.ui.kit.HCard
 import io.github.fr_ost.hisab.ui.kit.ListCard
@@ -104,7 +105,7 @@ private fun AccountLine(account: Account, onClick: () -> Unit) {
                     account.kind?.let { Text(it, style = Hisab.type.small, color = c.textTertiary) }
                 }
             },
-            amount = { Text(book.money(balance, account.currency), style = Hisab.type.amount, color = c.balance(balance), maxLines = 1, softWrap = false) },
+            amount = { FitText(book.money(balance, account.currency), Hisab.type.amount, color = c.balance(balance)) },
         )
     }
 }

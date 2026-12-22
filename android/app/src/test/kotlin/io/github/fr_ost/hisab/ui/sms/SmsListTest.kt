@@ -429,6 +429,24 @@ class SmsListTest {
     }
 
     @Test
+    fun whichOfTwoAccountsIsStillAskedWhenSomethingElseWasChanged() = runBlocking<Unit> {
+        val second = account("bKash 2", AccountType.MOBILE_WALLET, 100_000)
+        app.repository.commit(listOf(second))
+        list.read(payment, auto = false)
+        val card = shown { it.messages.singleOrNull()?.choices?.size == 2 }.messages.single()
+        // Only its description was changed in the sheet, which counts as having checked every field.
+        list.change(card.key) { it.copy(form = card.form.copy(description = "Shoes"), checked = true, pickedAccount = true) }
+        val state = shown { it.messages.single().item.draft.description == "Shoes" }
+        assertEquals(setOf(bkash, second.id), state.messages.single().choices.map { it.id }.toSet())
+        // Hisab has a bKash account: it doesn't offer to add one.
+        assertNull(state.messages.single().missing)
+        assertEquals(emptyList<FoundAccount>(), state.accounts)
+        list.pickAccount(state.messages.single(), second.id)
+        list.add(shown { it.ready.size == 1 }.ready)
+        assertEquals(second.id to "Shoes", entries.single().let { it.accountId to it.description })
+    }
+
+    @Test
     fun anAccountMadeOrPutAwayJustNowCounts() = runBlocking<Unit> {
         val second = account("bKash 2", AccountType.MOBILE_WALLET, 100_000)
         fun paid(round: Int) = "Payment Tk ${300 + round}.00 to Daraz (01712345678) successful. TrxID BIU1EF70$round at ${day(yesterday)} 12:0$round"
@@ -548,6 +566,69 @@ class SmsListTest {
         assertEquals(NoticeKind.PROBLEM, told.await()!!.kind)
         late.release()
         card { it.finished && !it.busy }
+    }
+
+    @Test
+    fun linkedWithoutItsBalanceNothingMoreIsOffered() = runBlocking<Unit> {
+        val typed = spend(35_000, "New shoes")
+        list.read(payment, auto = false)
+        shown { it.messages.singleOrNull()?.status == SmsStatus.DUPLICATE }
+        list.change(keyOf(payment)) { it.copy(includeBalance = false) }
+        shown { !it.messages.single().item.includeBalance }
+        assertNull(list.add(listOf(keyOf(payment)), sameAs = typed.id)!!.detail)
+        // The person left it out just now. A button to save it after all did nothing here.
+        val card = shown { it.messages.single().finished }.messages.single()
+        assertNull(card.reported)
+        assertEquals(218_700, balanceOf(bkash))
+        // Read another time, it can still be saved.
+        list.clearFinished()
+        list.read(payment, auto = false)
+        assertEquals(bkash to 15_000L, shown { it.messages.singleOrNull()?.status == SmsStatus.EXISTS }.messages.single().reported!!.let { it.first.id to it.second })
+        assertEquals("Balance updated from the SMS", list.add(listOf(keyOf(payment)))!!.text)
+        assertEquals(15_000, balanceOf(bkash))
+    }
+
+    @Test
+    fun aMessageAddedBeforeIsAboutTheAccountItWasRecordedOn() = runBlocking<Unit> {
+        val second = account("bKash 2", AccountType.MOBILE_WALLET, 100_000)
+        app.repository.commit(listOf(second))
+        suspend fun addTo(text: String, accountId: String, balance: Boolean) {
+            list.read(text, auto = false)
+            list.pickAccount(shown { it.messages.singleOrNull()?.key == keyOf(text) }.messages.single(), accountId)
+            list.change(keyOf(text)) { it.copy(includeBalance = balance) }
+            list.add(shown { it.ready.size == 1 && it.messages.single().item.includeBalance == balance }.ready)
+            shown { it.hasFinished }
+            list.clearFinished()
+            shown { it.messages.isEmpty() }
+        }
+        // The last bKash message was about the first account: Hisab would take this one for its own too.
+        addTo(payment, second.id, balance = false)
+        addTo(received, bkash, balance = true)
+        list.read(payment, auto = false)
+        val card = shown { it.messages.singleOrNull()?.status == SmsStatus.EXISTS }.messages.single()
+        assertEquals(second.id to 15_000L, card.reported!!.let { it.first.id to it.second })
+        assertEquals("Balance updated from the SMS", list.add(listOf(card.key))!!.text)
+        assertEquals(15_000, balanceOf(second.id))
+        assertEquals(65_000, balanceOf(bkash))
+        list.clearFinished()
+        list.read(payment, auto = false)
+        val saved = shown { it.messages.singleOrNull()?.item?.balanceSaved == true }.messages.single()
+        assertEquals(second.id, saved.reported!!.first.id)
+    }
+
+    @Test
+    fun aMessageWhoseTransactionWasDeletedStillSetsItsBalance() = runBlocking<Unit> {
+        list.read(cashOut, auto = false)
+        list.add(listOf(keyOf(cashOut)))
+        shown { it.hasFinished }
+        // Deleted on another page, with its balance; the fee is a transaction of its own and stays.
+        app.repository.edit { Edits.deleteTransaction(it, entries.single { entry -> entry.amount == 200_000L }.id) }
+        assertEquals(250_000, balanceOf(bkash))
+        val card = shown { it.messages.single().status == SmsStatus.EXISTS }.messages.single()
+        assertEquals(bkash to 50_000L, card.reported!!.let { it.first.id to it.second })
+        assertEquals("Balance updated from the SMS", list.add(listOf(card.key))!!.text)
+        assertNull(shown { it.messages.single().item.balanceSaved }.messages.single().item.error)
+        assertEquals(50_000, balanceOf(bkash))
     }
 
     @Test
@@ -876,6 +957,38 @@ class SmsListTest {
         assertEquals(SmsStatus.READY, shown { !it.messages.single().finished }.messages.single().status)
         assertEquals("Transaction added", list.add(listOf(keyOf(payment)))!!.text)
         assertEquals(1, entries.size)
+    }
+
+    @Test
+    fun aMessageOfThePhoneIsNotLostWhenAddingItAgainFails() = runBlocking<Unit> {
+        app.repository.bringBack(listOf(waiting(payment)))
+        val key = keyOf(payment)
+        shown { it.messages.size == 1 }
+        list.add(listOf(key))
+        shown { it.messages.single().status == SmsStatus.ADDED }
+        // Its entry is deleted on another page. The phone no longer keeps the message: only this list has it.
+        app.repository.removeEntries(entries.map { it.id })
+        val card = shown { !it.messages.single().finished }.messages.single()
+        assertEquals(emptyList<WaitingSms>(), app.repository.waiting.value)
+
+        list.change(key) { it.copy(form = card.form.copy(amount = "0"), checked = true) }
+        shown { !it.messages.single().complete }
+        list.add(listOf(key))
+        assertEquals(listOf("Enter an amount greater than zero."), shown().messages.map { it.item.error })
+
+        // Nor when it can't be left out: something else holds the phone's storage.
+        val lock = SQLiteDatabase.openDatabase(app.getDatabasePath("hisab.db").path, null, SQLiteDatabase.OPEN_READWRITE)
+        lock.beginTransaction()
+        try {
+            assertEquals("Couldn't save that: this phone's storage may be full.", list.skip(listOf(key))!!.text)
+            assertEquals(listOf(payment), shown().messages.map { it.item.text })
+        } finally {
+            lock.endTransaction()
+            lock.close()
+        }
+        list.change(key) { it.copy(form = card.form.copy(amount = "360")) }
+        assertEquals("Transaction added", list.add(shown { it.ready.size == 1 }.ready)!!.text)
+        assertEquals(36_000L, entries.single().amount)
     }
 
     // ---- Many -------------------------------------------------------------------------------------------------------

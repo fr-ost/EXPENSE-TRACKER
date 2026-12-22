@@ -59,6 +59,7 @@ import io.github.fr_ost.hisab.ui.kit.IconBadge
 import io.github.fr_ost.hisab.ui.kit.Meter
 import io.github.fr_ost.hisab.ui.kit.Note
 import io.github.fr_ost.hisab.ui.kit.NoteTone
+import io.github.fr_ost.hisab.ui.kit.Prose
 import io.github.fr_ost.hisab.ui.kit.QuietNote
 import io.github.fr_ost.hisab.ui.kit.StackedBar
 import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
@@ -145,7 +146,7 @@ internal fun AmountRow(
         Column(Modifier.weight(1f)) {
             WordsAndAmount(
                 words = { Text(title, style = if (strong || leading != null) Hisab.type.bodyStrong else Hisab.type.body, color = c.text) },
-                amount = { Text(amount, style = Hisab.type.amount, color = color, maxLines = 1, softWrap = false) },
+                amount = { FitText(amount, Hisab.type.amount, color = color) },
             )
             if (note != null) Phrases(note)
         }
@@ -160,9 +161,8 @@ private fun Phrases(note: String) {
         val phrases = line.split(" · ")
         FlowRow {
             phrases.forEachIndexed { index, phrase ->
-                // A line may break after a minus sign, unless it is tied to its amount; the dot never has a line of its own.
-                val words = phrase.replace("−", "−\u2060")
-                Text(if (index < phrases.lastIndex) "$words\u00A0· " else words, style = Hisab.type.small, color = Hisab.colors.textTertiary)
+                // The dot never has a line of its own.
+                Prose(if (index < phrases.lastIndex) "$phrase\u00A0· " else phrase, Hisab.type.small, color = Hisab.colors.textTertiary)
             }
         }
     }
@@ -442,7 +442,7 @@ private fun SmallRow(name: String, amount: String, color: Color, onClick: (() ->
         WordsAndAmount(
             Modifier.weight(1f),
             words = { Text(name, style = Hisab.type.small, color = c.textSecondary) },
-            amount = { Text(amount, style = Hisab.type.smallAmount, color = c.text, maxLines = 1, softWrap = false) },
+            amount = { FitText(amount, Hisab.type.smallAmount, color = c.text) },
         )
     }
 }
@@ -467,7 +467,7 @@ private fun CategoryRow(view: ReportView, line: CategoryLine, kind: EntryKind) {
         Column(Modifier.weight(1f)) {
             WordsAndAmount(
                 words = { Text(line.category?.name ?: "Without a category", style = Hisab.type.bodyStrong, color = c.text) },
-                amount = { Text(book.money(line.total), style = Hisab.type.amount, color = c.text, maxLines = 1, softWrap = false) },
+                amount = { FitText(book.money(line.total), Hisab.type.amount, color = c.text) },
             )
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
                 Text("${share(line.share, line.total)} · ${Words.count(line.count, "transaction")}", style = Hisab.type.small, color = c.textTertiary, modifier = Modifier.padding(end = 10.dp))

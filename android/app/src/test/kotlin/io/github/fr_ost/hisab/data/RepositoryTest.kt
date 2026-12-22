@@ -7,6 +7,7 @@ import io.github.fr_ost.hisab.core.Backup
 import io.github.fr_ost.hisab.core.CategoryKind
 import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.Edits
+import io.github.fr_ost.hisab.core.EntryInput
 import io.github.fr_ost.hisab.core.EntryType
 import io.github.fr_ost.hisab.core.ExpenseScope
 import io.github.fr_ost.hisab.core.Frequency
@@ -20,6 +21,7 @@ import io.github.fr_ost.hisab.core.sms.SmsStatus
 import io.github.fr_ost.hisab.phone.PhoneTest
 import java.util.TimeZone
 import kotlin.concurrent.thread
+import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -119,6 +121,60 @@ class RepositoryTest : PhoneTest() {
         val deleted = repository.edit { data -> Edits.deleteTransaction(data, "Book") }.undo()
         assertTrue(repository.undo(deleted) is Outcome.Done)
         assertEquals("damaged", live.transactions.first { it.id == "Book" }.categoryId)
+    }
+
+    /** Twenty past two in the afternoon, whatever the time is here; `putTo` moves the clock by so many minutes from there. */
+    private fun atTwentyPastTwo(act: (putTo: (Int) -> Unit) -> Unit) {
+        val home = TimeZone.getDefault()
+        val east = (System.currentTimeMillis() / 60_000 % 1_440).toInt().let { now -> (14 * 60 + 20 - now + 1_440 + 720) % 1_440 - 720 }
+        fun put(minutes: Int) = TimeZone.setDefault(TimeZone.getTimeZone("GMT%s%02d:%02d".format(if (east + minutes < 0) "-" else "+", abs(east + minutes) / 60, abs(east + minutes) % 60)))
+        try {
+            put(0)
+            act(::put)
+        } finally {
+            TimeZone.setDefault(home)
+        }
+    }
+
+    /** Money is changed at the border to India, where the clock goes back half an hour, and some of it is spent there. */
+    @Test
+    fun whatIsSpentAfterTheClockWentBackLeavesTheAccount() = atTwentyPastTwo { putTo ->
+        begin()
+        fun spend(id: String, account: String = "rupees") = repository.edit { data ->
+            val input = EntryInput(EntryType.EXPENSE, 200_00L, Dates.today(), accountId = account, categoryId = data.categories.first { it.kind == CategoryKind.EXPENSE }.id)
+            listOf(Edits.addTransaction(data, input, repository.clock(account), id))
+        }.undo()
+        repository.edit { data -> Edits.addAccount(data, AccountInput("Rupees", AccountType.CASH, "INR", 7_000_00L, Dates.today()), repository.clock(), holdsNow = true, id = "rupees") }.undo()
+        putTo(-30)
+        spend("lunch there")
+        assertEquals(6_800_00L, Ledger(live).balance("rupees", Dates.today()))
+        // Counted again there: that holds from now on.
+        repository.edit { data -> Edits.setBalance(data, "rupees", 6_500_00L, Dates.today(), null, repository.clock("rupees")).records }.undo()
+        assertEquals(6_500_00L, Ledger(live).balance("rupees", Dates.today()))
+        spend("tea there")
+        assertEquals(6_300_00L, Ledger(live).balance("rupees", Dates.today()))
+        // Nothing was said of this one yet: what is spent keeps its own time, which is before the message that comes next.
+        spend("rice there", "bkash")
+        repository.receive(listOf(IncomingSms("bKash", money(1, balance = 3_000).replace(" at .*".toRegex(), ""), System.currentTimeMillis() + 60_000L)))
+        assertEquals(3_000_00L, Ledger(live).balance("bkash", Dates.today()))
+    }
+
+    /** This morning's message is pasted in the afternoon, while the one from noon still waits for a look. */
+    @Test
+    fun aMessageThatWaitedStillSaysWhatTheAccountHolds() = atTwentyPastTwo {
+        begin()
+        val now = System.currentTimeMillis()
+        fun text(id: Int, balance: Int, time: String) = money(id, balance = balance).replace("00:01", time).replace(" at .* ".toRegex(), " at ${Dates.today().let { "${it.substring(8)}/${it.substring(5, 7)}/${it.take(4)}" }} ")
+        fun add(text: String, at: Long? = null) {
+            val receivedAt = at?.let { Dates.local(it) }?.let { (date, time) -> ReceivedAt(date, time) }
+            assertEquals(SmsStatus.ADDED, repository.addSms(SmsImport.read(text, live, Dates.today(), emptyMap(), receivedAt), allowDuplicate = true).first.status)
+        }
+        val noon = text(2, 9_700, "12:00")
+        assertEquals(listOf(Received.Review), repository.receive(listOf(IncomingSms("Unknown", noon, now - 140 * 60_000L))))
+        add(text(1, 9_000, "09:00"))
+        assertEquals(9_000_00L, Ledger(live).balance("bkash", Dates.today()))
+        add(noon, now - 140 * 60_000L)
+        assertEquals("The newest message", 9_700_00L, Ledger(live).balance("bkash", Dates.today()))
     }
 
     @Test
@@ -276,6 +332,23 @@ class RepositoryTest : PhoneTest() {
             accounts = ledger.accounts + bank + bank.copy(id = "savings", name = "City Bank savings"),
             transactions = listOf(entry("Before", account = its).copy(smsKey = "sms:before:0", notes = paid(50))),
         )
+    }
+
+    /** Two messages came while the phone's date was set a year ahead, and wait for a look: the date is right again when they are added. */
+    @Test
+    fun aMessageThatCameWithTheDateAYearAheadHoldsToday() {
+        begin()
+        val then = System.currentTimeMillis() + 400 * DAY
+        app.store.keep(WaitingSms(SmsImport.fingerprint(money(1)), money(1), "bKash", then))
+        app.store.keep(WaitingSms(SmsImport.fingerprint(money(2, balance = 9_500).substringBefore(" at ")), money(2, balance = 9_500).substringBefore(" at "), "bKash", then + 60_000L))
+        runBlocking { repository.open().join() }
+        assertEquals(2, repository.waiting.value.size)
+        val (first, second) = repository.waiting.value.reversed()
+        assertEquals(SmsStatus.ADDED, repository.addSms(SmsImport.read(first.text, live, today, emptyMap())).first.status)
+        assertEquals(9_000_00L, repository.bookNow().summary("bkash")!!.balance)
+        repository.receive(listOf(IncomingSms(second.sender, second.text, second.receivedAt)))
+        assertEquals(9_500_00L, repository.bookNow().summary("bkash")!!.balance)
+        assertEquals(List(2) { today }, live.transactions.filter { it.smsKey != null }.map { it.date })
     }
 
     @Test

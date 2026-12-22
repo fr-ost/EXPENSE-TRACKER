@@ -53,6 +53,7 @@ import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kind
 import io.github.fr_ost.hisab.ui.kit.BarAction
 import io.github.fr_ost.hisab.ui.kit.EmptyState
+import io.github.fr_ost.hisab.ui.kit.FitText
 import io.github.fr_ost.hisab.ui.kit.GroupTitle
 import io.github.fr_ost.hisab.ui.kit.HIconButton
 import io.github.fr_ost.hisab.ui.kit.HRow
@@ -146,7 +147,7 @@ internal fun AccountRow(summary: AccountSummary, modifier: Modifier = Modifier, 
                     Text(summary.lastWords(book.today), style = Hisab.type.small, color = c.textTertiary)
                 }
             },
-            amount = { Text(book.money(summary.balance, account.currency), style = Hisab.type.figure.copy(fontSize = Hisab.type.section.fontSize), color = c.balance(summary.balance), maxLines = 1, softWrap = false) },
+            amount = { FitText(book.money(summary.balance, account.currency), Hisab.type.figure.copy(fontSize = Hisab.type.section.fontSize), color = c.balance(summary.balance)) },
         )
     }
 }

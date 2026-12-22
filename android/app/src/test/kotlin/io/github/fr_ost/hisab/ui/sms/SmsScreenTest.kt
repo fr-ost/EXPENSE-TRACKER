@@ -264,6 +264,25 @@ class SmsScreenTest : ScreenTest() {
         assertEquals(listOf("Cash", "Medical", ExpenseScope.FAMILY), listOf(data.accounts.first { it.id == entry.accountId }.name, data.categories.first { it.id == entry.categoryId }.name, entry.scope))
     }
 
+    /** What only the person can say is asked on the card, in words that say what to do about it. */
+    @Test
+    fun whatOnlyThePersonCanSayIsAskedOnItsCard() {
+        val accounts = listOf("bKash" to AccountType.MOBILE_WALLET, "City Bank" to AccountType.BANK, "City Bank Card" to AccountType.CARD, "BRAC Bank" to AccountType.BANK, "Cash" to AccountType.CASH)
+        val ledger = accounts.fold(fresh) { all, (name, type) -> all.withRecords(Edits.addAccount(all, AccountInput(name, type, "BDT", 50_000_00, Dates.addDays(today, -40)), Clock(today), holdsNow = false)) }
+        val asked = mapOf(
+            "BDT 3,000.00 has been debited from your A/C ***4567 for bKash 01799998888 on ${day(yesterday)} 10:00. Avl Bal BDT 47,000.00" to "It went to 01799998888. If that isn't your bKash, make it an expense.",
+            "BDT 5,000.00 has been debited from A/C ***4567 on ${day(yesterday)} for DPS A/C ***9911 installment. Avl Bal BDT 42,000.00" to "Money you put aside isn't spent. Make it a transfer if you keep an account for it.",
+            "BDT 4,000.00 has been debited from your A/C ***4567 on ${day(yesterday)} for Credit Card 4***1234 bill payment. Avl Bal BDT 38,000.00" to "Paying a card isn't spending again. Make it a transfer to the card.",
+            "Your City Bank Credit Card 4***1234 was used for BDT 500.00 at AARONG on ${day(yesterday)}. Available limit BDT 1,20,000.00" to "It is about a card ending 1234. Is that City Bank Card?",
+            "BDT 2,000.00 is credited to your A/C ***4567 on ${day(yesterday)} 02:00 PM by NPSB transfer from BRAC Bank. Avl. balance BDT 40,000.00" to "It came from BRAC Bank. If not from your own account there, make it income.",
+            "BDT 10,000.00 credited to your A/C ***4567 by cash deposit on ${day(yesterday)}. Avl Bal BDT 50,000.00" to "Bringing your own cash to the bank is no income. Make it a transfer from Cash if it was yours.",
+            "Dear Customer, your A/C ***4567 balance is BDT 61,000.00 as on ${day(Dates.addDays(today, -20))}." to "What is recorded after that day still counts.",
+        )
+        open(ledger, size = "w392dp-h4200dp", phone = asked.keys.mapIndexed { at, text -> waiting(text, "CITYBANK", minutesAgo = 90L - at) }, reads = true)
+        rule.waitUntil(20_000) { asked.values.all { shows(it) } }
+        shoot("asked-long")
+    }
+
     @Test
     fun theMessagesOwnAccountStaysItsOwnWhenItIsSomethingElse() {
         val cashIn = "Cash In Tk 5,000.00 from 01711000000 successful. Fee Tk 0.00. Balance Tk 25,410.00. TrxID BLN7X2K9QP at ${day(yesterday)} 10:15"

@@ -155,7 +155,7 @@ fun AccountSheet(sheet: Sheet, onClose: () -> Unit) {
     fun save(close: () -> Unit, saidOtherwise: String? = null) {
         if (done) return
         if (existing != null && form == start) return close()
-        val clock = app.repository.clock()
+        val clock = app.repository.clock(id)
         val wrong = form.problems(app.repository.data.value ?: book.all, existing?.id, clock.today)
         val input = form.input(clock.today)
         if (wrong.isNotEmpty() || input == null) return problems.show(wrong)

@@ -15,6 +15,7 @@ import io.github.fr_ost.hisab.core.sms.Received
 import io.github.fr_ost.hisab.core.sms.ReceivedAt
 import io.github.fr_ost.hisab.core.sms.SmsImport
 import io.github.fr_ost.hisab.core.sms.SmsSender
+import io.github.fr_ost.hisab.data.Book
 import io.github.fr_ost.hisab.data.Store
 import io.github.fr_ost.hisab.data.bigLedger
 import java.io.File
@@ -81,6 +82,22 @@ class SmsReadingTest : PhoneTest() {
         assertTrue("$notifications", notifications.any { "500" in it.orEmpty() })
         assertEquals("It has been read", 0, app.store.arrived().size)
         assertNull("Nothing is left for later", job)
+    }
+
+    /** The battery was out, and the phone starts with a date from long ago; the network says with every message when it was sent. */
+    @Test
+    fun aClockFarBehindDoesNotMoveAMessageToAnotherYear() {
+        val really = System.currentTimeMillis() + 400 * DAY
+        val day = Dates.local(really).first
+        app.preferences.smsReadUntil = really - DAY
+        // The balance was last given on the day before, with the clock right.
+        closed()
+        wait(receive(FakeSms.arrives("bKash", money(1, on = day).substringBefore(" at "), sentAt = really)))
+        wait(receive(FakeSms.arrives("bKash", money(2, amount = 700, balance = 9_700, on = day).replace("00:01", Dates.local(really).second), sentAt = really + 60_000L)))
+        val live = app.repository.data.value!!.live()
+        assertEquals(listOf(day, day), live.transactions.filter { it.smsKey != null }.map { it.date })
+        assertEquals("No message waits", 0, app.repository.waiting.value.size)
+        assertEquals("Once the date is right", 9_700_00L, Book(live, day).summary("bkash")!!.balance)
     }
 
     @Test
@@ -368,6 +385,55 @@ class SmsReadingTest : PhoneTest() {
         catchUp()
         assertEquals(1, fromSms().size)
         assertTrue(app.preferences.smsReadUntil < now + DAY)
+    }
+
+    /** A phone whose battery was empty can come up with a date from long ago, until it finds the network. */
+    @Test
+    fun aClockFarBehindDoesNotFetchTheWholeInbox() {
+        begin()
+        val inbox = FakeSms.inbox(app)
+        // It is really 400 days later than the phone thinks. Reading was turned on yesterday; all of these came long before that.
+        val now = System.currentTimeMillis()
+        val really = now + 400 * DAY
+        val until = really - DAY
+        app.preferences.smsReadUntil = until
+        for (id in 1..20) {
+            val at = really - (id + 40) * DAY
+            // Every other one says no date of its own.
+            val text = money(400 + id, amount = 100 + id, on = Dates.local(at).first).let { if (id % 2 == 0) it else it.substringBefore(" at ") }
+            val message = IncomingSms("bKash", text, at)
+            inbox.messages += message
+            inbox.sent[message] = at
+        }
+        catchUp()
+        assertEquals("Added", emptyList<String>(), fromSms())
+        assertEquals("Offered", 0, app.repository.waiting.value.size)
+        assertEquals("It goes on from there when the clock is right again", until, app.preferences.smsReadUntil)
+        val asked = runCatching { runBlocking { SmsReading.readRecent(app) } }
+        assertEquals("This phone's date is wrong. Set it right, then try again.", asked.exceptionOrNull()?.message)
+        assertEquals(0, app.repository.waiting.value.size)
+    }
+
+    /** From Android 15 on, "the phone has started" is also said when Hisab is opened after the phone had stopped it. */
+    @Test
+    fun messagesAreLateAlsoWhereOpeningHisabIsSaidToBeAStart() {
+        begin()
+        val inbox = FakeSms.inbox(app)
+        val now = System.currentTimeMillis()
+        ShadowSystemClock.advanceBy(Duration.ofDays(5))
+        app.preferences.unlockedAt = now - 5 * DAY + 60_000L
+        app.preferences.smsReadUntil = now - DAY
+        inbox.messages += IncomingSms("bKash", money(27), now - 3 * 3_600_000L)
+        inbox.messages += IncomingSms("bKash", money(28, amount = 700), now - 2 * 3_600_000L)
+        deliver(ReminderReceiver(), Intent(Intent.ACTION_BOOT_COMPLETED))
+        catchUp()
+        assertEquals(2, fromSms().size)
+        assertEquals("The phone was on and unlocked all the time", 2, app.preferences.lateSms.value)
+
+        // The clock was a year ahead when the phone was last unlocked.
+        app.preferences.unlockedAt = now + 365 * DAY
+        deliver(ReminderReceiver(), Intent(Intent.ACTION_BOOT_COMPLETED))
+        assertTrue(app.preferences.unlockedAt < now + DAY)
     }
 
     @Test

@@ -89,6 +89,7 @@ import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.DatePick
 import io.github.fr_ost.hisab.ui.kit.EmptyState
+import io.github.fr_ost.hisab.ui.kit.FitText
 import io.github.fr_ost.hisab.ui.kit.HButton
 import io.github.fr_ost.hisab.ui.kit.HIconButton
 import io.github.fr_ost.hisab.ui.kit.Hairline
@@ -354,7 +355,7 @@ private fun DayHeading(name: String, net: Long?) {
         amount = {
             if (net != null) {
                 val amount = book.money(net, sign = Money.Sign.ALWAYS)
-                Text(amount, style = Hisab.type.smallAmount, color = if (net > 0) c.positiveText else c.textTertiary, maxLines = 1, softWrap = false, modifier = Modifier.semantics { contentDescription = "Total $amount" })
+                FitText(amount, Hisab.type.smallAmount, Modifier.semantics { contentDescription = "Total $amount" }, color = if (net > 0) c.positiveText else c.textTertiary)
             }
         },
     )
@@ -500,8 +501,9 @@ private fun Figures(figures: List<Figure>, onNarrow: ((EntryFilter) -> EntryFilt
         val size = if (widest <= room) 1f else room.toFloat() / widest
         val word = figures.flatMap { it.label.split(' ') }.maxOf { measurer.measure(it, Hisab.type.small).size.width }
         if (size >= 0.72f && word <= room) {
-            // Of the size in pixels: with the phone's larger letters, small text grows more than large text.
-            val fitting = style.copy(fontSize = with(density) { (style.fontSize.toPx() * size).toSp() })
+            // Of the size in pixels: with the phone's larger letters, small text grows more than large text. And measured: letters stand on whole pixels, so it isn't quite as wide as it is large.
+            val fitting = generateSequence(size) { it - 0.01f }.map { style.copy(fontSize = with(density) { (style.fontSize.toPx() * it).toSp() }) }
+                .first { smaller -> figures.all { measurer.measure(it.value, smaller, maxLines = 1, softWrap = false).size.width <= room } }
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                 figures.forEachIndexed { index, figure ->
                     if (index > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(c.border))
@@ -518,7 +520,7 @@ private fun Figures(figures: List<Figure>, onNarrow: ((EntryFilter) -> EntryFilt
                     WordsAndAmount(
                         Modifier.fillMaxWidth().narrows(figure).heightIn(min = 48.dp).padding(horizontal = INSET, vertical = 10.dp),
                         words = { Text(figure.label, style = Hisab.type.body, color = c.textSecondary) },
-                        amount = { Text(figure.value, style = Hisab.type.amount, color = figure.color, maxLines = 1, softWrap = false) },
+                        amount = { FitText(figure.value, Hisab.type.amount, color = figure.color) },
                     )
                 }
             }

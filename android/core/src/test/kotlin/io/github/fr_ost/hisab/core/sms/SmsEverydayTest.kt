@@ -154,6 +154,7 @@ class SmsEverydayTest {
         // Somebody asks for money.
         "bKash" to "01711112222 has requested Tk 500.00 from you. Ref: lunch. Open the bKash App to Send Money or decline the request.",
         "bKash" to "Money Request: Tk 1,200.00 from RAHIM (01711112222). To pay tap https://bka.sh/rm",
+        "CITYBANK" to "Your passport endorsement of USD 500.00 on Card ***1234 has been completed on 22-DEC-26.",
     )
 
     @Test
@@ -165,6 +166,12 @@ class SmsEverydayTest {
         "CITYBANK" to "Your cheque no 1234567 of BDT 50,000.00 drawn on A/C ***4567 has been returned due to insufficient fund on 22-DEC-26.",
         // A cheque on its way: whether it is paid, another message says.
         "CITYBANK" to "Cheque no 7654321 of BDT 15,000.00 deposited to your A/C ***4567 on 22-DEC-26 is sent for clearing.",
+        "CITYBANK" to "Dear Customer, cheque no 1234567 for BDT 50,000.00 has been presented for payment on 22-DEC-26 against A/C ***4567. Call 16234 if not issued by you.",
+    )
+
+    @Test
+    fun aChequeThatWasPresentedAndPaidIsSpent() = assertOutcomes(
+        Triple("CITYBANK", "Cheque no 1234567 for BDT 50,000.00 presented for payment on 22-DEC-26 has been paid from A/C ***4567. Avl Bal BDT 2,50,000.00", "Spent ৳50,000 · Payment | City Bank 4567 · balance ৳2,50,000"),
     )
 
     /** Phone companies talk about airtime, shops about what the bank tells of itself. */
@@ -180,7 +187,19 @@ class SmsEverydayTest {
         "Daraz" to "Your order 123456789 of Tk 1,250 has been shipped. Pay cash on delivery.",
         "RAHIM" to "Send me Tk 500 or I will tell everyone lol",
         "FRIENDSHOP" to "Your payment of Tk 500 has been received. Thanks, Friend Shop.",
+        // Called like a bank, and none.
+        "BRACU" to "Your payment of Tk 15,000.00 for Fall 2026 has been received on 22-12-2026. BRAC University",
+        "SonaliLife" to "Tk 5,000.00 received on 22-12-2026 for policy no 12345678. Thank you.",
+        "MeghnaLife" to "Premium Tk 5,000.00 deposited on 22-12-2026. Policy 12345678.",
     )
+
+    @Test
+    fun aBankIsKnownWhateverStandsBehindItsName() {
+        for ((sender, id) in listOf("BRACBANK" to "brac", "BRAC" to "brac", "BRACBankPLC" to "brac", "PrimeBank" to "prime", "Sonali Bank" to "sonali", "SonaliBankPLC" to "sonali", "UCBL" to "ucb", "MeghnaBank" to "meghna", "bKashOffer" to "bkash")) {
+            assertEquals(id, SmsCheck.providerOf(sender)?.id, sender)
+        }
+        for (sender in listOf("BRACU", "BRAC University", "BRACNet", "PrimeU", "Southeast University", "SonaliLife", "Sonali Life", "MeghnaLife", "Meghna Group", "UttaraUniv", "PADMALIFE")) assertNull(SmsCheck.providerOf(sender), sender)
+    }
 
     @Test
     fun aCodeIsACodeWithWhateverAmountBesideIt() {
@@ -284,6 +303,40 @@ class SmsEverydayTest {
         *listOf("Money Send Successful.", "Send Money Successful.", "Money Sent Successfully.").map {
             Triple("NAGAD", "$it\nAmount: Tk 500.00\nReceiver: 01811112222\nRef: N/A\nFee: Tk 5.00\nTxnID: 72ABCDEF\nBalance: Tk 4,495.00\n22/12/2026 14:30", "Spent ৳500 · Sent to 01811112222 | Nagad · fee ৳5 · balance ৳4,495")
         }.toTypedArray(),
+    )
+
+    /** "Dr.", "Txn", "cash advance": whoever knows banks reads which way the money went. */
+    @Test
+    fun whatBanksWriteShortSaysWhichWay() = assertOutcomes(
+        Triple("CITYBANK", "A/C ***4567 Dr. BDT 15,000.00 on 22-12-26 (CHQ). Bal BDT 2,85,000.00", "Spent ৳15,000 · City Bank debit | City Bank 4567 · balance ৳2,85,000"),
+        Triple("CITYBANK", "Your A/C ***4567 DR by BDT 15,000.00 on 22-DEC-26. Bal: BDT 2,85,000.00 CR", "Spent ৳15,000 · City Bank debit | City Bank 4567 · balance ৳2,85,000"),
+        Triple("CITYBANK", "Cr. BDT 5,000.00 to A/C ***4567 on 22-12-26. Bal BDT 3,05,000.00 CR", "Received ৳5,000 · Money received | City Bank 4567 · balance ৳3,05,000"),
+        Triple("CITYBANK", "Txn of BDT 2,500.00 on Card ***1234 at AGORA on 22-Dec-26 14:12.", "Spent ৳2,500 · Agora | City Card 1234"),
+        Triple("CITYBANK", "Contactless transaction of BDT 450.00 at KFC with Card 4***1234 on 22-DEC-26 14:30.", "Spent ৳450 · KFC | City Card 1234"),
+        Triple("CITYBANK", "BDT 1,250.00 has been authorised at DARAZ on your card ***1234 on 22-DEC-26 14:30. Available limit BDT 98,750.00", "Spent ৳1,250 · Daraz | City Card 1234"),
+        Triple("CITYBANK", "BDT 500.00 has been charged to your Card ***1234 at DARAZ on 22-DEC-26 14:30.", "Spent ৳500 · Daraz | City Card 1234"),
+        Triple("CITYBANK", "Interest BDT 230.00 has been charged to your City Bank Card ***1234 on 22-DEC-26.", "Spent ৳230 · Interest | City Card 1234"),
+        Triple("CITYBANK", "Cash advance of BDT 10,000.00 from your Credit Card ***1234 at ATM GULSHAN on 22-DEC-26. Fee BDT 300.00.", "Moved ৳10,000 · ATM withdrawal | City Card 1234 · fee ৳300"),
+        Triple("CITYBANK", "Fund Transfer of BDT 5,000.00 to RAHIM UDDIN, A/C ***7788 of Islami Bank through NPSB is successful on 22-DEC-26 14:30. Ref 123456789012.", "Spent ৳5,000 · Transfer to Rahim Uddin | City Bank 4567"),
+        Triple("CITYBANK", "NPSB transfer of BDT 3,000.00 from ***4567 to ***9999 completed on 22-DEC-26 14:30. Charge BDT 10.00", "Spent ৳3,000 · Fund transfer | City Bank 4567 · fee ৳10"),
+        Triple("bKash", "Your Auto Pay of Tk 199.00 to CHORKI is successful. Fee Tk 0.00. Balance Tk 19,801.00. TrxID CLMR3B2CD3 at 22/12/2026 14:30", "Spent ৳199 · Chorki | bKash · balance ৳19,801"),
+        Triple("bKash", "Donation of Tk 500.00 to Bidyanondo Foundation is successful. Balance Tk 19,500.00. TrxID CLMR3B2CD5 at 22/12/2026 14:30", "Spent ৳500 · Bidyanondo Foundation | bKash · balance ৳19,500"),
+        Triple("NAGAD", "Savings Installment Successful.\nAmount: Tk 500.00\nPartner: Mutual Trust Bank\nTxnID: 73R3CDEH\nBalance: Tk 4,500.00\n22/12/2026 14:30", "waits: Money you put aside isn't spent. Make it a transfer if you keep an account for it."),
+        Triple("CITYBANK", "Agent Banking: Cash deposit of BDT 10,000.00 to A/C ***4567 at RAHIM STORE on 22-DEC-26 is successful. Bal BDT 3,10,000.00", "waits: Bringing your own cash to the bank is no income. Make it a transfer from Cash if it was yours."),
+        // "CR" behind a balance is its sign.
+        Triple("CITYBANK", "BDT 700.00 withdrawn from A/C ***4567 on 22-DEC-26. Bal BDT 2,99,300.00 CR", "Spent ৳700 · City Bank debit | City Bank 4567 · balance ৳2,99,300"),
+    )
+
+    /** The bank says "Add Money", as the wallet does: from here the money goes out, and to the person's own wallet. */
+    @Test
+    fun aWalletFilledFromTheBankIsATransferThere() = assertOutcomes(
+        Triple("CITYBANK", "BDT 2,000.00 has been charged to your Card ***1234 at bKash Add Money on 22-DEC-26 14:30. Available limit BDT 96,750.00", "Moved ৳2,000 · bKash | City Card 1234"),
+        Triple("CITYBANK", "BDT 2,000.00 spent on your City Bank Card ***1234 at BKASH ADD MONEY DHAKA on 22-DEC-26 14:30. Available limit BDT 96,750.00", "Moved ৳2,000 · Bkash Dhaka | City Card 1234"),
+        Triple("CITYBANK", "BDT 3,000.00 debited from your A/C ***4567 at NAGAD ADD MONEY on 22-DEC-26 14:30. Avl Bal BDT 2,97,000.00", "Moved ৳3,000 · Nagad | City Bank 4567 · balance ৳2,97,000"),
+        Triple("CITYBANK", "BDT 2,000.00 has been debited from your A/C ***4567 for Add Money to bKash on 22-DEC-26 14:30. Avl Bal BDT 2,98,000.00", "Moved ৳2,000 · bKash | City Bank 4567 · balance ৳2,98,000"),
+        Triple("CITYBANK", "Your A/C ***4567 debited BDT 2,000.00 for bKash Add Money on 22-DEC-26 14:30. Avl Bal BDT 2,98,000.00", "Moved ৳2,000 · City Bank debit | City Bank 4567 · balance ৳2,98,000"),
+        // The wallet's own word for it.
+        Triple("bKash", "Add Money Tk 2,000.00 from Card ***1234 successful. Fee Tk 0.00. Balance Tk 22,000.00. TrxID CLMR3B2CE1 at 22/12/2026 14:30", "Moved ৳2,000 · Add money | bKash · balance ৳22,000"),
     )
 
     @Test
@@ -476,6 +529,40 @@ class SmsEverydayTest {
             Triple("DBBL", "Your A/C ***8899 is Credited by Tk 9,000.00 on 22-12-2026 02:00:10 PM by NPSB transfer from City Bank A/C ***4567. Balance Tk 59,000.00", "Moved ৳9,000 · Transfer received | DBBL 8899 · balance ৳59,000"),
             // A customer number is no account of anybody's.
             Triple("CITYBANK", "BDT 2,345.00 has been debited from your A/C ***4567 for bill payment to DESCO A/C 12348899 on 22-DEC-26. Avl Bal BDT 2,97,655.00", "Spent ৳2,345 · Desco A/C 12348899 bill | City Bank 4567 · balance ৳2,97,655"),
+        )
+    }
+
+    /** The number stands beside the bank's name, without a word like "A/C". */
+    @Test
+    fun aNumberBesideABanksNameSaysWhoseAccountItIs() = assertOutcomes(
+        Triple("NAGAD", "Bank Transfer Successful.\nTo: City Bank, ***9999\nAmount: Tk 3,000.00\nFee: Tk 30.00\nTxnID: 73R3CDEG\nBalance: Tk 1,970.00\n22/12/2026 14:30", "Spent ৳3,000 · Fund transfer | Nagad · fee ৳30 · balance ৳1,970"),
+        Triple("NAGAD", "Bank Transfer Successful.\nTo: City Bank, ***4567\nAmount: Tk 3,000.00\nFee: Tk 30.00\nTxnID: 73R3CDEG\nBalance: Tk 1,970.00\n22/12/2026 14:30", "Moved ৳3,000 · Fund transfer | Nagad · fee ৳30 · balance ৳1,970"),
+        Triple("BRACBANK", "BDT 3,000.00 has been transferred from your A/C 1501***001 to City Bank ***9999 on 22/12/26 02:30 PM. Avl. balance BDT 47,000.00", "Spent ৳3,000 · Fund transfer | BRAC Bank · balance ৳47,000"),
+        Triple("BRACBANK", "BDT 3,000.00 has been transferred from your A/C 1501***001 to CITY BANK PLC-2101XXXXX9999 on 22/12/26 02:30 PM. Avl. balance BDT 47,000.00", "Spent ৳3,000 · Transfer to City Bank PLC-2101Xxxxx9999 | BRAC Bank · balance ৳47,000"),
+        Triple("CITYBANK", "BDT 3,000.00 transferred from your A/C ***4567 to BRAC Bank 1501203456789 on 22-DEC-26. Avl Bal BDT 2,97,000.00", "waits: It went to an account ending 6789. If that isn't your BRAC Bank, make it an expense."),
+        // A day is no number.
+        Triple("CITYBANK", "BDT 3,000.00 transferred from your A/C ***4567 to your BRAC Bank 22-12-2026 14:30. Avl Bal BDT 2,97,000.00", "Moved ৳3,000 · Fund transfer | City Bank 4567 · balance ৳2,97,000"),
+    )
+
+    /** "City Bank 4567" is what the person calls it: money to and from that number is their own. */
+    @Test
+    fun anAccountCalledByItsNumberIsThePersonsOwn() = assertOutcomes(
+        Triple("BRACBANK", "BDT 3,000.00 has been debited from your A/C 1501***001 to City Bank A/C ***4567 on 22/12/26 02:30 PM. Avl. balance BDT 47,000.00", "Moved ৳3,000 · BRAC Bank debit | BRAC Bank · balance ৳47,000"),
+        Triple("BRACBANK", "BDT 3,000.00 has been credited to your A/C 1501***001 from City Bank A/C ***4567 on 22/12/26 02:30 PM. Avl. balance BDT 53,000.00", "Moved ৳3,000 · Money received | BRAC Bank · balance ৳53,000"),
+        Triple("bKash", "You have received deposit of Tk 3,000.00 from City Bank ***4567. Fee Tk 0.00. Balance Tk 23,000.00. TrxID CLMR3B2CE5 at 22/12/2026 14:30", "Moved ৳3,000 · Deposit | bKash · balance ৳23,000"),
+        Triple("BRACBANK", "BDT 3,000.00 has been debited from your A/C 1501***001 to A/C ***8899 on 22/12/26 02:30 PM. Avl. balance BDT 47,000.00", "Moved ৳3,000 · BRAC Bank debit | BRAC Bank · balance ৳47,000"),
+        // Somebody else's there.
+        Triple("BRACBANK", "BDT 3,000.00 has been debited from your A/C 1501***001 to City Bank A/C ***9999 on 22/12/26 02:30 PM. Avl. balance BDT 47,000.00", "Spent ৳3,000 · BRAC Bank debit | BRAC Bank · balance ৳47,000"),
+    )
+
+    /** Only which accounts it was between: the bank that writes is the one of the account it names no bank for. */
+    @Test
+    fun aTransferBetweenTwoAccountsSaysWhichWayByTheBanks() {
+        receive("BRACBANK", "BDT 5,000.00 is debited from your A/C 1501***001 on 22/12/26 09:00 AM as ATM cash withdrawal. Avl. balance BDT 45,000.00", "09:00")
+        assertOutcomes(
+            Triple("CITYBANK", "Fund transfer of BDT 3,000.00 from A/C ***4567 to BRAC BANK A/C 1501***001 is successful on 22-DEC-26 14:30. Ref: 123456789014", "Moved ৳3,000 · Fund transfer | City Bank 4567"),
+            Triple("CITYBANK", "Fund transfer of BDT 3,000.00 from BRAC BANK A/C 1501***001 to A/C ***4567 is successful on 22-DEC-26 14:30. Ref: 123456789015", "Moved ৳3,000 · Transfer received | City Bank 4567"),
+            Triple("CITYBANK", "BDT 5,000.00 transferred from RAHIM UDDIN to A/C ***4567 on 22-DEC-26. Avl Bal BDT 3,05,000.00", "Received ৳5,000 · Transfer received | City Bank 4567 · balance ৳3,05,000"),
         )
     }
 

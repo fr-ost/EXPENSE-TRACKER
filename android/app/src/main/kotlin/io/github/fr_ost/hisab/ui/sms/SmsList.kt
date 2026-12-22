@@ -521,7 +521,8 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
         // A card abroad is charged in another currency than its own.
         val currency = item.parsed.balanceCurrency ?: item.parsed.currency?.takeIf { !item.parsed.isCard } ?: book.base
         val suggestion = SmsImport.suggestAccount(if (another) open.copy(draft = open.draft.copy(accountId = null, toAccountId = null)) else open, currency)
-        val reported = SmsImport.reportedBalance(item, book.live.accounts, ground.today)
+        // A balance the person left out a moment ago isn't offered right after.
+        val reported = SmsImport.reportedBalance(item, book.live.accounts, ground.today)?.takeUnless { done != null && !item.balanceSaved }
         return ListedSms(
             key = source.key,
             item = item,
@@ -564,7 +565,7 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
         val asked = change.form?.let { completed(it, read, ground) } ?: read.draft.toForm()
         val parsed = SmsImport.settled(read.parsed, asked.type, ground.book.account(asked.accountId), ground.book.account(asked.toAccountId))
         val form = fit(asked, parsed, ground.rules)
-        if (read.status == SmsStatus.EXISTS) return Laid(read.copy(includeBalance = change.includeBalance, error = failure?.message, errorField = failure?.field), form)
+        if (read.status == SmsStatus.EXISTS) return Laid(recordedOn(read, ground.book).copy(error = failure?.message, errorField = failure?.field), form)
         val foreign = foreign(form, parsed, ground.rules)
         val item = read.copy(
             parsed = parsed,
@@ -617,6 +618,20 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
         )
     }
 
+    /**
+     * A message added before is about the account it was recorded on, not the
+     * one Hisab would take for it now. Linked to a transaction that was typed
+     * in on another bank's account, it is still about its own.
+     */
+    private fun recordedOn(read: SmsItem, book: Book): SmsItem {
+        val entry = read.addedIds.firstNotNullOfOrNull(book::entry) ?: return read
+        fun arrives(type: EntryType) = type == EntryType.TRANSFER && read.parsed.direction == Direction.CREDIT
+        val own = book.account(if (arrives(entry.type)) entry.toAccountId else entry.accountId) ?: return read
+        val typed = entry.smsKey?.endsWith(":0") == true && entry.notes != read.draft.notes
+        if (typed && read.parsed.provider?.let { SmsSuggest.nameMatches(own, it) } != true) return read
+        return read.copy(draft = if (arrives(read.draft.type)) read.draft.copy(toAccountId = own.id) else read.draft.copy(accountId = own.id))
+    }
+
     /** What became known since the person changed the card goes into what they left open: an account made for it, another category for one that is gone. */
     private fun completed(form: EntryDraft, read: SmsItem, ground: Ground): EntryDraft {
         val book = ground.book
@@ -658,7 +673,7 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
 
     /** Which accounts to offer on the card, when Hisab guessed or had several to choose from; the one it took comes first. */
     private fun choices(item: SmsItem, change: SmsChange, balance: Boolean, book: Book): List<Account> {
-        if (change.pickedAccount || change.checked || item.status !in setOf(SmsStatus.READY, SmsStatus.REVIEW, SmsStatus.ERROR)) return emptyList()
+        if (item.status !in setOf(SmsStatus.READY, SmsStatus.REVIEW, SmsStatus.ERROR)) return emptyList()
         // A card's messages tell of limits, never of what it holds.
         val open = book.activeAccounts.filter { !balance || it.type != AccountType.CARD }
         val provider = item.parsed.provider
@@ -668,6 +683,7 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
                 item.parsed.accountDigits != null -> emptyList()
                 else -> open
             }.take(MAX_CHOICES)
+        if (change.pickedAccount || change.checked) return emptyList()
         if (item.doubts.none(::asksAccount) && item.issues.none { it.startsWith("Check the account ") }) return emptyList()
         val likely = open.filter { account ->
             account.id != own.id && (provider?.let { SmsSuggest.nameMatches(account, it) } ?: (account.type == own.type) || (item.parsed.isCard && account.type == AccountType.CARD))
@@ -847,6 +863,16 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
         return claimed
     }
 
+    /**
+     * No longer being dealt with. The phone's own are the repository's to list
+     * again, but for those that are done and those it let go of already: added
+     * before, by an entry that was deleted on another page since.
+     */
+    private fun Desk.released(mine: Set<String>): Desk {
+        val waiting = repository.waiting.value.mapTo(HashSet()) { it.fingerprint }
+        return copy(busy = busy - mine, leaving = leaving - mine, held = held.filterKeys { it !in mine || it in done || it !in waiting })
+    }
+
     /** Add these messages. `allowDuplicate`: although something like it is recorded; `sameAs`: it is that recorded transaction. Null when there is nothing to say: the card does. */
     suspend fun add(keys: Collection<String>, allowDuplicate: Boolean = false, sameAs: String? = null): Told? = withContext(work) { tell(settle(keys, allowDuplicate, sameAs)) }
 
@@ -867,7 +893,7 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
             }
         } finally {
             bulk.value = null
-            desk.update { d -> d.copy(busy = d.busy - mine, held = d.held.filterKeys { it !in mine || it in d.done }) }
+            desk.update { it.released(mine) }
         }
         return tally
     }
@@ -888,7 +914,9 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
         val item = card.item
         val reported = card.reported?.takeIf { SmsImport.needsBalanceSaved(item, ground.book.live.accounts, ground.today) }
         if (reported != null) {
-            val at = if (card.balanceOnly) ReceivedAt(item.draft.date, item.draft.time) else null
+            // It belongs to the message's transaction. A balance of its own, or whose transaction was deleted or is on another account now, has a moment itself.
+            val row = item.addedIds.firstNotNullOfOrNull { id -> ground.book.entry(id)?.takeIf { it.smsKey == SmsImport.key(item.text, "0") } }
+            val at = if (row == null || (row.accountId != reported.first.id && row.toAccountId != reported.first.id)) ReceivedAt(item.draft.date, item.draft.time) else null
             when (val outcome = repository.saveSmsBalance(item.text, reported.first.id, reported.second, at)) {
                 is Outcome.Refused -> fail(outcome.message, outcome.field)
                 is Outcome.Done -> {
@@ -1004,7 +1032,7 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
         val before = desk.value
         val phone = mine.mapNotNull { before.held[it] }
         if (!kept { repository.dealtWith(phone.map { it.text }, skip = true) }) {
-            desk.update { it.copy(busy = it.busy - mine, leaving = it.leaving - mine, held = it.held - mine) }
+            desk.update { it.released(mine) }
             return@withContext Told(NOT_KEPT, kind = NoticeKind.PROBLEM)
         }
         desk.update { it.without(mine) }

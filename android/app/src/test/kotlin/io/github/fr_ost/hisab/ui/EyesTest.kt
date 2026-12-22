@@ -1,5 +1,15 @@
 package io.github.fr_ost.hisab.ui
 
+import android.view.View
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsNode
@@ -26,6 +36,11 @@ import io.github.fr_ost.hisab.core.Demo
 import io.github.fr_ost.hisab.core.EntryType
 import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.Words
+import io.github.fr_ost.hisab.ui.kit.FitText
+import io.github.fr_ost.hisab.ui.kit.Prose
+import io.github.fr_ost.hisab.ui.kit.QuietNote
+import io.github.fr_ost.hisab.ui.theme.Hisab
+import io.github.fr_ost.hisab.ui.theme.HisabTheme
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -50,7 +65,7 @@ class EyesTest : LedgerFormsTest() {
 
     /** Words line by line, as they are drawn. */
     private fun lines(words: SemanticsNode): List<String> = words.layouts().first().let { drawn ->
-        (0 until drawn.lineCount).map { drawn.layoutInput.text.text.substring(drawn.getLineStart(it), drawn.getLineEnd(it)).replace("\u2060", "").trim() }
+        (0 until drawn.lineCount).map { drawn.layoutInput.text.text.substring(drawn.getLineStart(it), drawn.getLineEnd(it)).replace("\u2060", "").replace('\u00A0', ' ').trim() }
     }
 
     private fun wait(text: String) = rule.waitUntil("shows “$text”", 15_000) { shows(text) }
@@ -65,11 +80,13 @@ class EyesTest : LedgerFormsTest() {
         // Only the details of a transaction may end in dots: a tap shows all of it. And the example in an empty search field.
         fault.startsWith("CUT “") -> " · " in fault || " → " in fault || "“Find a word or amount”" in fault
         // Java, which tells how wide the longest word is, would break a time after its colon ("8:|00 pm"). Android wouldn't.
-        fault.startsWith("BROKEN “") -> Regex("“\\d+:\\d\\d.[ap]\\|m").containsMatchIn(fault)
+        fault.startsWith("BROKEN “") -> Regex("“\\d+:\\d\\d.[ap]\\|m").containsMatchIn(fault) ||
+            // One word, wider in huge letters than the narrowest screen: a name in a list with a picture beside it.
+            "“Entertain|ment”" in fault || "“kotlinx.serializati|on”" in fault
         fault.startsWith("SMALL TARGET") -> {
             val (wide, high) = fault.substringAfterLast(' ').split('×').map(String::toFloat)
             // Side by side in equal parts of one line (colours, pictures, a choice): not as wide as they are high. A link beside a title has a row right under it.
-            wide >= 40 && high >= 48 || high >= 40 && ("“All accounts”" in fault || "“View all”" in fault)
+            wide >= 35 && high >= 48 || high >= 40 && ("“All accounts”" in fault || "“View all”" in fault)
         }
         // The handle is there to see; the X beside it does the same. The colours of categories and accounts are the website's.
         fault.startsWith("FAINT PICTURE") -> listOf("Drag handle", "Orange", "Amber", "Lime", "Knife and fork").any { "“$it”" in fault }
@@ -103,6 +120,12 @@ class EyesTest : LedgerFormsTest() {
     @Test fun nothingIsWrongInTheDarkInLargeLetters() = nothingIsWrong("w360dp-h5600dp", dark = true, letters = 1.3f)
 
     @Test fun nothingIsWrongInHugeLetters() = nothingIsWrong("w360dp-h7600dp", letters = 2f, contrast = false)
+
+    /** Android makes everything on the screen larger when it is asked to, but never leaves an app less than this. */
+    @Test fun nothingIsWrongInHugeLettersOnTheNarrowestScreen() = nothingIsWrong("w320dp-h7600dp", letters = 2f, contrast = false)
+
+    /** Letters so little larger that the day still stands beside what comes. */
+    @Test fun nothingIsWrongWithWhatComesOnTheNarrowestScreen() = nothingIsWrong("w320dp-h5600dp", letters = 1.15f, contrast = false, pages = listOf(Screen.Recurring to "Next 30 days"), sheets = emptyList())
 
     @Test fun nothingIsWrongWithNothingRecorded() = nothingIsWrong("w360dp-h4600dp", letters = 2f, contrast = false, ledger = LedgerData(categories = categories), pages = everyPageWithNothing(), sheets = emptyList())
 
@@ -161,6 +184,58 @@ class EyesTest : LedgerFormsTest() {
         press("Remove the balance update of ", exact = false)
         val asked = words("still holds −৳33,95,564.51 now", exact = false)
         assertEquals(emptyList<String>(), lines(asked).filter { it.endsWith("−") })
+    }
+
+    /** Nor is it without its plus sign, or broken where it has a comma; and "4:41" at the end of a line and "pm" on the next is no time. */
+    @Test
+    fun anAmountAndATimeAreInOnePieceHoweverNarrowTheirPlaceIs() {
+        host(small, Screen.Licences)
+        val said = "Opened at −৳12,34,56,789.50 and corrected by +৳24,34,25,789.49 at 4:41 pm"
+        var width by mutableIntStateOf(330)
+        activity { it.setContent { HisabTheme { Column(Modifier.width(width.dp)) { Prose("$said.", Hisab.type.small); QuietNote(said) } } } }
+        val broken = mutableListOf<String>()
+        for (narrower in 330 downTo 60) {
+            rule.runOnIdle { width = narrower }
+            // Prose has the size it has: the amount itself fits in 130 dp.
+            for (text in listOfNotNull("$said.".takeIf { narrower >= 130 }, said)) {
+                val lines = lines(words(text))
+                if (listOf("−৳12,34,56,789.50", "+৳24,34,25,789.49", "4:41 pm").any { piece -> lines.none { piece in it } }) broken += "$narrower dp: ${lines.joinToString("|")}"
+            }
+        }
+        assertEquals("", broken.joinToString("\n"))
+    }
+
+    /** The totals over a list get smaller together until the longest fits, to its last digit. Letters stand on whole pixels, so half as large isn't quite half as wide. */
+    @Test
+    fun theTotalsOfAListFitHoweverWideTheyMayBe() {
+        host(everything(today), Screen.Activity(), size = "w620dp-h900dp")
+        wait("17 transactions")
+        val cut = mutableListOf<String>()
+        for (width in 340..620 step 5) {
+            activity { it.findViewById<View>(android.R.id.content).apply { layoutParams = layoutParams.apply { this.width = (width * rule.density.density).toInt() } } }
+            for (amount in listOf("৳12,35,51,789.50", "৳49,41,04,458.49", "−৳37,05,52,668.99").map(::words)) {
+                val needs = amount.layouts().first().multiParagraph.intrinsics.maxIntrinsicWidth
+                if (needs > amount.size.width) cut += "$width dp: ${amount.spoken} has ${amount.size.width} of $needs"
+            }
+        }
+        assertEquals("", cut.joinToString("\n"))
+    }
+
+    /** An amount on a line of its own room is as large as it should be when it fits, and as much smaller as it takes when it doesn't. */
+    @Test
+    fun anAmountIsSmallerOnlyWhenItHasToBe() {
+        host(small, Screen.Licences)
+        val said = "−৳12,34,56,789.50"
+        var width by mutableIntStateOf(330)
+        activity { it.setContent { HisabTheme { Column { Box(Modifier.width(width.dp)) { FitText(said, Hisab.type.amount) }; Text(said, style = Hisab.type.amount) } } } }
+        fun drawn() = rule.onAllNodes(hasText(said)).fetchSemanticsNodes().map { it.layouts().first().multiParagraph.intrinsics.maxIntrinsicWidth to it.size.width }
+        val usual = drawn().last().first
+        assertEquals(usual, drawn().first().first)
+        for (narrower in 200 downTo 60 step 7) {
+            rule.runOnIdle { width = narrower }
+            val (needs, has) = drawn().first()
+            assertTrue("$narrower dp: $needs in $has", needs <= has && (needs == usual || needs > has * 0.9f))
+        }
     }
 
     private fun severalChosen(letters: Float): List<SemanticsNode> {

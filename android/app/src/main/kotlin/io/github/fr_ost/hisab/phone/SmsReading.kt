@@ -102,6 +102,13 @@ object SmsReading {
     fun moment(sent: Long, arrived: Long): Long = if (sent in arrived - RECENT_DAYS * DAY..arrived) sent else arrived
 
     /**
+     * The same for a message that has just come. A phone whose battery was
+     * empty can start with a date from long ago: where Hisab has seen a later
+     * day on it than today, the network's time is the right one.
+     */
+    fun moment(app: HisabApplication, sent: Long, now: Long): Long = if (minOf(sent, app.preferences.smsReadUntil) > now + DAY) sent else moment(sent, now)
+
+    /**
      * Messages that have just come. They are stored before the ledger is
      * opened, so none is lost when Android stops Hisab meanwhile (a receiver
      * has a few seconds, and a slow phone needs some of them to read a large
@@ -253,6 +260,7 @@ object SmsReading {
             Telephony.TextBasedSmsColumns.DATE_SENT,
         )
         val found = mutableListOf<InInbox>()
+        val now = System.currentTimeMillis()
         // The newest first, so a very full inbox still gives the latest ones.
         context.contentResolver.query(
             Telephony.Sms.Inbox.CONTENT_URI,
@@ -267,7 +275,12 @@ object SmsReading {
                 if (sender != null && body != null && SmsFilter.reads(sender, body)) {
                     // When it was sent, as SmsReceiver has it; some phones leave that out.
                     val arrived = cursor.getLong(2)
-                    found += InInbox(IncomingSms(sender, body.trim(), moment(cursor.getLong(3), arrived)), arrived)
+                    val sent = cursor.getLong(3)
+                    // Later than now, as the network and this phone had it then: a battery that was empty has set the clock far back.
+                    // Everything in the inbox would be new, and dated wrong; it is read once the date is right.
+                    if (minOf(sent, arrived) > now + DAY) throw IOException("This phone's date is wrong. Set it right, then try again.")
+                    // Not later than now: it came while the date was set too far ahead.
+                    found += InInbox(IncomingSms(sender, body.trim(), minOf(moment(sent, arrived), now)), arrived)
                 }
             }
         }

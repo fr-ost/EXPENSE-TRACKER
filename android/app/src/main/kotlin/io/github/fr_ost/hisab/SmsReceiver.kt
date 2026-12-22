@@ -25,7 +25,7 @@ class SmsReceiver : BroadcastReceiver() {
         val parts = runCatching { Telephony.Sms.Intents.getMessagesFromIntent(intent) }.getOrNull().orEmpty().mapNotNull { part ->
             val body = part?.messageBody ?: return@mapNotNull null
             val sender = part.originatingAddress ?: part.displayOriginatingAddress ?: return@mapNotNull null
-            IncomingSms(sender, body, SmsReading.moment(part.timestampMillis, now))
+            IncomingSms(sender, body, SmsReading.moment(app, part.timestampMillis, now))
         }
         val messages = SmsFilter.join(parts).filter { SmsFilter.reads(it.sender, it.body) }
         if (messages.isNotEmpty()) work(app) { SmsReading.arrived(app, messages) }

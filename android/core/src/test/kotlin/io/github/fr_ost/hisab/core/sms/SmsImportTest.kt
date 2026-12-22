@@ -449,6 +449,19 @@ class SmsBalanceTest {
         assertEquals(700_000, balance())
     }
 
+    /** The clock was hours ahead and is right again; or the older message was pasted in the afternoon while the newer one still waited, which is read as of when it came. */
+    @Test
+    fun theNewestMessageSetsTheBalanceAlsoWhereAnOlderOneWasReadLater() {
+        received(50_000, 800_000, "10:05", clock = "15:00:00")
+        received(10_000, 810_000, "11:10", clock = "11:12:00")
+        assertEquals(810_000, balance())
+        received(20_000, 830_000, "11:20", clock = "11:20:40")
+        assertEquals(830_000, balance())
+        // The bank's clock a minute ahead of the phone's.
+        received(30_000, 860_000, "11:31", clock = "11:30:10")
+        assertEquals(860_000, balance())
+    }
+
     @Test
     fun aBalanceEnteredForALaterMomentWins() {
         book.save(listOf(Checkpoint(Ids.new(), bkash, day, "18:00", balance = 400_000, createdAt = book.now())))

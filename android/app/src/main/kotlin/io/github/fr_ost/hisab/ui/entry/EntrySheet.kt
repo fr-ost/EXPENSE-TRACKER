@@ -63,6 +63,7 @@ import io.github.fr_ost.hisab.ui.kit.HSheet
 import io.github.fr_ost.hisab.ui.kit.ListCard
 import io.github.fr_ost.hisab.ui.kit.NavRow
 import io.github.fr_ost.hisab.ui.kit.Note
+import io.github.fr_ost.hisab.ui.kit.Prose
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import kotlinx.coroutines.delay
 import kotlinx.serialization.encodeToString
@@ -157,7 +158,7 @@ private fun NewEntry(begin: () -> EntryDraft, onClose: () -> Unit) {
                 if (draft.type == EntryType.TRANSFER) "${account?.name} to ${book.account(draft.toAccountId)?.name}" else account?.name,
                 Words.day(draft.date, book.today).takeIf { draft.date != book.today },
             ).joinToString(" · "),
-        ) { data -> listOf(Edits.addTransaction(data, draft.toInput(data.live()), app.repository.clock(), id)) }
+        ) { data -> listOf(Edits.addTransaction(data, draft.toInput(data.live()), app.repository.clock(draft.accountId, draft.toAccountId), id)) }
         if (refused != null) return form.refuse(mapOf(refused.field.orEmpty() to refused.message))
         done = true
         draft.accountId?.let { app.preferences.rememberAccount(draft.type, it) }
@@ -257,7 +258,7 @@ private fun EditEntry(t: Transaction, onLeaving: () -> Unit, onClose: () -> Unit
     fun save(close: () -> Unit) {
         if (done) return
         if (changed) {
-            val clock = app.repository.clock()
+            val clock = app.repository.clock(draft.accountId, draft.toAccountId)
             val found = draft.problems(book.all, clock, t)
             if (found.isNotEmpty()) return form.refuse(found)
             val refused = changes.make("${draft.type.title} updated", book.title(draft)) { data -> Edits.changeTransaction(data, t.id, draft.toInput(data.live()), clock) }
@@ -304,7 +305,7 @@ private fun About(t: Transaction, onAgain: () -> Unit, onRepeat: () -> Unit) {
             if (rule == null) HButton("Repeat…", onRepeat, kind = ButtonKind.SECONDARY, icon = Lucide.Repeat, compact = true)
         }
         val (date, time) = Dates.local(t.createdAt)
-        Text("${if (t.smsKey != null) "Added from an SMS" else "Recorded"} on ${Words.medium(date)} at ${Words.time(time)}.", style = Hisab.type.small, color = Hisab.colors.textTertiary)
+        Prose("${if (t.smsKey != null) "Added from an SMS" else "Recorded"} on ${Words.medium(date)} at ${Words.time(time)}.", Hisab.type.small, color = Hisab.colors.textTertiary)
     }
 }
 

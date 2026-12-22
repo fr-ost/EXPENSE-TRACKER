@@ -283,7 +283,9 @@ object SmsImport {
         // Money from a wallet, and not whose. If it was the person's own, that wallet's message says so (`isOtherSide`): until then it is income.
         val wallet = parsed.otherProvider?.takeIf { number == null && it.kind == AccountType.MOBILE_WALLET && parsed.direction == Direction.CREDIT && parsed.channel != Channel.ADD_MONEY && "${it.id}:" in known }
         // An account that was put away since is nobody's any more.
-        val whose = (ownBy(parsed, number, known) ?: side?.let(known::get))?.takeIf { id -> wallet == null && (id == SOMEBODY || live.accounts.any { it.id == id && it.isActive }) }
+        // "To A/C ***8899" can be the person's "DBBL 8899"; "to DESCO A/C 12348899" is what DESCO knows them by.
+        val nameless = number?.takeIf { parsed.otherProvider == null && parsed.accountDigits != null && parsed.counterparty == null }
+        val whose = (ownBy(parsed, number, known, live.accounts) ?: side?.let(known::get) ?: nameless?.let { called(it, live.accounts) })?.takeIf { id -> wallet == null && (id == SOMEBODY || live.accounts.any { it.id == id && it.isActive }) }
         val accounts = live.accounts.filterNot {
             isAnotherBanks(it, parsed, known) || (side != null && isSomebodys(it, parsed, number, whose, known)) || (wallet != null && SmsSuggest.nameMatches(it, wallet)) || isCardThere(it, parsed, live.accounts)
         }
@@ -353,10 +355,15 @@ object SmsImport {
         return numbers.filter { it.length >= 3 }.ifEmpty { null }?.any { it.endsWith(number) || number.endsWith(it) }
     }
 
-    /** The person's own account with this number at the bank on the other side: that bank's messages were about it. */
-    private fun ownBy(parsed: ParsedSms, number: String?, known: Map<String, String>): String? {
-        val start = "${(parsed.otherProvider ?: return null).id}:"
+    /** The one account with this number in its name: "City Bank 4567". */
+    private fun called(number: String, accounts: List<Account>): String? = accounts.filter { it.isActive && goesBy(it, number, emptyMap()) == true }.singleOrNull()?.id
+
+    /** The person's own account with this number at the bank on the other side: it is called so, or that bank's messages were about it. */
+    private fun ownBy(parsed: ParsedSms, number: String?, known: Map<String, String>, accounts: List<Account>): String? {
+        val there = parsed.otherProvider ?: return null
         if (number == null) return null
+        called(number, accounts.filter { SmsSuggest.nameMatches(it, there) })?.let { return it }
+        val start = "${there.id}:"
         return known.filterKeys { key -> key.startsWith(start) && key.substringAfter(':').let { it.length >= 3 && (it.endsWith(number) || number.endsWith(it)) } }.values.distinct().singleOrNull()
     }
 
@@ -684,7 +691,8 @@ object SmsImport {
         // It holds from now — or from its own time, if the message is stamped
         // later than now (clocks differ by a minute or two), so it still
         // follows its own transaction.
-        val ahead = messageTime != null && messageDate == clock.today && clock.time != null && messageTime > clock.time.take(5)
+        val read = clock.after(live.checkpoints.filter { it.accountId == accountId })
+        val ahead = messageTime != null && messageDate == read.today && read.time != null && messageTime > read.time.take(5)
         val base = Checkpoint(
             id = Ids.stable(key),
             accountId = accountId,
@@ -698,7 +706,7 @@ object SmsImport {
             messageTime = messageTime,
             createdAt = now,
         )
-        return if (current && !ahead) base.copy(date = clock.today, time = null, loggedTime = clock.time) else base
+        return if (current && !ahead) base.copy(date = read.today, time = null, loggedTime = read.time) else base
     }
 
     /** The balance a message reports, for the account it belongs to, once per message. */
@@ -878,6 +886,7 @@ object SmsImport {
     /**
      * Record the balance a message reports without adding anything: a message
      * added earlier, or one that only reports a balance, dated `reportedAt`.
+     * So does one whose transaction was deleted or is on another account now.
      * Returns whether it is saved, and what to save.
      */
     fun saveBalance(
@@ -890,7 +899,7 @@ object SmsImport {
         now: Long = System.currentTimeMillis(),
     ): Pair<Boolean, List<Synced>> {
         val live = data.live()
-        val main = live.transactions.firstOrNull { it.smsKey == key(text, "0") }
+        val main = live.transactions.firstOrNull { it.smsKey == key(text, "0") && (it.accountId == accountId || it.toAccountId == accountId) }
         if (main != null) {
             val (saved, checkpoint) = reportedCheckpoint(live, text, accountId to amount, main, clock, now)
             return saved to listOfNotNull(checkpoint)

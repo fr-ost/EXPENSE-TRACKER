@@ -33,10 +33,14 @@ object SmsCheck {
     /** The same sender, however it is written ("BRAC-BANK", "BRAC Bank"). */
     fun senderKey(sender: String): String = sender.lowercase().replace(NOT_LETTERS, "")
 
+    /** Others that are called like a bank: BRAC University writes as "BRACU", Meghna Life Insurance as "MeghnaLife". */
+    private val NAMESAKE = Regex("(?:brac|prime|premier|southeast|uttara)u|bracnet|.*(?:univ|university|life|insurance|group|hospital|foundation|school|college)")
+
     /** The bank or wallet a sender's name stands for, if Hisab knows it. */
     fun providerOf(sender: String): Provider? {
         val key = senderKey(sender)
         SHORT_CODES[key]?.let { return Providers.byId(it) }
+        if (NAMESAKE.matches(key)) return null
         val spaced = sender.lowercase().replace(NOT_LETTERS, " ").trim()
         return Providers.ALL.firstOrNull { it.pattern.containsMatchIn(spaced) }
             ?: Providers.ALL.firstOrNull { provider -> provider.aliases.any { alias -> senderKey(alias).let { it.length >= 3 && key.startsWith(it) } } }
@@ -86,9 +90,10 @@ object SmsCheck {
      * What the reader would stumble over, and what to read instead: balances
      * that aren't the account's, a tax that is in the fee already, the dots of
      * "Avl. Bal. BDT 500", and words it doesn't know: "deducted", "C/B" (what
-     * the account holds now), "AC ***9876", a card's "payment of BDT 500
-     * received", a wallet's "deposit from VISA Card" and "bKash to Bank", and
-     * the Bangla names of what the wallets do.
+     * the account holds now), "Dr." and "Cr.", "AC ***9876", a card's "payment
+     * of BDT 500 received" and "charged to your card", a wallet's "deposit from
+     * VISA Card" and "bKash to Bank", a bank's "at bKash Add Money", and the
+     * Bangla names of what the wallets do.
      */
     private val WORDS = listOf(
         Regex("(?i)$WANTED_BALANCE") to " ",
@@ -109,10 +114,23 @@ object SmsCheck {
         Regex("""(?i)\b(purchase\sof\s[^\s\d]{1,4}\s?\d[\d,.]*\s)from\b(?!\s(?:your|ur|a/c|acc))""") to "$1at",
         // "from 01712345678.Ref rent": the number ends where the reference starts.
         Regex("""(?i)(?<=\d)\.(?=ref\b)""") to ". ",
+        // Not the sign of a balance: "Bal BDT 5,000.00 CR".
+        Regex("""(?i)(?<!\.\d\d)(?<!\.\d\d\s)\bdr\b\.?\s*(?:(?:by|with|for)\s+|:\s*)?(?=$CURRENCY\s*\d)""") to "debited by ",
+        Regex("""(?i)(?<!\.\d\d)(?<!\.\d\d\s)\bcr\b\.?\s*(?:(?:by|with|for)\s+|:\s*)?(?=$CURRENCY\s*\d)""") to "credited by ",
+        Regex("""(?i)(\binterest\b(?:[^.\n]|\.\d){0,60}?\bcharged)\b""") to "$1 and debited",
+        Regex("""(?i)\bcharged\s+to\s+(?=(?:your|ur)\s+(?:\S+\s+){0,4}?card\b)""") to "charged on ",
+        Regex("""(?i)\bcash\s+advance\b(?=\s+(?:of\s+)?$CURRENCY\s*\d)""") to "cash withdrawal",
         Regex("""(?i)\bpayment\s+of\s+(?=$CURRENCY\s*$FIGURE\s+(?:(?:has\s+been|is|was)\s+)?(?:received|credited)\b[^.\n]{0,60}\bcard\b)""") to "",
         Regex("""(?i)\bdeposit\b(?=(?:[^.\n]|\.\d){0,50}?\bfrom\s+(?:visa|master\s*card|amex|(?:debit\s+|credit\s+)?card)\b)""") to "Add Money",
         Regex("""(?i)\b(?:bkash|nagad|rocket|upay|wallet)\s+to\s+bank\b|\bbank\s+transfer\b(?=\s+(?:of\s+)?$CURRENCY\s*$FIGURE\s+to\b)""") to "Outgoing bank transfer",
+        Regex("""(?i)\b(?:funds?|npsb|beftn|rtgs)\s+transfer\b(?=\s+(?:of\s+)?$CURRENCY\s*$FIGURE\s+to\s+(?!(?:your|ur|a/c|acc(?:oun)?t|card)\b))""") to "Outgoing transfer",
+        Regex("""(?i)\bbank\s+transfer\b(?=\s+success\w*\.?\s[\s\S]{0,100}?\bto\s*:)""") to "Sent by bank transfer",
+        // The wallet is who the bank paid: "at bKash Add Money", "for Add Money to bKash".
+        Regex("""(?i)\b(at|for|to)\s+(bkash|nagad|rocket|upay)\b[\s-]*(?:(?:ltd|limited)\b\.?)?[\s-]*\badd[\s-]*money\b""") to "$1 $2",
+        Regex("""(?i)\bfor\s+add[\s-]*money\s*(?:to\b|-|:)?\s*(?=(?:bkash|nagad|rocket|upay)\b)""") to "to ",
         Regex("""(?i)\bmoney\s+send\b""") to "Send Money",
+        Regex("""(?i)\bauto\s*-?\s*pay\b(?=\s+of\s+$CURRENCY\s*\d)|\bdonation\b(?=\s+of\s+$CURRENCY\s*$FIGURE\s+to\b)""") to "Payment",
+        Regex("""(?i)\binstal?lment\b(?=\s+(?:is\s+)?success)""") to "installment paid",
         bangla("""ক্যাশ[\s-]*আউট""") to " Cash Out ",
         bangla("""ক্যাশ[\s-]*ইন""") to " Cash In ",
         bangla("""ক্যাশ[\s-]*ব্যাক""") to " Cashback ",
@@ -219,17 +237,19 @@ object SmsCheck {
     private val CALLED_OFF = Regex(
         """(?i)\b(?:has|have|had|is|was|are|were)\s+(?:been\s+)?(?:cancell?ed|expired|pending|on\s+hold|(?:being|under|in)\s+pro(?:cess(?:ed|ing)?|gress)|not\s+(?:been\s+)?processed)\b""" +
             // A cheque on its way: the message that it was paid comes days later.
-            """|\b(?:sent|lodged|presented|submitted|received)\s+(?:for|in)\s+(?:clearing|collection)\b|\b(?:under|in|subject\s+to)\s+(?:clearing|reali[sz]ation)\b""",
+            """|\b(?:sent|lodged|presented|submitted|received)\s+(?:for|in)\s+(?:clearing|collection)\b|\b(?:under|in|subject\s+to)\s+(?:clearing|reali[sz]ation)\b""" +
+            """|\A(?![\s\S]*\b(?:debited|paid|hono(?:u)?red|cleared|passed)\b)[\s\S]*\b(?:presented|lodged|submitted)\s+for\s+(?:payment|encashment)\b""",
     )
     private val FAILED_BANGLA = bangla("""ব্যর্থ|বাতিল|অসফল|(?:সফল|সম্ভব|সম্পন্ন)\s*হয়\s*নি""")
     private val GIVEN_BACK = bangla("""(?i)\brefund|\brevers|\bcredited\b|\breturned\b|ফেরত""")
     private val PLANNED = Regex("""(?i)\b(?:scheduled|(?:to|will|shall|would)\s+(?:be\s+(?:auto\s*-?\s*)?$MOVED|mature|expire)|tomorrow)\b""")
     private val HAPPENED = Regex("""(?i)\b(?:has|have)\s+been\s+$MOVED\b""")
 
-    /** Someone asks for money, a purchase becomes an instalment plan, a card's limit changes: no money has moved. */
+    /** Someone asks for money, a purchase becomes an instalment plan, a card's limit changes, dollars are endorsed: no money has moved. */
     private val NO_MOVEMENT = Regex(
         """(?i)\b(?:has|have)\s+requested\b|\bmoney\s+request\b|\brequest(?:ed|ing|s)?\s+(?:for\s+)?(?:money|payment)\b""" +
-            """|\bconvert(?:ed)?\b(?:[^.\n]|\.\d){0,120}\bemis?\b|\bemi\s+(?:request|facility|conversion)\b|\blimit\b(?:[^.\n]|\.\d){0,60}\b(?:increased?|enhanced?|reduced|raised|revised|changed|updated|set)\b""",
+            """|\bconvert(?:ed)?\b(?:[^.\n]|\.\d){0,120}\bemis?\b|\bemi\s+(?:request|facility|conversion)\b|\blimit\b(?:[^.\n]|\.\d){0,60}\b(?:increased?|enhanced?|reduced|raised|revised|changed|updated|set)\b""" +
+            """|\A(?![\s\S]*\b(?:debited|charged)\b)[\s\S]*\bendorse(?:d|ment)\b""",
     )
 
     private const val MONTH = "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
@@ -265,12 +285,13 @@ object SmsCheck {
         fun read(kept: List<String>): ParsedSms {
             val said = kept.joinToString("\n").replace(CODE_MENTIONED, "PIN")
             val read = withSides(parse(said), said)
+            if (read.direction != null) return read
+            wayOf(read, said)?.let { way -> return withSides(parse(said.replace(TRANSFER) { "$way and ${it.value}" }), said) }
             return when {
-                read.direction != null -> read
-                // "Transferred from A/C ***4567 to BRAC Bank A/C ***7788", says the bank of the first.
-                read.counterpartyDigits != null && TRANSFERRED_FROM.containsMatchIn(said) -> withSides(parse(said.replace(TRANSFERRED_FROM, "debited and transferred from")), said)
                 // "Transfer of Tk 2,000 to City Bank", says a wallet to the one who sends it. A bank may say it to the one who gets it.
                 read.provider?.kind == AccountType.MOBILE_WALLET && TRANSFERRED_TO.containsMatchIn(said) -> withSides(parse(said.replace(TRANSFERRED_TO, "debited $0")), said)
+                // "Transaction of BDT 1,250.00 at DARAZ on your card": what a card does is pay.
+                read.isCard && statesDay(said, today) -> withSides(parse(said.replace(CARD_USED, "purchase")), said)
                 else -> read
             }
         }
@@ -329,12 +350,46 @@ object SmsCheck {
 
     private const val ACCOUNT = """(?:a/c|acc(?:oun)?t|card)\.?\s*(?:no\.?|number|#)?\s*(?:ending\s*(?:with|in)?\s*)?[:#-]?\s*[\dXx*•.\-]{0,20}?(\d{3,4})(?![\dXx*•]|[.\-][\dXx*•])"""
 
-    /** "From A/C ***4567", "to BRAC Bank A/C ***7788": an account, and that the money came from there or went there. */
-    private val FROM_OR_TO = Regex("""(?i)\b(from|to|into)\s+((?:(?!(?:from|to|into|on|at|by|for|via|through)\b)[^\s\d,;:]+\s+){0,5}?)$ACCOUNT""")
+    private const val MASKED = """[\dXx*•-]*?[Xx*•]{2}[\dXx*•-]*?(\d{3,4})(?![\dXx*•]|[.\-][\dXx*•])"""
 
-    private val TRANSFERRED_FROM = Regex("""(?i)\btransferred\s+from\b""")
+    /** "From A/C ***4567", "to BRAC Bank ***7788": an account, and that the money came from there or went there. */
+    private val FROM_OR_TO = Regex("""(?i)\b(from|to|into)\s+((?:(?!(?:from|to|into|on|at|by|for|via|through)\b)[^\s\d,;:]+\s+){0,5}?)(?:$ACCOUNT|$MASKED)""")
+
+    private fun digitsIn(side: MatchResult) = side.groupValues[3].ifEmpty { side.groupValues[4] }
+
+    private val TRANSFER = Regex("""(?i)\btransfer(?:red)?\b""")
+    private val FROM = Regex("""(?i)\bfrom\s+[A-Za-z]""")
+
+    /**
+     * "Transferred from A/C ***4567 to BRAC Bank A/C ***7788" doesn't say
+     * whether it came in or went out: the bank that writes is the one of the
+     * account it names no bank for, of two such the first.
+     */
+    private fun wayOf(read: ParsedSms, text: String): String? {
+        if (!TRANSFER.containsMatchIn(text)) return null
+        fun isTheirs(side: MatchResult?) = side != null && read.otherProvider?.pattern?.containsMatchIn(side.groupValues[2]) == true
+        val (from, to) = FROM_OR_TO.findAll(text).toList().partition { it.groupValues[1].equals("from", ignoreCase = true) }.let { (from, to) -> from.firstOrNull() to to.firstOrNull() }
+        return when {
+            isTheirs(from) -> "credited"
+            from != null || isTheirs(to) -> "debited"
+            to != null && FROM.containsMatchIn(text) -> "credited"
+            else -> null
+        }
+    }
+
     private val TRANSFERRED_TO = Regex("""(?i)\btransfer(?:red)?\b(?=[^\n]{0,60}?\bto\b(?!\s(?:your|ur)\b))""")
+    private val CARD_USED = Regex("""(?i)\b(?:transaction|txn|trxn)\b(?!\s*(?:id|no|number|ref|alert|limit)\b)|\bauthori[sz]ed\b""")
     private val YOURS = Regex("""(?i)\byour\b""")
+
+    /** "To: City Bank, ***7788", "CITY BANK PLC-2101XXXXX7788": the number right after a bank's name … */
+    private val AFTER_NAME = Regex("""(?i)^(?:\s*\b(?:bank|bangladesh|plc|ltd|limited)\b\.?){0,4}\s*[,:-]?\s*(?:[\dXx*•-]*?[Xx*•][\dXx*•-]*?|\d{6,14}?)?(\d{3,4})(?![\dXx*•]|[.,/-]\d)""")
+
+    /** … and "to RAHIM UDDIN, A/C ***7788 of Islami Bank". */
+    private val BEFORE_NAME = Regex("""(?i)$ACCOUNT\s+of\s+(?:the\s+)?$""")
+
+    private fun numberBeside(bank: Provider, text: String): String? = bank.pattern.findAll(text).firstNotNullOfOrNull { name ->
+        (AFTER_NAME.find(text.substring(name.range.last + 1)) ?: BEFORE_NAME.find(text.substring(0, name.range.first)))?.groupValues?.get(1)
+    }
 
     /** "Paid to DESCO A/C 12345678 by your City Bank Credit Card ending 1234". */
     private val YOUR_ACCOUNT = Regex("""(?i)\byour\s+(?:[^\s\d,;:]+\s+){0,4}?$ACCOUNT""")
@@ -353,7 +408,8 @@ object SmsCheck {
         var own: String? = null
         var other: String? = null
         for (match in FROM_OR_TO.findAll(text)) {
-            val (from, words, digits) = match.groupValues.drop(1)
+            val (from, words) = match.groupValues.drop(1)
+            val digits = digitsIn(match)
             val theirs = when {
                 parsed.provider != null && parsed.otherProvider?.pattern?.containsMatchIn(words) == true -> true
                 parsed.direction == null || YOURS.containsMatchIn(words) -> false
@@ -361,10 +417,16 @@ object SmsCheck {
             }
             if (theirs) other = other ?: digits else own = own ?: digits
         }
-        val sided = if (other == null) parsed else parsed.copy(
-            accountDigits = own ?: parsed.accountDigits.takeIf { it != other } ?: YOUR_ACCOUNT.find(text)?.groupValues?.get(1)?.takeIf { it != other },
-            counterpartyDigits = other,
-        )
+        if (other == null && parsed.provider != null) other = parsed.otherProvider?.takeIf { it.kind != AccountType.MOBILE_WALLET }?.let { numberBeside(it, text) }
+        val sided = when {
+            other != null -> parsed.copy(
+                accountDigits = own?.takeIf { it != other } ?: parsed.accountDigits.takeIf { it != other } ?: YOUR_ACCOUNT.find(text)?.groupValues?.get(1)?.takeIf { it != other },
+                counterpartyDigits = other,
+            )
+            // "Deposit of BDT 500 to A/C ***4567", "debited from 1501***001".
+            parsed.direction != null && own != null && parsed.accountDigits == null && (parsed.counterpartyDigits ?: own) == own -> parsed.copy(accountDigits = own, counterpartyDigits = null)
+            else -> parsed
+        }
         if (!sided.isCard) return sided
         val account = ACCOUNT_ITSELF.findAll(text).map { it.groupValues[1] }.firstOrNull { it == own || it != sided.counterpartyDigits } ?: return sided
         return sided.copy(isCard = false, accountDigits = account, counterpartyDigits = sided.counterpartyDigits.takeIf { it != account })

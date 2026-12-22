@@ -60,6 +60,8 @@ class Notifier(context: Context) {
     fun added(outcomes: List<Received>) {
         val added = outcomes.filter { it.isNew }
         if (added.isEmpty()) return
+        // Android shows fifty of one app and drops what comes after them, a budget and the reminder too: the oldest go.
+        system.activeNotifications.filter { it.id >= FIRST_ADDED }.sortedByDescending { it.postTime }.drop(KEPT).forEach { manager.cancel(it.id) }
         if (added.size > 3) {
             val balances = added.count { it is Received.Balance }
             val title = when (balances) {
@@ -175,6 +177,7 @@ class Notifier(context: Context) {
         private const val REMIND = 2
         private const val SUMMARY = 3
         private const val FIRST_ADDED = 100
+        private const val KEPT = 20
     }
 }
 

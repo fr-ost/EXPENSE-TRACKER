@@ -82,7 +82,7 @@ class Store private constructor(context: Context, private val damage: Damage) : 
 
     override fun getReadableDatabase(): SQLiteDatabase = opened { super.getReadableDatabase() }
 
-    /** Android 8 can notice damage as it opens the file and only say "Failed to change locale" (newer versions tell `Damage`): the file is set aside then too, or Hisab would never open again. */
+    /** Android 8 can notice damage as it opens the file and only say "Failed to change locale" (newer versions tell `Damage`): the file is set aside then too, or no change could be saved any more. */
     private inline fun opened(open: () -> SQLiteDatabase): SQLiteDatabase = try {
         open()
     } catch (e: SQLiteException) {
