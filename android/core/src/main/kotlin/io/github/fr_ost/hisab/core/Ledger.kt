@@ -103,6 +103,60 @@ class Ledger(data: LedgerData) {
         return account.openingBalance + entries(accountId).sumOf { if (it.date < date || (it.date == date && it.at <= at)) it.amount else 0L }
     }
 
+    /** What the account held at the end of each day from `from` to `to`. */
+    fun dailyBalances(accountId: String, from: String, to: String): List<Pair<String, Long>> {
+        if (from > to || accountId !in accounts) return emptyList()
+        val moved = HashMap<String, Long>()
+        for (entry in entries(accountId)) if (entry.date > from && entry.date <= to) moved.merge(entry.date, entry.amount, Long::plus)
+        var balance = balance(accountId, from)
+        return Dates.days(from, to).map { day ->
+            balance += moved[day] ?: 0L
+            day to balance
+        }
+    }
+
+    /**
+     * What the ledger says an account held at a moment, as a new balance
+     * update there would find it, and whether another known balance follows.
+     */
+    fun recordedAt(accountId: String, date: String, time: String?, clock: Clock): RecordedBalance {
+        val at = time ?: loggedTimeFor(date, null, clock) ?: END_OF_DAY
+        val account = accounts[accountId] ?: return RecordedBalance(0, false, null)
+        fun Checkpoint.moment() = this.time ?: loggedTime ?: END_OF_DAY
+        val own = live.checkpoints.filter { it.accountId == accountId }
+        val earlier = own.any { it.date < date || (it.date == date && it.moment() <= at) }
+        val later = own.filter { it.date > date || (it.date == date && it.moment() > at) }
+            .minWithOrNull(compareBy<Checkpoint> { it.date }.thenBy { it.moment() })
+        val next = when {
+            // The opening balance sits at the very start of its day.
+            account.openingDate > date && (later == null || account.openingDate <= later.date) -> RecordedBalance.Next(account.openingDate, opening = true)
+            later != null -> RecordedBalance.Next(later.date, opening = false)
+            else -> null
+        }
+        return RecordedBalance(balanceAt(accountId, date, at), account.openingDate > date && !earlier, next)
+    }
+
+    /** An account's balance updates, newest first, with what each one replaced. */
+    fun balanceUpdates(accountId: String): List<BalanceUpdate> {
+        val byCheckpoint = corrections.filter { it.accountId == accountId && it.checkpointId != null }.associateBy { it.checkpointId }
+        return live.checkpoints.filter { it.accountId == accountId }
+            .sortedWith(compareByDescending<Checkpoint> { it.date }.thenByDescending { it.time ?: it.loggedTime ?: END_OF_DAY }.thenByDescending { it.createdAt })
+            .map { c ->
+                val correction = byCheckpoint[c.id]
+                val starting = correction?.kind == Correction.Kind.HISTORY
+                val amount = if (starting) 0L else correction?.amount ?: 0L
+                BalanceUpdate(
+                    checkpoint = c,
+                    // An SMS shows when it was sent, not when it was read.
+                    date = c.messageDate ?: c.date,
+                    time = if (c.source == CheckpointSource.SMS) c.messageTime else c.time ?: c.loggedTime?.take(5),
+                    correction = amount,
+                    previous = c.balance - amount,
+                    startingPoint = starting,
+                )
+            }
+    }
+
     /** Each account with its balance as of `asOf` (normally today), active ones first. */
     fun summaries(asOf: String): List<AccountSummary> {
         val legsByAccount = legs.groupBy { it.accountId }
@@ -147,19 +201,48 @@ class Ledger(data: LedgerData) {
 
     companion object {
         const val END_OF_DAY = "24:00"
+
+        /**
+         * Where a payment planned for a day sits in it: a recurring one, or one
+         * recorded ahead. The account's balance has it from the morning on, so a
+         * balance known during that day, typed or from an SMS, is taken with it
+         * in: the account then shows exactly what was said, not that less the
+         * payment. (The website puts a scheduled entry at the end of its day.)
+         */
+        const val START_OF_DAY = "00:00:00"
         const val HISTORY_DATE = "1900-01-01"
 
         private val EVENT_ORDER = compareBy<Event> { it.date }.thenBy { it.at }.thenBy { it.rank }.thenBy { it.createdAt }.thenBy { it.id }
 
         /**
          * Where an entry sits within its day when it has no time: recorded on
-         * its own date, the moment it was recorded ("HH:MM:SS"); otherwise the
+         * its own date, the moment it was recorded ("HH:MM:SS"); recorded
+         * ahead of it, the start of that day (see START_OF_DAY); otherwise the
          * end of the day.
          */
         fun loggedTimeFor(date: String, time: String?, clock: Clock): String? =
-            if (time == null && date == clock.today && clock.time != null) clock.time else null
+            if (time != null || clock.time == null) null else if (date == clock.today) clock.time else if (date > clock.today) START_OF_DAY else null
     }
 }
+
+/**
+ * What the ledger has for an account at a moment. A `startingPoint` comes
+ * before every other known balance, so a balance there only fills in history.
+ */
+data class RecordedBalance(val balance: Long, val startingPoint: Boolean, val next: Next?) {
+    /** The known balance after that moment, which stays as it is. */
+    data class Next(val date: String, val opening: Boolean)
+}
+
+/** A balance update as the account's page lists it: it replaced `previous`, `correction` away. */
+data class BalanceUpdate(
+    val checkpoint: Checkpoint,
+    val date: String,
+    val time: String?,
+    val correction: Long,
+    val previous: Long,
+    val startingPoint: Boolean,
+)
 
 /** One account's side of a transaction. `amount` is signed: money into the account is positive. */
 data class Leg(

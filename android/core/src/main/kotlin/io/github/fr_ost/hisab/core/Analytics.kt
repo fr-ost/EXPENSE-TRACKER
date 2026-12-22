@@ -2,6 +2,7 @@ package io.github.fr_ost.hisab.core
 
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.util.EnumMap
 
 /**
  * How amounts become the main currency: `rates` holds main-currency units for
@@ -36,8 +37,9 @@ data class ForeignCurrency(
 data class Currencies(val conversion: Conversion, val foreign: List<ForeignCurrency>)
 
 /** Income and spending, the way the website counts them (src/lib/server/services/analytics.ts). */
-class Analytics(data: LedgerData) {
+class Analytics(data: LedgerData, ledger: Ledger? = null) {
     private val live = data.live()
+    private val ledger: Ledger by lazy { ledger ?: Ledger(live) }
     private val accounts = live.accounts.associateBy { it.id }
     private val categories = live.categories.associateBy { it.id }
 
@@ -104,7 +106,7 @@ class Analytics(data: LedgerData) {
         val transferExpenses = expenses.filter { it.t.type == EntryType.TRANSFER }.sumOf { fx.convert(it.t.amount, it.currency) ?: 0L }
         val transfers = live.transactions.filter { it.type == EntryType.TRANSFER && !it.countAsExpense && within(it.date) }
             .mapNotNull { t -> accounts[t.accountId]?.let { fx.convert(t.amount, it.currency) } }
-        val adjustments = Ledger(live).allEntries().filter { it.type == EntryType.ADJUSTMENT && within(it.date) }
+        val adjustments = ledger.allEntries().filter { it.type == EntryType.ADJUSTMENT && within(it.date) }
             .sumOf { fx.convert(it.amount, it.currency) ?: 0L }
         val net = incomeTotal - expenseTotal
         fun foreign(entries: List<Entry>) = entries.filter { it.currency != fx.base && it.currency in fx.rates }
@@ -173,8 +175,156 @@ class Analytics(data: LedgerData) {
             .toList()
     }
 
+    /** Opening balance, money in and out, corrections and closing balance of each account for a period, in its own currency. */
+    fun accountActivity(from: String, to: String): List<AccountActivity> = ledger.accounts.values
+        .sortedWith(compareByDescending<Account> { it.isActive }.thenBy { it.sortOrder }.thenBy { it.createdAt }.thenBy { it.id })
+        .mapNotNull { account ->
+            val entries = ledger.entries(account.id)
+            if (account.openingDate > to && entries.none { it.transactionId != null && it.date <= to }) return@mapNotNull null
+            val within = entries.filter { it.date in from..to }
+            val (corrected, moved) = within.partition { it.type == EntryType.ADJUSTMENT }
+            val opening = account.openingBalance + entries.sumOf { if (it.date < from) it.amount else 0L }
+            AccountActivity(
+                account = account,
+                opening = opening,
+                inflow = moved.sumOf { if (it.amount > 0) it.amount else 0L },
+                outflow = -moved.sumOf { if (it.amount < 0) it.amount else 0L },
+                corrections = corrected.sumOf { it.amount },
+                closing = opening + within.sumOf { it.amount },
+                transactionCount = within.count { it.transactionId != null },
+            )
+        }
+
+    /** What moved everything you have over a period, from its opening to its closing balance (see Statement). */
+    fun statement(from: String, to: String, fx: Conversion): Statement {
+        fun counts(currency: String) = fx.convert(0, currency) != null
+        // Each currency's sum is converted once, as in the total balance (BalanceTotals).
+        fun total(of: List<AccountActivity>, amount: (AccountActivity) -> Long): Long =
+            of.groupBy { it.account.currency }.entries.sumOf { (currency, list) -> fx.convert(list.sumOf(amount), currency) ?: 0L }
+
+        val (counted, uncounted) = accountActivity(from, to).partition { counts(it.account.currency) }
+        val before = counted.filter { a -> a.account.openingDate < from || ledger.entries(a.account.id).any { it.transactionId != null && it.date < from } }
+        val opening = total(before) { it.opening }
+        val closing = total(counted) { it.closing }
+
+        val sums = EnumMap<Statement.Kind, Long>(Statement.Kind::class.java)
+        fun add(kind: Statement.Kind, amount: Long) { sums.merge(kind, amount, Long::plus) }
+        add(Statement.Kind.INCOME, 0)
+        add(Statement.Kind.SPENDING, 0)
+        add(Statement.Kind.NEW_ACCOUNTS, total(counted) { it.opening } - opening)
+        val left = sortedMapOf<String, LongArray>()
+        uncounted.forEach { a -> left.getOrPut(a.account.currency) { LongArray(3) }[2] += a.closing }
+
+        for (t in live.transactions) {
+            if (t.date !in from..to) continue
+            val currency = accounts[t.accountId]?.currency ?: continue
+            val amount = fx.convert(t.amount, currency)
+            val received = t.toAccountId?.let { accounts[it] }?.let { fx.convert(t.toAmount ?: t.amount, it.currency) }
+            when {
+                t.type == EntryType.INCOME && amount != null -> {
+                    add(Statement.Kind.INCOME, amount)
+                    if (!t.affectsBalance) add(Statement.Kind.OUTSIDE, -amount)
+                }
+                t.type == EntryType.INCOME -> left.getOrPut(currency) { LongArray(3) }[0] += t.amount
+                t.isSpending && amount != null -> {
+                    add(Statement.Kind.SPENDING, -amount)
+                    if (!t.affectsBalance) add(Statement.Kind.OUTSIDE, amount) else if (received != null) add(Statement.Kind.STAYED, received)
+                }
+                t.isSpending -> {
+                    left.getOrPut(currency) { LongArray(3) }[1] += t.amount
+                    if (t.affectsBalance && received != null) add(Statement.Kind.NOT_COUNTED, received)
+                }
+                t.type == EntryType.TRANSFER && t.affectsBalance ->
+                    add(if (amount == null || received == null) Statement.Kind.NOT_COUNTED else Statement.Kind.EXCHANGE, (received ?: 0L) - (amount ?: 0L))
+            }
+        }
+        for (a in counted) {
+            for (entry in ledger.entries(a.account.id)) {
+                if (entry.type == EntryType.ADJUSTMENT && entry.date in from..to) add(Statement.Kind.CORRECTIONS, fx.convert(entry.amount, entry.currency) ?: 0L)
+            }
+        }
+        // Entries are converted one by one and balances as a whole: the few paisa between the two.
+        add(Statement.Kind.EXCHANGE, closing - opening - sums.values.sum())
+
+        return Statement(
+            opening = opening,
+            changes = sums.filter { (kind, amount) -> amount != 0L || kind == Statement.Kind.INCOME || kind == Statement.Kind.SPENDING }.map { (kind, amount) -> Statement.Change(kind, amount) },
+            closing = closing,
+            leftOut = left.filterValues { sum -> sum.any { it != 0L } }.map { (currency, sum) -> Statement.LeftOut(currency, sum[0], sum[1], sum[2]) },
+        )
+    }
+
+    /** The dates of all entries within a period, in no order. */
+    fun dates(from: String, to: String): List<String> = live.transactions.mapNotNull { t -> t.date.takeIf { it in from..to && t.accountId in accounts } }
+
+    /**
+     * The Personal and Family budgets in force for a month, against all that
+     * was spent for each: any category or account, other currencies at your
+     * rate, transfers counted as spending included.
+     */
+    fun budgets(month: String, fx: Conversion): List<BudgetLine> {
+        val from = Dates.monthStart(month)
+        val to = Dates.monthEnd(month)
+        val spent = scopeTotals(from, to, fx).associateBy { it.scope }
+        return ExpenseScope.entries.map { scope ->
+            val total = spent[scope]?.total ?: 0L
+            val categories = categoryTotals(from, to, fx, CategoryKind.EXPENSE, scope)
+            val budget = Edits.budgetFor(live, scope, month)?.takeIf { it.amount > 0 }
+                ?: return@map BudgetLine(scope, null, total, null, 0.0, BudgetStatus.NONE, null, categories)
+            val percent = Money.percentOf(total, budget.amount) ?: 0.0
+            BudgetLine(scope, budget.amount, total, budget.amount - total, percent, BudgetStatus.of(percent), Dates.monthOf(budget.effectiveFrom), categories)
+        }
+    }
+
     private data class Entry(val t: Transaction, val currency: String)
 }
+
+/** Running totals of daily amounts. */
+fun List<Pair<String, Long>>.cumulative(): List<Pair<String, Long>> {
+    var running = 0L
+    return map { (day, amount) ->
+        running += amount
+        day to running
+    }
+}
+
+/** How a budget stands: a calm word from 80%, one more at 100%, and one when it is over. */
+enum class BudgetStatus {
+    NONE, OK, WARNING, REACHED, OVER;
+
+    companion object {
+        fun of(percent: Double): BudgetStatus = when {
+            percent > 100 -> OVER
+            percent >= 100 -> REACHED
+            percent >= 80 -> WARNING
+            else -> OK
+        }
+    }
+}
+
+data class BudgetLine(
+    val scope: ExpenseScope,
+    /** Null when none is set. */
+    val budget: Long?,
+    val spent: Long,
+    val remaining: Long?,
+    val percent: Double,
+    val status: BudgetStatus,
+    /** The month it was set ("2026-09"). */
+    val since: String?,
+    val categories: List<CategoryTotal>,
+)
+
+data class AccountActivity(
+    val account: Account,
+    val opening: Long,
+    val inflow: Long,
+    val outflow: Long,
+    /** What balance updates changed: opening + in − out + corrections = closing, as on the account's own page (AccountSummary). */
+    val corrections: Long,
+    val closing: Long,
+    val transactionCount: Int,
+)
 
 data class PeriodSummary(
     val from: String,

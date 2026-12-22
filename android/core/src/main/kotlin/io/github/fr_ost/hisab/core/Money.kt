@@ -1,6 +1,8 @@
 package io.github.fr_ost.hisab.core
 
+import java.math.BigDecimal
 import java.math.BigInteger
+import java.math.RoundingMode
 
 /**
  * Exact money: amounts are whole paisa (cents) in a Long — "1234.50" is
@@ -33,8 +35,68 @@ object Money {
         return "${if (minor < 0) "-" else ""}${abs / 100}.${(abs % 100).toString().padStart(2, '0')}"
     }
 
-    /** 123450 → "1234.5", 200000 → "2000": for an amount field. */
-    fun editable(minor: Long): String = decimal(minor).removeSuffix(".00").let { if (it.contains('.')) it.trimEnd('0') else it }
+    /** 123450 → "1234.50", 200000 → "2000": an amount as a person would type it, for a field to begin with. */
+    fun editable(minor: Long): String = decimal(minor).removeSuffix(".00")
+
+    /**
+     * What a person types or pastes into an amount field, kept to what an
+     * amount can be: digits (Bengali ones too) and one point, two decimals,
+     * twelve digits before the point — "৳1,250.50" is 1250.50, ".5" is 0.5.
+     * With `signed`, a minus in front stays.
+     */
+    fun typed(input: String, signed: Boolean = false): String {
+        val negative = signed && input.trimStart().firstOrNull().let { it == '-' || it == '−' || it == '–' }
+        val cleaned = buildString {
+            for (c in input) {
+                when {
+                    c in '0'..'9' -> append(c)
+                    c in '০'..'৯' -> append('0' + (c - '০'))
+                    c == '.' && '.' !in this -> append(c)
+                }
+            }
+        }
+        val point = cleaned.indexOf('.')
+        var whole = (if (point < 0) cleaned else cleaned.substring(0, point)).trimStart('0').take(12)
+        val fraction = if (point < 0) null else cleaned.substring(point + 1).take(2)
+        // One zero stays: "0" while typing "0.5", and "007" is 7.
+        if (whole.isEmpty() && (fraction != null || cleaned.startsWith("0"))) whole = "0"
+        return "${if (negative) "-" else ""}$whole${if (fraction == null) "" else ".$fraction"}"
+    }
+
+    /** A typed amount with its digits grouped ("1234567.5" → "12,34,567.5"), for showing it. */
+    fun grouped(typed: String, grouping: NumberFormat): String {
+        if (typed.isEmpty()) return typed
+        val negative = typed.startsWith("-")
+        val digits = typed.removePrefix("-")
+        val point = digits.indexOf('.')
+        val whole = group((if (point < 0) digits else digits.substring(0, point)).ifEmpty { "0" }, grouping)
+        return "${if (negative) "−" else ""}$whole${if (point < 0) "" else digits.substring(point)}"
+    }
+
+    /**
+     * A short number for a chart's axis: 12.5K, 3.2L, 1.1Cr (South Asian) or K, M, B.
+     * It says where its line stands to three decimals: the line at 1.25L isn't
+     * "1.3L", like the next one above it.
+     */
+    fun short(minor: Long, grouping: NumberFormat = NumberFormat.SOUTH_ASIAN): String {
+        val abs = BigDecimal.valueOf(minor, 2).abs()
+        val sign = if (minor < 0) "−" else ""
+        val units = if (grouping == NumberFormat.SOUTH_ASIAN) {
+            listOf(10_000_000L to "Cr", 100_000L to "L", 1_000L to "K")
+        } else {
+            listOf(1_000_000_000L to "B", 1_000_000L to "M", 1_000L to "K")
+        }
+        val (size, suffix) = units.firstOrNull { abs >= BigDecimal.valueOf(it.first) } ?: (1L to "")
+        val text = abs.divide(BigDecimal.valueOf(size), 3, RoundingMode.HALF_UP).toPlainString().trimEnd('0').trimEnd('.')
+        return "$sign$text$suffix"
+    }
+
+    /** "56.3%", "40%": at most `decimals`, never in the phone's own digits. */
+    fun percent(value: Double, decimals: Int = 1): String {
+        val text = BigDecimal.valueOf(value).setScale(decimals, RoundingMode.HALF_UP).toPlainString()
+        val short = if ('.' in text) text.trimEnd('0').trimEnd('.') else text
+        return (if (short.startsWith("-") && short != "-0") "−" + short.drop(1) else short.removePrefix("-")) + "%"
+    }
 
     fun isRate(value: String): Boolean = RATE.matches(value.trim()) && value.any { it in '1'..'9' }
 
@@ -57,7 +119,7 @@ object Money {
         val scale = BigInteger.TEN.pow(fraction.length)
         val product = BigInteger.valueOf(minor) * BigInteger(whole + fraction)
         val (quotient, remainder) = product.divideAndRemainder(scale)
-        val away = remainder.abs() * BigInteger.TWO >= scale
+        val away = remainder.shiftLeft(1).abs() >= scale
         return (if (away) quotient + BigInteger.valueOf(product.signum().toLong()) else quotient).toLong()
     }
 

@@ -23,8 +23,64 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: false # branches too: the next push builds in half the time
+
+      - name: Test the ledger and the screens, and look for mistakes
+        run: ./gradlew :core:check lintDebug testDebugUnitTest
+
+      - name: Check the ledger rules only use what Android 8 has
+        run: python3 -I tools/check-core-apis.py "$ANDROID_HOME" core/build/classes/kotlin/main
+
+      - name: Tests that ran
+        if: always()
+        run: |
+          reports=(core/build/test-results/test/*.xml app/build/test-results/testDebugUnitTest/*.xml)
+          [ -e "${reports[0]}" ] || { echo "::error::No unit test results."; exit 1; }
+          python3 - "${reports[@]}" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          totals = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
+          failed = []
+          for path in sys.argv[1:]:
+              suite = ET.parse(path).getroot()
+              for key in totals:
+                  totals[key] += int(suite.get(key, 0))
+              for case in suite.iter("testcase"):
+                  for failure in [*case.findall("failure"), *case.findall("error")]:
+                      name = f"{case.get('classname').rsplit('.', 1)[-1]} > {case.get('name')}"
+                      lines = (failure.text or "").splitlines()
+                      # What went wrong, where in the test, and what a screen showed then (ScreenTest).
+                      told = (failure.get("message") or "").splitlines()[:6]
+                      told += [l.strip() for l in lines if "at io.github.fr_ost" in l][:3] + [l.strip() for l in lines if "On the screen:" in l][:1]
+                      failed.append("\n".join([name, *("    " + l[:1500] for l in told)]))
+          print(f"**Phone-side tests:** {totals['tests']} ran, {totals['failures'] + totals['errors']} failed, {totals['skipped']} skipped\n")
+          if failed:
+              print("```text", *failed, "```", sep="\n")
+          PY
+          cat "$GITHUB_STEP_SUMMARY"
+
+      - name: What the checks found
+        if: failure()
+        run: cat app/build/reports/lint-results-debug.txt 2>/dev/null || true
+
   build:
-    name: Build and test
+    name: Build
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -35,8 +91,6 @@ jobs:
       version: ${{ steps.result.outputs.version }}
     steps:
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0 # the version number counts the commits
 
       - uses: actions/setup-java@v5
         with:
@@ -44,28 +98,13 @@ jobs:
           java-version: 21
 
       - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: false
 
+      # Google Play refuses a number it has seen: the runs only ever count up,
+      # also when a branch is rewritten. (Builds up to 41 counted the commits.)
       - name: Version number
-        run: echo "HISAB_VERSION_CODE=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
-
-      - name: Check, test and build
-        run: ./gradlew :core:test lintDebug testDebugUnitTest assembleDebug
-
-      - name: Tests that ran
-        if: always()
-        run: |
-          reports=(core/build/test-results/test/*.xml app/build/test-results/testDebugUnitTest/*.xml)
-          [ -e "${reports[0]}" ] || { echo "::error::No unit test results."; exit 1; }
-          python3 - "${reports[@]}" >> "$GITHUB_STEP_SUMMARY" <<'PY'
-          import sys, xml.etree.ElementTree as ET
-          totals = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
-          for path in sys.argv[1:]:
-              suite = ET.parse(path).getroot()
-              for key in totals:
-                  totals[key] += int(suite.get(key, 0))
-          print(f"**Phone-side tests:** {totals['tests']} ran, {totals['failures'] + totals['errors']} failed, {totals['skipped']} skipped\n")
-          PY
-          cat "$GITHUB_STEP_SUMMARY"
+        run: echo "HISAB_VERSION_CODE=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
 
       - name: Signing key
         env:
@@ -88,8 +127,8 @@ jobs:
           echo "::add-mask::$password"
           echo "HISAB_SIGNING_PASSWORD=$password" >> "$GITHUB_ENV"
 
-      - name: Build the app people install
-        run: ./gradlew assembleRelease bundleRelease
+      - name: Build the app people install, and the tests for a phone
+        run: ./gradlew assembleRelease bundleRelease assembleDebug assembleDebugAndroidTest
 
       - name: Check the signature
         run: |
@@ -112,10 +151,31 @@ jobs:
             exit 1
           fi
 
+      - name: Check it runs on phones with 16 KB memory pages
+        # Google Play asks for this from February 2027. The one native library comes with Compose.
+        run: |
+          zipalign="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/zipalign"
+          "$zipalign" -c -P 16 -v 4 app/build/outputs/apk/release/app-release.apk | grep -v "(OK - compressed)" | tail -20
+          "$zipalign" -c -P 16 4 app/build/outputs/apk/release/app-release.apk
+
+      - name: What the phones need
+        run: |
+          mkdir -p "$RUNNER_TEMP/for-phones"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/for-phones/hisab.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/for-phones/debug.apk"
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/for-phones/tests.apk"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: for-phones
+          path: ${{ runner.temp }}/for-phones/
+          if-no-files-found: error
+          retention-days: 3
+
       - name: Result
         id: result
         run: |
-          version="2.0.$HISAB_VERSION_CODE"
+          version="3.0.$HISAB_VERSION_CODE"
           ready=yes
           {
             echo "## Hisab for Android $version"
@@ -146,13 +206,88 @@ jobs:
           path: ${{ runner.temp }}/app/
           if-no-files-found: error
 
-      - name: What the checks found
-        if: failure()
-        run: cat app/build/reports/lint-results-debug.txt 2>/dev/null || true
+  # The app people install, used on emulated phones as a person would use it:
+  # the oldest Android it runs on, one in Bangla, and a new one.
+  phones:
+    name: On a phone (${{ matrix.phone }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - phone: Android 8, small
+            image: system-images;android-26;google_apis;x86_64
+            screen: 720x1280
+            density: 320
+            language: en-US
+          - phone: Android 12, Bangla
+            image: system-images;android-31;google_apis;x86_64
+            screen: 1080x2160
+            density: 440
+            language: bn-BD
+          - phone: Android 16
+            image: system-images;android-36;google_apis;x86_64
+            screen: 1080x2400
+            density: 420
+            language: en-US
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v5
+        with:
+          name: for-phones
+          path: for-phones
+
+      - name: Prepare the machine
+        run: |
+          # The emulator needs the machine's virtualisation, which only root may use at first.
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo apt-get install -y -qq --no-install-recommends imagemagick ffmpeg poppler-utils > /dev/null
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+
+      - name: Start the phone
+        run: android/tools/start-phone.sh "${{ matrix.image }}" ${{ matrix.screen }} ${{ matrix.density }} ${{ matrix.language }}
+
+      - name: The ledger's own tests, on Android
+        run: |
+          adb install -r -t for-phones/debug.apk
+          adb install -r -t for-phones/tests.apk
+          adb shell am instrument -w io.github.fr_ost.hisab.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/tests.txt"
+          adb uninstall io.github.fr_ost.hisab.debug.test
+          adb uninstall io.github.fr_ost.hisab.debug
+          grep -q '^OK (' "$RUNNER_TEMP/tests.txt"
+
+      # Signed with the same key, this version has to install over it and keep what it holds.
+      - name: The version people have now
+        if: needs.build.outputs.ready == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download --repo "$GITHUB_REPOSITORY" --pattern hisab.apk --output for-phones/before.apk || echo "None yet."
+
+      - name: Use the app
+        if: always()
+        env:
+          HISAB_BEFORE: for-phones/before.apk
+        run: python3 android/tools/walkthrough.py for-phones/hisab.apk "$RUNNER_TEMP/pictures"
+
+      - name: Pictures
+        if: always()
+        run: python3 android/tools/walkthrough.py --pictures "$RUNNER_TEMP/pictures"
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: pictures (${{ matrix.phone }})
+          path: ${{ runner.temp }}/pictures/
 
   publish:
     name: Publish
-    needs: build
+    needs: [test, build, phones]
     if: github.ref == 'refs/heads/main' && needs.build.outputs.ready == 'yes'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -163,16 +298,27 @@ jobs:
         with:
           name: hisab-android
 
+      # The video Google asks for, made with this very version (tools/walkthrough.py, "video").
+      - uses: actions/download-artifact@v5
+        with:
+          name: pictures (Android 16)
+          path: pictures
+
       - name: Publish the app as a release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           tag="android-$VERSION"
+          files="hisab.apk hisab.aab pictures/sms-permission.mp4"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$tag" hisab.apk --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "$tag" $files --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$tag" hisab.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            gh release create "$tag" $files --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
               --title "Hisab for Android $VERSION" \
-              --notes "Download **hisab.apk** on an Android phone and open it to install Hisab. The phone asks once whether to allow installing from the browser."
+              --notes-file - <<'NOTES'
+          - **hisab.aab** is the file Google Play takes: upload it in the Play Console ([how](https://github.com/fr-ost/EXPENSE-TRACKER/blob/main/docs/google-play.md)).
+          - **sms-permission.mp4** shows what this version does with SMS: Google asks for such a video in the SMS form ([step 5](https://github.com/fr-ost/EXPENSE-TRACKER/blob/main/docs/google-play.md#5-the-sms-form)).
+          - **hisab.apk** is the app itself, for installing without Google Play. Google Play Protect blocks most apps that read SMS when they are downloaded in a browser; from a computer, `adb install hisab.apk` works.
+          NOTES
           fi

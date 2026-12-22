@@ -71,6 +71,8 @@ object SmsParser {
     private const val BENGALI_DIGITS = "০১২৩৪৫৬৭৮৯"
     private val ODD_SPACES = Regex("[\u00a0\u2000-\u200b\u202f\u205f\u3000\ufeff]")
 
+    private val LINE_ENDS = Regex("\r\n?|[\u000b\u000c\u2028\u2029]")
+
     /** Bengali digits to ASCII, odd spaces to plain ones, line endings unified. */
     fun normalize(text: String): String {
         val folded = Normalizer.normalize(text, Normalizer.Form.NFKC)
@@ -78,9 +80,11 @@ object SmsParser {
             .joinToString("")
         return folded
             .replace(ODD_SPACES, " ")
-            .replace(Regex("\r\n?"), "\n")
+            .replace(LINE_ENDS, "\n")
             .replace(Regex("[ \t]+"), " ")
             .replace(Regex(" *\n *"), "\n")
+            // Hundreds of empty lines would keep the patterns below busy for minutes.
+            .replace(Regex("\n{3,}"), "\n\n")
             .trim()
     }
 
@@ -324,7 +328,7 @@ object SmsParser {
                 if (meridiem == "p" && hour != 12) hour += 12
                 if (meridiem == "a" && hour == 12) hour = 0
             }
-            return "%02d:%s".format(hour, minute)
+            return "${hour.toString().padStart(2, '0')}:$minute"
         }
         return null
     }
@@ -606,9 +610,11 @@ object SmsParser {
     /**
      * Read one message. `today` is the person's date (for dates written
      * without a year); `receivedAt`, for a message the phone received, dates
-     * and times a message that states neither.
+     * and times a message that states neither. `from` is the bank or wallet
+     * whose name it was sent under: what the message says about banks is then
+     * about the other side.
      */
-    fun parse(input: String, today: String, receivedAt: ReceivedAt? = null): ParsedSms {
+    fun parse(input: String, today: String, receivedAt: ReceivedAt? = null, from: Provider? = null): ParsedSms {
         val whole = normalize(input)
         val text = withoutWarnings(whole)
         val amounts = findAmounts(text)
@@ -646,9 +652,9 @@ object SmsParser {
         val limit = reported(Label.LIMIT)?.value
 
         val (direction, margin) = detectDirection(text, amountIndex)
-        val named = Providers.detect(text)
+        val named = Providers.detect(text, from)
         // A warning may be all that names the bank ("Never share your City Bank PIN"), but it is never about the other side.
-        val provider = named.first ?: Providers.detect(whole).first
+        val provider = named.first ?: Providers.detect(whole, from).first
         val otherProvider = named.second.takeIf { it != provider }
         val (accountDigits, counterpartyDigits) = findAccountDigits(text, provider?.kind == io.github.fr_ost.hisab.core.AccountType.MOBILE_WALLET)
         val counterparty = findCounterparty(text, direction)
@@ -692,6 +698,9 @@ object SmsParser {
             confidence = confidence,
         )
     }
+
+    /** Does the message itself say when? */
+    fun statesDate(text: String, today: String): Boolean = findDate(text, today) != null
 
     /** A line that is a whole transaction alert on its own (so several can be pasted line by line). */
     private fun isStandaloneAlert(line: String): Boolean {

@@ -32,6 +32,22 @@ object Ids {
 }
 
 /**
+ * What is kept of a deleted record: its id, so the deletion can reach another
+ * copy, and for an entry made from an SMS the message's key, so Hisab doesn't
+ * add that message again by itself. Nothing that was written in it stays.
+ */
+fun Synced.erased(): Synced = when (this) {
+    is Settings -> this
+    is Account -> Account(id, "", AccountType.OTHER, "", 0, "", createdAt = 0, updatedAt = updatedAt, device = device, deleted = true)
+    is Category -> Category(id, "", kind, createdAt = 0, updatedAt = updatedAt, device = device, deleted = true)
+    is Transaction -> Transaction(id, type, 0, "", accountId = "", smsKey = smsKey, createdAt = 0, updatedAt = updatedAt, device = device, deleted = true)
+    is Checkpoint -> Checkpoint(id, "", "", balance = 0, smsKey = smsKey, createdAt = 0, updatedAt = updatedAt, device = device, deleted = true)
+    is Budget -> copy(amount = 0, deleted = true)
+    is Rate -> copy(rate = "1", deleted = true)
+    is Recurring -> Recurring(id, type, 0, "", frequency = frequency, startDate = "", isActive = false, createdAt = 0, updatedAt = updatedAt, device = device, deleted = true)
+}
+
+/**
  * Combining what two phones hold. For each record (by id), the later change
  * wins — the one with the higher `updatedAt`, then the higher device id, so
  * every phone picks the same one. A deletion is a change too: the tombstone

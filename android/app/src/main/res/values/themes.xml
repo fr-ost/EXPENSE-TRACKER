@@ -1,7 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- The window behind Compose: the site's white, so nothing flashes at start. -->
-    <style name="Theme.Hisab" parent="android:Theme.Material.Light.NoActionBar">
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!--
+        The window behind Compose: the site's white, so nothing flashes at
+        start, also under the phone's bars. An AppCompat theme, because on
+        Android 8 the fingerprint question of androidx.biometric is an
+        AppCompat dialog; the accent is the colour of its buttons.
+    -->
+    <style name="Theme.Hisab" parent="Theme.AppCompat.Light.NoActionBar">
         <item name="android:windowBackground">@color/canvas</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@color/canvas</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+        <item name="colorAccent">@color/ink</item>
     </style>
 </resources>

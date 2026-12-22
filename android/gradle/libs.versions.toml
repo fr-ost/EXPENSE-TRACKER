@@ -4,14 +4,16 @@ agp = "9.3.2"
 kotlin = "2.3.0"
 kotlinxSerialization = "1.9.0"
 kotlinxCoroutines = "1.10.2"
-androidxCore = "1.17.0"
-androidxActivity = "1.10.1"
-androidxLifecycle = "2.10.0"
-composeBom = "2025.06.00"
+androidxCore = "1.20.0"
+androidxActivity = "1.13.1"
+androidxLifecycle = "2.11.1"
+composeBom = "2026.12.00"
 # Unlocking with the phone's own screen lock (fingerprint, face or its PIN).
-androidxBiometric = "1.1.0"
-androidxFragment = "1.8.5"
+androidxBiometric = "1.4.0"
+androidxFragment = "1.9.2"
 junit = "4.13.2"
+robolectric = "4.18.1"
+androidxTestRunner = "1.7.0"
 json = "20260814"
 
 [libraries]
@@ -24,13 +26,16 @@ compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeB
 compose-ui = { module = "androidx.compose.ui:ui" }
 compose-foundation = { module = "androidx.compose.foundation:foundation" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
-compose-icons = { module = "androidx.compose.material:material-icons-extended" }
 compose-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinxCoroutines" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 junit = { module = "junit:junit", version.ref = "junit" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
+compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
+compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
 # The JVM's own org.json for unit tests: Android's copy only exists on a phone.
 json = { module = "org.json:json", version.ref = "json" }
 

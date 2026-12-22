@@ -19,9 +19,12 @@ object Dates {
     private val TIME = Regex("""^([01]\d|2[0-3]):[0-5]\d$""")
     private val TIME_SECONDS = Regex("""^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$""")
 
+    /**
+     * A day of the years the website knows too. With one far outside them, what counts on day by day or year by year
+     * would not end, and "28/09/2620:15" in a message is a date and a time without a space, not the year 2620.
+     */
     fun isValid(value: String): Boolean = ISO.matches(value) && try {
-        LocalDate.parse(value)
-        true
+        LocalDate.parse(value).year in 1900..2200
     } catch (_: DateTimeException) {
         false
     }
@@ -30,7 +33,14 @@ object Dates {
 
     fun isTimeWithSeconds(value: String): Boolean = TIME_SECONDS.matches(value)
 
-    fun of(year: Int, month: Int, day: Int): String = "%04d-%02d-%02d".format(year, month, day)
+    // Written digit by digit: "%02d".format follows the phone's language, and on
+    // a phone set to Bangla it writes ০৯, which is not a date to anything else.
+    private fun two(value: Int): String = value.toString().padStart(2, '0')
+
+    fun of(year: Int, month: Int, day: Int): String = "${year.toString().padStart(4, '0')}-${two(month)}-${two(day)}"
+
+    /** "14:05". */
+    fun time(hour: Int, minute: Int): String = "${two(hour)}:${two(minute)}"
 
     fun parse(value: String): LocalDate = LocalDate.parse(value)
 
@@ -50,7 +60,8 @@ object Dates {
 
     fun shiftMonth(month: String, months: Long): String = YearMonth.parse(month).plusMonths(months).toString()
 
-    fun daysInMonth(year: Int, month: Int): Int = YearMonth.of(year, month).lengthOfMonth()
+    /** Every day from `from` to `to`, both included. */
+    fun days(from: String, to: String): List<String> = generateSequence(parse(from)) { it.plusDays(1) }.takeWhile { it <= parse(to) }.map { it.toString() }.toList()
 
     fun min(a: String, b: String): String = if (a <= b) a else b
 
@@ -61,18 +72,35 @@ object Dates {
 
     /** The time of day where the person is: "14:30", or "14:30:05" with `seconds`. */
     fun now(zone: ZoneId = ZoneId.systemDefault(), seconds: Boolean = false): String =
-        LocalTime.now(zone).truncatedTo(ChronoUnit.SECONDS).format(DateTimeFormatter.ofPattern(if (seconds) "HH:mm:ss" else "HH:mm"))
+        LocalTime.now(zone).let { time(it.hour, it.minute) + if (seconds) ":${two(it.second)}" else "" }
 
     /** A moment (milliseconds since 1970) as the date and time it was where the person is. */
     fun local(instant: Long, zone: ZoneId = ZoneId.systemDefault()): Pair<String, String> {
         val at = ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(instant), zone)
-        return at.toLocalDate().toString() to at.toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm"))
+        return at.toLocalDate().toString() to time(at.hour, at.minute)
     }
 }
 
 /** "Now" for the person: today, and the time of day to the second when known. */
 data class Clock(val today: String, val time: String? = null) {
+    /**
+     * Now, but after what an account is known to have held today. A clock can
+     * go back (at the border to India, or because it was wrong), and a message
+     * is read as of when it came: what comes now isn't in that balance yet.
+     */
+    fun after(known: List<Checkpoint>): Clock {
+        val last = known.filter { !it.deleted && it.date == today }.mapNotNull { it.time ?: it.loggedTime }.maxOrNull()
+        if (time == null || last == null || last <= time) return this
+        return copy(time = minOf(LocalTime.parse(last), LocalTime.of(23, 59, 58)).plusSeconds(1).format(DateTimeFormatter.ISO_LOCAL_TIME))
+    }
+
     companion object {
         fun now(zone: ZoneId = ZoneId.systemDefault()) = Clock(Dates.today(zone), Dates.now(zone, seconds = true))
+
+        /** The clock as it stood at a moment (milliseconds since 1970). */
+        fun at(instant: Long, zone: ZoneId = ZoneId.systemDefault()): Clock {
+            val at = ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(instant), zone)
+            return Clock(at.toLocalDate().toString(), Dates.time(at.hour, at.minute) + ":" + at.second.toString().padStart(2, '0'))
+        }
     }
 }

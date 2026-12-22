@@ -28,9 +28,29 @@ dependencies {
     testImplementation(libs.junit)
 }
 
-tasks.test {
+tasks.withType<Test>().configureEach {
     testLogging {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
 }
+
+/** The same tests on a computer set to Bangla: a phone's language must never change a figure or a date. */
+val testInBangla by tasks.registering(Test::class) {
+    group = "verification"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    systemProperty("user.language", "bn")
+    systemProperty("user.country", "BD")
+}
+
+tasks.check { dependsOn(testInBangla) }
+
+// And the same tests on a phone (app/src/androidTest, run by CI): Android's
+// text patterns, dates and digits are its own, not a computer's.
+val testsJar by tasks.registering(Jar::class) {
+    archiveClassifier = "tests"
+    from(sourceSets.test.get().output)
+}
+val tests: Configuration by configurations.creating { isCanBeResolved = false }
+artifacts { add(tests.name, testsJar) }

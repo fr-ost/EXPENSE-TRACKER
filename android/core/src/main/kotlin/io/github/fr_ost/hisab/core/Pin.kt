@@ -48,7 +48,7 @@ object Pin {
     private fun derive(pin: String, salt: ByteArray, iterations: Int): ByteArray =
         SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(PBEKeySpec(pin.toCharArray(), salt, iterations, KEY_BITS)).encoded
 
-    /** Wrong PINs in a row, and until when no PIN is looked at (milliseconds since 1970). */
+    /** Wrong PINs in a row, and until when no PIN is looked at (milliseconds, by whichever clock `check` is given as `now`). */
     data class Attempts(val failures: Int = 0, val waitUntil: Long = 0)
 
     sealed interface Check {

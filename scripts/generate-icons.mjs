@@ -1,7 +1,7 @@
 /**
  * Renders every app icon from the one logo below: the favicon (SVG + ICO),
  * the Apple touch icon, the install icons (regular and maskable), the
- * shortcut icons, and the Android app's icon, splash and notification icon
+ * shortcut icons, and the Android app's icon and notification icon
  * (android/app/src/main/res). Output is committed; run again only after
  * changing the logo.
  *
@@ -98,14 +98,13 @@ const GENERATED = "<!-- Written by scripts/generate-icons.mjs: change the logo t
 const opaque = (hex) => `#FF${hex.slice(1).toUpperCase()}`;
 const WHITE = "#FFFFFFFF";
 const DOT_PATH = `M${DOT.cx - DOT.r} ${DOT.cy}a${DOT.r} ${DOT.r} 0 1 0 ${2 * DOT.r} 0a${DOT.r} ${DOT.r} 0 1 0 ${-2 * DOT.r} 0z`;
-const TILE_PATH = "M116 0H396A116 116 0 0 1 512 116V396A116 116 0 0 1 396 512H116A116 116 0 0 1 0 396V116A116 116 0 0 1 116 0Z";
 
 const stroked = (d, colour) =>
   `<path android:pathData="${d}" android:strokeColor="${colour}" android:strokeWidth="${STROKE}" android:strokeLineCap="round" android:strokeLineJoin="round" />`;
 const filled = (d, colour) => `<path android:pathData="${d}" android:fillColor="${colour}" />`;
 
-/** A vector drawable of the mark, `dp` wide, the mark scaled about the centre; `tile` puts the rounded tile behind it. */
-function vector({ dp, scale, letter = WHITE, dot = opaque(EMERALD), tile = false }) {
+/** A vector drawable of the mark, `dp` wide, the mark scaled about the centre. */
+function vector({ dp, scale, letter = WHITE, dot = opaque(EMERALD) }) {
   const mark = [stroked(STEM, letter), stroked(ARCH, letter), filled(DOT_PATH, dot)];
   return `<?xml version="1.0" encoding="utf-8"?>
 ${GENERATED}
@@ -114,7 +113,7 @@ ${GENERATED}
     android:height="${dp}dp"
     android:viewportWidth="512"
     android:viewportHeight="512">
-${tile ? `    ${filled(TILE_PATH, opaque(INK))}\n` : ""}    <group
+    <group
         android:pivotX="256"
         android:pivotY="256"
         android:scaleX="${scale}"
@@ -155,8 +154,40 @@ ${GENERATED}
 for (const [density, size] of [["mdpi", 48], ["hdpi", 72], ["xhdpi", 96], ["xxhdpi", 144], ["xxxhdpi", 192]]) {
   write(android(`mipmap-${density}/ic_launcher.png`), await png(rounded, size));
 }
-write(android("drawable/splash.xml"), vector({ dp: 112, scale: 1, tile: true }));
 // Notifications draw the icon in one colour of the phone's choosing.
 write(android("drawable/ic_notification.xml"), vector({ dp: 24, scale: 1.3, dot: WHITE }));
+// What a long press on the icon offers, the widget's button and the quick tile: the same glyphs as the website's shortcuts.
+for (const [name, paths] of [["add", PLUS], ["sms", MESSAGE], ["reports", CHART]]) {
+  const strokes = [...paths.matchAll(/<path d="([^"]+)"\/>/g)].map(
+    ([, d]) => `    <path android:pathData="${d}" android:strokeColor="${WHITE}" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />`,
+  );
+  write(
+    android(`drawable/ic_${name}.xml`),
+    `<?xml version="1.0" encoding="utf-8"?>
+${GENERATED}
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+${strokes.join("\n")}
+</vector>
+`,
+  );
+  write(
+    android(`drawable/shortcut_${name}.xml`),
+    `<?xml version="1.0" encoding="utf-8"?>
+${GENERATED}
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ink" />
+    <foreground>
+        <inset
+            android:drawable="@drawable/ic_${name}"
+            android:inset="33%" />
+    </foreground>
+</adaptive-icon>
+`,
+  );
+}
 
 await browser.close();

@@ -1,0 +1,5 @@
+# Android compiles these when Hisab is installed: a page opens and scrolls the first time as it does the hundredth.
+# (Compose and the coroutines bring rules of their own.)
+Lio/github/fr_ost/hisab/**;
+HSPLio/github/fr_ost/hisab/**->**(**)**
+HSPLkotlinx/serialization/**->**(**)**

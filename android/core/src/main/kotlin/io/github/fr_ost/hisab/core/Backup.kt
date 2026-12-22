@@ -1,11 +1,13 @@
 package io.github.fr_ost.hisab.core
 
+import java.io.OutputStream
 import java.time.Instant
 import java.time.format.DateTimeParseException
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.encodeToStream
 
 /**
  * The backup file: everything one person has recorded, as JSON — the same
@@ -21,6 +23,11 @@ object Backup {
     const val FORMAT = "hisab-backup"
     const val VERSION = 1
 
+    private const val NEWER = "This backup is from a newer version of Hisab. Update the app first."
+
+    /** The website's limit for how often a recurring transaction has come up. */
+    private const val MAX_OCCURRENCES = 1_000_000
+
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -28,9 +35,20 @@ object Backup {
     }
 
     sealed interface Read {
-        data class Ok(val data: LedgerData, val summary: Summary, val exportedAt: String) : Read
-        data class Bad(val message: String) : Read
+        data class Ok(
+            val data: LedgerData,
+            val summary: Summary,
+            val exportedAt: String,
+            /** The day its balances are for. */
+            val asOf: String,
+            /** Accounts whose balance, worked out again here, isn't the one written in the file. */
+            val differences: List<Difference>,
+        ) : Read
+        /** `isBackup`: it is one all the same, whole, but not for this Hisab (a newer one wrote it, say). */
+        data class Bad(val message: String, val isBackup: Boolean = false) : Read
     }
+
+    data class Difference(val account: String, val currency: String, val inBackup: Long, val restored: Long)
 
     data class Summary(
         val accounts: Int,
@@ -43,32 +61,65 @@ object Backup {
     )
 
     /** Read a backup file. The records it gives are unstamped: the caller stamps them as it saves them. */
-    fun read(text: String): Read {
+    fun read(contents: String): Read {
+        // An editor that saved the file again may have put a byte order mark in front.
+        val text = contents.removePrefix("\uFEFF")
         val file = try {
             json.decodeFromString(File.serializer(), text)
-        } catch (e: SerializationException) {
-            return Read.Bad("This isn't a Hisab backup file, or it is damaged.")
-        } catch (e: IllegalArgumentException) {
-            return Read.Bad("This isn't a Hisab backup file, or it is damaged.")
+        } catch (_: IllegalArgumentException) {
+            // Also what a newer Hisab writes, if it writes its rows in another way.
+            val head = runCatching { json.decodeFromString(Head.serializer(), text) }.getOrNull()?.takeIf { it.format == FORMAT }
+            return Read.Bad(if (head != null && head.version > VERSION) NEWER else "This isn't a Hisab backup file, or it is damaged.", isBackup = head != null)
         }
         if (file.format != FORMAT) return Read.Bad("This isn't a Hisab backup file.")
-        if (file.version > VERSION) return Read.Bad("This backup is from a newer version of Hisab. Update the app first.")
+        if (file.version > VERSION) return Read.Bad(NEWER, isBackup = true)
         return try {
-            Read.Ok(convert(file), summarize(file), file.exportedAt)
+            val data = convert(file)
+            Read.Ok(data, summarize(file), file.exportedAt, file.asOf, differences(file, data))
         } catch (e: Invalid) {
-            Read.Bad("The backup can't be used: ${e.message}. Nothing was changed.")
+            Read.Bad("The backup can't be used: ${e.message}. Nothing was changed.", isBackup = true)
+        }
+    }
+
+    private fun differences(file: File, data: LedgerData): List<Difference> {
+        if (!Dates.isValid(file.asOf)) return emptyList()
+        val ledger = Ledger(data)
+        return file.accounts.mapNotNull { a ->
+            val inBackup = a.balance?.let(Money::parse) ?: return@mapNotNull null
+            val restored = ledger.balance(a.id, file.asOf)
+            if (restored == inBackup) null else Difference(a.name, a.currency, inBackup, restored)
         }
     }
 
     private class Invalid(message: String) : Exception(message)
 
+    /** Check each row of a list; a problem says which row it is in ("transaction 12: …"). */
+    private inline fun <T, R> List<T>.rows(what: String, check: (T) -> R): List<R> = mapIndexed { index, row ->
+        try {
+            check(row)
+        } catch (e: Invalid) {
+            fail("$what ${index + 1}: ${e.message}")
+        }
+    }
+
+    private fun <T> unique(list: List<T>, what: String, problem: String, key: (T) -> String?) {
+        val seen = HashSet<String>()
+        list.forEachIndexed { index, item -> key(item)?.let { if (!seen.add(it)) fail("$what ${index + 1} $problem") } }
+    }
+
     private fun fail(message: String): Nothing = throw Invalid(message)
 
-    private fun money(value: String, what: String): Long = Money.parse(value) ?: fail("$what \"$value\" is not an amount")
+    private fun money(value: String, what: String): Long = Money.parse(value) ?: fail("$what \"${value.take(40)}\" is not an amount")
 
     private fun positive(value: String, what: String): Long = money(value, what).also { if (it <= 0) fail("$what must be greater than zero") }
 
-    private fun date(value: String, what: String): String = value.also { if (!Dates.isValid(it)) fail("$what \"$it\" is not a date") }
+    private fun date(value: String, what: String): String =
+        (if (DAY.matches(value)) value.inCalendar() else value).also { if (!Dates.isValid(it)) fail("$what \"$value\" is not a date") }
+
+    private val DAY = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+    /** Version 2 took years like 0987 for dates in messages: such a day is read and written as the nearest one of the years Hisab counts with. */
+    private fun String.inCalendar(): String = coerceIn("1900-01-01", "2200-12-31")
 
     private fun time(value: String?, what: String): String? = value?.also { if (!Dates.isTime(it)) fail("$what \"$it\" is not a time") }
 
@@ -77,7 +128,9 @@ object Backup {
     private fun instant(value: String, what: String): Long = try {
         Instant.parse(value).toEpochMilli()
     } catch (_: DateTimeParseException) {
-        fail("$what \"$value\" is not a moment")
+        fail("$what \"${value.take(40)}\" is not a moment")
+    } catch (_: ArithmeticException) {
+        fail("$what \"${value.take(40)}\" is not a moment")
     }
 
     private inline fun <reified T : Enum<T>> enumOf(value: String, what: String): T =
@@ -97,11 +150,11 @@ object Backup {
             timezone = s.timezone.take(64),
         )
 
-        val accounts = file.accounts.map { a ->
-            if (a.name.isBlank()) fail("an account has no name")
+        val accounts = file.accounts.rows("account") { a ->
+            if (a.name.isBlank()) fail("it has no name")
             Account(
                 id = a.id,
-                name = a.name.take(60),
+                name = a.name.trim().take(60),
                 type = enumOf(a.type, "Account type"),
                 currency = currency(a.currency),
                 openingBalance = money(a.openingBalance, "Opening balance"),
@@ -114,15 +167,16 @@ object Backup {
             )
         }
         val accountIds = accounts.map { it.id }.toSet()
-        if (accountIds.size != accounts.size) fail("two accounts have the same id")
-        if (accounts.map { it.name.lowercase() }.toSet().size != accounts.size) fail("two accounts have the same name")
+        val currencyOf = accounts.associate { it.id to it.currency }
+        unique(accounts, "account", "repeats an id used by an earlier account") { it.id }
+        unique(accounts, "account", "repeats the name of an earlier account") { it.name.lowercase() }
 
-        val categories = file.categories.map { c ->
-            if (c.name.isBlank()) fail("a category has no name")
+        val categories = file.categories.rows("category") { c ->
+            if (c.name.isBlank()) fail("it has no name")
             val kind = enumOf<CategoryKind>(c.kind, "Category kind")
             Category(
                 id = c.id,
-                name = c.name.take(40),
+                name = c.name.trim().take(40),
                 kind = kind,
                 defaultScope = if (kind == CategoryKind.EXPENSE) c.defaultScope?.let { enumOf<ExpenseScope>(it, "Scope") } ?: ExpenseScope.PERSONAL else null,
                 icon = c.icon,
@@ -133,39 +187,49 @@ object Backup {
             )
         }
         val categoryKinds = categories.associate { it.id to it.kind }
-        if (categoryKinds.size != categories.size) fail("two categories have the same id")
+        unique(categories, "category", "repeats an id used by an earlier category") { it.id }
+        unique(categories, "category", "repeats the name of an earlier category") { "${it.kind}:${it.name.lowercase()}" }
 
-        fun account(id: String?, what: String): String? {
-            if (id == null) return null
-            if (id !in accountIds) fail("$what refers to an account that isn't in the file")
-            return id
+        fun account(id: String) {
+            if (id !in accountIds) fail("it is on an account that isn't in the file")
         }
 
-        fun checkEntry(type: EntryType, accountId: String, toAccountId: String?, countAsExpense: Boolean, categoryId: String?, scope: ExpenseScope?, what: String) {
-            account(accountId, what)
+        fun checkEntry(type: EntryType, accountId: String, toAccountId: String?, toAmount: String?, countAsExpense: Boolean, categoryId: String?, scope: ExpenseScope?, rule: Boolean) {
+            account(accountId)
             val transfer = type == EntryType.TRANSFER
             if (transfer) {
-                if (toAccountId == null) fail("a transfer has no destination")
-                account(toAccountId, what)
-                if (toAccountId == accountId) fail("a transfer goes to the account it comes from")
+                if (toAccountId == null) fail("the transfer has no destination")
+                account(toAccountId)
+                if (toAccountId == accountId) fail("the transfer goes to the account it comes from")
+                // The amount received is recorded exactly when the two accounts differ in
+                // currency (a rule may carry one it doesn't need: dropped when it posts).
+                val crosses = currencyOf[accountId] != currencyOf[toAccountId]
+                if (crosses && toAmount == null) fail("it moves money between currencies without the amount received")
+                if (!crosses && toAmount != null && !rule) fail("it has an amount received, though both accounts use the same currency")
             } else if (toAccountId != null || countAsExpense) {
                 fail("only a transfer has a destination")
             }
             val spending = type == EntryType.EXPENSE || (transfer && countAsExpense)
             val needsCategory = type == EntryType.INCOME || spending
-            if (needsCategory != (categoryId != null)) fail(if (needsCategory) "an entry has no category" else "an entry has a category it can't have")
+            if (needsCategory != (categoryId != null)) fail(if (needsCategory) "it has no category" else "it has a category it can't have")
             if (categoryId != null) {
-                val kind = categoryKinds[categoryId] ?: fail("$what refers to a category that isn't in the file")
-                if (kind != (if (type == EntryType.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE)) fail("an entry's category is of the other kind")
+                val kind = categoryKinds[categoryId] ?: fail("it has a category that isn't in the file")
+                if (kind != (if (type == EntryType.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE)) fail("its category is of the other kind")
             }
-            if (spending != (scope != null)) fail(if (spending) "spending has no scope" else "an entry has a scope it can't have")
+            if (spending != (scope != null)) fail(if (spending) "it doesn't say whether it is Personal or Family" else "it is marked Personal or Family, which only spending can be")
         }
 
-        val recurring = file.recurring.map { r ->
+        unique(file.recurring, "recurring transaction", "repeats an id used by an earlier one") { it.id }
+        val recurring = file.recurring.rows("recurring transaction") { r ->
             val type = enumOf<EntryType>(r.type, "Type")
-            if (type == EntryType.ADJUSTMENT) fail("a recurring transaction can't be an adjustment")
+            if (type == EntryType.ADJUSTMENT) fail("it can't be an adjustment")
             val scope = r.scope?.let { enumOf<ExpenseScope>(it, "Scope") }
-            checkEntry(type, r.accountId, r.toAccountId, r.countAsExpense, r.categoryId, scope, "A recurring transaction")
+            checkEntry(type, r.accountId, r.toAccountId, r.toAmount, r.countAsExpense, r.categoryId, scope, rule = true)
+            val frequency = enumOf<Frequency>(r.frequency, "Frequency")
+            val startDate = date(r.startDate, "Start date")
+            val index = r.occurrenceIndex.coerceAtLeast(0)
+            // Its dates are counted from the start: past the last one there is, nothing could go on from here.
+            if (index > MAX_OCCURRENCES || !Dates.isValid(Recurrings.occurrenceDate(startDate, frequency, index))) fail("it has come up more often than there are dates")
             Recurring(
                 id = r.id,
                 type = type,
@@ -178,10 +242,10 @@ object Backup {
                 scope = scope,
                 description = r.description.take(140),
                 notes = r.notes?.take(2000),
-                frequency = enumOf(r.frequency, "Frequency"),
-                startDate = date(r.startDate, "Start date"),
+                frequency = frequency,
+                startDate = startDate,
                 endDate = r.endDate?.let { date(it, "End date") },
-                occurrenceIndex = r.occurrenceIndex.coerceAtLeast(0),
+                occurrenceIndex = index,
                 nextOccurrence = r.nextOccurrence?.let { date(it, "Next date") },
                 isActive = r.isActive,
                 createdAt = instant(r.createdAt, "Created"),
@@ -190,21 +254,21 @@ object Backup {
         val recurringIds = recurring.map { it.id }.toSet()
 
         val seen = HashMap<String, Int>()
-        val smsKeys = HashSet<String>()
-        val transactions = file.transactions.map { t ->
+        unique(file.transactions, "transaction", "comes from the same SMS as an earlier one") { t -> t.idempotencyKey?.takeIf { it.startsWith("sms:") } }
+        unique(file.transactions, "transaction", "is an occurrence that was already posted") { t -> if (t.recurringId != null && t.occurrenceDate != null) "${t.recurringId}:${t.occurrenceDate}" else null }
+        val transactions = file.transactions.rows("transaction") { t ->
             val type = enumOf<EntryType>(t.type, "Type")
             val scope = t.scope?.let { enumOf<ExpenseScope>(it, "Scope") }
             val amount = money(t.amount, "Amount")
             if (type == EntryType.ADJUSTMENT) {
-                if (amount == 0L) fail("an adjustment is zero")
-                account(t.accountId, "A transaction")
+                if (amount == 0L) fail("the adjustment is zero")
+                account(t.accountId)
             } else {
-                if (amount <= 0) fail("an amount must be greater than zero")
-                checkEntry(type, t.accountId, t.toAccountId, t.countAsExpense, t.categoryId, scope, "A transaction")
+                if (amount <= 0) fail("the amount must be greater than zero")
+                checkEntry(type, t.accountId, t.toAccountId, t.toAmount, t.countAsExpense, t.categoryId, scope, rule = false)
             }
-            val recurringId = t.recurringId?.also { if (it !in recurringIds) fail("a transaction refers to a recurring transaction that isn't in the file") }
+            val recurringId = t.recurringId?.also { if (it !in recurringIds) fail("it was posted by a recurring transaction that isn't in the file") }
             val key = t.idempotencyKey?.takeIf { it.startsWith("sms:") }
-            if (key != null && !smsKeys.add(key)) fail("two transactions come from the same SMS")
             val base = listOf("tx", t.createdAt, t.accountId, t.type, t.amount, t.date, t.idempotencyKey.orEmpty())
             val n = seen.merge(base.joinToString("|"), 1, Int::plus)!!
             Transaction(
@@ -230,12 +294,11 @@ object Backup {
             )
         }
 
-        val checkpointKeys = HashSet<String>()
-        val checkpoints = file.balanceUpdates.map { c ->
-            account(c.accountId, "A balance update")
+        unique(file.balanceUpdates, "balance update", "comes from the same SMS as an earlier one") { it.smsKey }
+        val checkpoints = file.balanceUpdates.rows("balance update") { c ->
+            account(c.accountId)
             val source = enumOf<CheckpointSource>(c.source, "Source")
-            if ((source == CheckpointSource.SMS) != (c.messageDate != null)) fail("a balance update from an SMS has no message date")
-            if (c.smsKey != null && !checkpointKeys.add(c.smsKey)) fail("two balance updates come from the same SMS")
+            if ((source == CheckpointSource.SMS) != (c.messageDate != null)) fail("it comes from an SMS but has no message date")
             val base = listOf("cp", c.createdAt, c.accountId, c.date, c.balance, c.smsKey.orEmpty())
             val n = seen.merge(base.joinToString("|"), 1, Int::plus)!!
             Checkpoint(
@@ -254,20 +317,22 @@ object Backup {
             )
         }
 
-        val budgets = file.budgets.map { b ->
+        unique(file.budgets, "budget", "repeats the month of an earlier budget") { "${it.scope}:${it.effectiveFrom}" }
+        val budgets = file.budgets.rows("budget") { b ->
             val scope = enumOf<ExpenseScope>(b.scope, "Scope")
             val from = date(b.effectiveFrom, "Budget month")
-            if (!from.endsWith("-01")) fail("a budget doesn't start on the first of a month")
+            if (!from.endsWith("-01")) fail("it doesn't start on the first of a month")
             val amount = money(b.amount, "Budget")
-            if (amount < 0) fail("a budget is negative")
+            if (amount < 0) fail("it is negative")
             Budget(Budget.idOf(scope, from), scope, from, amount)
-        }.distinctBy { it.id }
+        }
 
-        val rates = file.exchangeRates.map { r ->
+        unique(file.exchangeRates, "exchange rate", "repeats an earlier one") { "${it.base}:${it.currency}" }
+        val rates = file.exchangeRates.rows("exchange rate") { r ->
             if (!Money.isRate(r.rate)) fail("\"${r.rate}\" is not a rate")
-            if (r.base == r.currency) fail("a rate is for the main currency")
+            if (r.base == r.currency) fail("it is for the main currency")
             Rate(Rate.idOf(currency(r.base), currency(r.currency)), r.base, r.currency, Money.normalizeRate(r.rate))
-        }.distinctBy { it.id }
+        }
 
         return LedgerData(settings, accounts, categories, transactions, checkpoints, budgets, rates, recurring)
     }
@@ -287,12 +352,60 @@ object Backup {
         return Summary(live.accounts.size, live.categories.size, live.transactions.size, live.checkpoints.size, live.budgets.size, live.rates.size, live.recurring.size)
     }
 
+    /**
+     * Rows that no longer fit together — an entry on an account that is gone
+     * counts nowhere, but a file with it in would be refused — are put right:
+     * whatever Hisab writes, it can read back.
+     */
+    private fun sound(live: LedgerData): LedgerData {
+        val accounts = live.accounts.mapTo(HashSet()) { it.id }
+        val rules = live.recurring.filter { it.accountId in accounts && (it.toAccountId == null || it.toAccountId in accounts) }
+        val ruleIds = rules.mapTo(HashSet()) { it.id }
+        val entries = live.transactions.mapNotNull { t ->
+            val from = t.accountId in accounts
+            val to = t.toAccountId == null || t.toAccountId in accounts
+            when {
+                from && to -> t
+                // Half of a transfer: what it did to the account that is still here.
+                t.type != EntryType.TRANSFER || !t.affectsBalance || (!from && !to) -> null
+                else -> Transaction(
+                    t.id, EntryType.ADJUSTMENT, if (from) -t.amount else t.toAmount ?: t.amount, t.date, t.time, t.loggedTime,
+                    accountId = if (from) t.accountId else t.toAccountId!!, description = t.description, notes = t.notes, createdAt = t.createdAt,
+                )
+            }
+        }
+        val known = live.categories.mapTo(HashSet()) { it.id }
+        val lost = (entries.filter { it.categoryId != null && it.categoryId !in known }.map { it.categoryId!! to if (it.type == EntryType.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE } +
+            rules.filter { it.categoryId != null && it.categoryId !in known }.map { it.categoryId!! to if (it.type == EntryType.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE }).toMap()
+        // Not a name that is taken: by one recovered earlier, say.
+        val taken = live.categories.mapTo(HashSet()) { it.name.trim().lowercase() }
+        val names = generateSequence(1) { it + 1 }.map { "Recovered $it" }.filter { it.lowercase() !in taken }.iterator()
+        val found = lost.entries.mapIndexed { index, (id, kind) ->
+            Category(id, names.next(), kind, if (kind == CategoryKind.EXPENSE) ExpenseScope.PERSONAL else null, sortOrder = 1000 + index, createdAt = 0)
+        }
+        return live.copy(
+            accounts = live.accounts.map { it.copy(openingDate = it.openingDate.inCalendar()) },
+            categories = live.categories + found,
+            recurring = rules,
+            transactions = entries.map { t -> t.copy(date = t.date.inCalendar(), recurringId = t.recurringId?.takeIf { it in ruleIds }) },
+            checkpoints = live.checkpoints.filter { it.accountId in accounts }.map { it.copy(date = it.date.inCalendar(), messageDate = it.messageDate?.inCalendar()) },
+        )
+    }
+
     /** Everything recorded, as a backup file (balances as of the end of `asOf`). */
-    fun write(data: LedgerData, asOf: String, exportedAt: Long, appVersion: String): String {
-        val live = data.live()
+    fun write(data: LedgerData, asOf: String, exportedAt: Long, appVersion: String): String =
+        json.encodeToString(File.serializer(), file(data, asOf, exportedAt, appVersion))
+
+    /** The same, written as it goes: years of messages as one text take more memory than a small phone has left. */
+    @OptIn(ExperimentalSerializationApi::class)
+    fun write(data: LedgerData, asOf: String, exportedAt: Long, appVersion: String, to: OutputStream) =
+        json.encodeToStream(File.serializer(), file(data, asOf, exportedAt, appVersion), to)
+
+    private fun file(data: LedgerData, asOf: String, exportedAt: Long, appVersion: String): File {
+        val live = sound(data.live())
         val ledger = Ledger(live)
         val s = live.settings
-        val file = File(
+        return File(
             format = FORMAT,
             version = VERSION,
             exportedAt = Instant.ofEpochMilli(exportedAt).toString(),
@@ -323,8 +436,11 @@ object Backup {
             budgets = live.budgets.sortedWith(compareBy({ it.scope }, { it.effectiveFrom })).map { FileBudget(it.scope.name, it.effectiveFrom, Money.decimal(it.amount)) },
             exchangeRates = live.rates.map { FileRate(it.base, it.currency, it.rate) },
         )
-        return json.encodeToString(File.serializer(), file)
     }
+
+    /** What says which file it is: the only part every version writes the same way. */
+    @Serializable
+    private data class Head(val format: String, val version: Int)
 
     @Serializable
     private data class File(

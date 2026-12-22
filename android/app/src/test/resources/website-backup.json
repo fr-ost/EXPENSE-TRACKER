@@ -1,0 +1,43 @@
+{
+  "format": "hisab-backup",
+  "version": 1,
+  "exportedAt": "2026-06-10T14:05:00.000Z",
+  "asOf": "2026-06-10",
+  "app": {"version": "4b1f0d2"},
+  "settings": {"displayName": "Rafi", "baseCurrency": "BDT", "timezone": "Asia/Dhaka", "numberFormat": "SOUTH_ASIAN", "autoLockMinutes": 15, "incomeCurrency": null, "expenseCurrency": null},
+  "accounts": [
+    {"id": "clx-bank", "name": "Dutch-Bangla Bank Savings Account 2", "type": "BANK", "currency": "BDT", "openingBalance": "123400000.00", "openingDate": "2026-05-01", "isActive": true, "icon": "landmark", "color": "blue", "sortOrder": 1, "createdAt": "2026-05-01T04:00:01.000Z", "balance": "123456789.50"},
+    {"id": "clx-cash", "name": "Cash", "type": "CASH", "currency": "BDT", "openingBalance": "1500.00", "openingDate": "2026-05-01", "isActive": true, "icon": "banknote", "color": "green", "sortOrder": 2, "createdAt": "2026-05-01T04:00:02.000Z", "balance": "23069.75"},
+    {"id": "clx-wise", "name": "Wise", "type": "OTHER", "currency": "USD", "openingBalance": "20.00", "openingDate": "2026-05-01", "isActive": true, "icon": null, "color": null, "sortOrder": 3, "createdAt": "2026-05-01T04:00:03.000Z", "balance": "100.00"},
+    {"id": "clx-old", "name": "Old wallet", "type": "MOBILE_WALLET", "currency": "BDT", "openingBalance": "0.00", "openingDate": "2026-05-01", "isActive": false, "icon": "smartphone", "color": "rose", "sortOrder": 4, "createdAt": "2026-05-01T04:00:04.000Z", "balance": "0.00"}
+  ],
+  "categories": [
+    {"id": "clx-food", "name": "Food", "kind": "EXPENSE", "defaultScope": "PERSONAL", "icon": "utensils", "color": "orange", "isArchived": false, "sortOrder": 10, "createdAt": "2026-05-01T04:00:00.000Z"},
+    {"id": "clx-home", "name": "Housing", "kind": "EXPENSE", "defaultScope": "FAMILY", "icon": "house", "color": "brown", "isArchived": false, "sortOrder": 20, "createdAt": "2026-05-01T04:00:00.000Z"},
+    {"id": "clx-bills", "name": "Bills", "kind": "EXPENSE", "defaultScope": "PERSONAL", "icon": "receipt", "color": "slate", "isArchived": false, "sortOrder": 30, "createdAt": "2026-05-01T04:00:00.000Z"},
+    {"id": "clx-pay", "name": "Salary", "kind": "INCOME", "defaultScope": null, "icon": "briefcase", "color": "green", "isArchived": false, "sortOrder": 10, "createdAt": "2026-05-01T04:00:00.000Z"},
+    {"id": "clx-free", "name": "Freelance", "kind": "INCOME", "defaultScope": null, "icon": "laptop", "color": "cyan", "isArchived": false, "sortOrder": 20, "createdAt": "2026-05-01T04:00:00.000Z"}
+  ],
+  "recurring": [
+    {"id": "clx-rent", "type": "EXPENSE", "amount": "24000.00", "accountId": "clx-bank", "toAccountId": null, "toAmount": null, "categoryId": "clx-home", "countAsExpense": false, "scope": "FAMILY", "description": "Flat rent", "notes": null, "frequency": "MONTHLY", "startDate": "2026-06-03", "endDate": null, "occurrenceIndex": 1, "nextOccurrence": "2026-07-03", "isActive": true, "createdAt": "2026-05-20T10:00:00.000Z"}
+  ],
+  "transactions": [
+    {"type": "INCOME", "amount": "92000.00", "date": "2026-06-01", "time": null, "loggedTime": null, "accountId": "clx-bank", "toAccountId": null, "toAmount": null, "categoryId": "clx-pay", "countAsExpense": false, "scope": null, "description": "Monthly salary", "notes": null, "recurringId": null, "occurrenceDate": null, "affectsBalance": true, "idempotencyKey": null, "createdAt": "2026-06-01T10:00:01.000Z"},
+    {"type": "EXPENSE", "amount": "24000.00", "date": "2026-06-03", "time": null, "loggedTime": null, "accountId": "clx-bank", "toAccountId": null, "toAmount": null, "categoryId": "clx-home", "countAsExpense": false, "scope": "FAMILY", "description": "Flat rent", "notes": null, "recurringId": "clx-rent", "occurrenceDate": "2026-06-03", "affectsBalance": true, "idempotencyKey": null, "createdAt": "2026-06-03T10:00:02.000Z"},
+    {"type": "TRANSFER", "amount": "10000.00", "date": "2026-06-04", "time": "18:20", "loggedTime": null, "accountId": "clx-bank", "toAccountId": "clx-cash", "toAmount": null, "categoryId": null, "countAsExpense": false, "scope": null, "description": "Cash from the machine", "notes": null, "recurringId": null, "occurrenceDate": null, "affectsBalance": true, "idempotencyKey": null, "createdAt": "2026-06-04T10:00:03.000Z"},
+    {"type": "EXPENSE", "amount": "1210.50", "date": "2026-06-05", "time": "11:42", "loggedTime": null, "accountId": "clx-bank", "toAccountId": null, "toAmount": null, "categoryId": "clx-bills", "countAsExpense": false, "scope": "PERSONAL", "description": "DESCO", "notes": "Your A/C ***4567 debited by BDT 1,210.50 on 05-Jun-26 at DESCO. Balance BDT 12,34,56,789.50.", "recurringId": null, "occurrenceDate": null, "affectsBalance": true, "idempotencyKey": "sms:3f1c0a5be4d27798c6aa01f2be93d4517c8e6a20:0", "createdAt": "2026-06-05T10:00:04.000Z"},
+    {"type": "EXPENSE", "amount": "640.25", "date": "2026-06-06", "time": "20:15", "loggedTime": null, "accountId": "clx-cash", "toAccountId": null, "toAmount": null, "categoryId": "clx-food", "countAsExpense": false, "scope": "PERSONAL", "description": "Dinner", "notes": null, "recurringId": null, "occurrenceDate": null, "affectsBalance": true, "idempotencyKey": null, "createdAt": "2026-06-06T10:00:05.000Z"},
+    {"type": "INCOME", "amount": "180.00", "date": "2026-06-08", "time": null, "loggedTime": null, "accountId": "clx-wise", "toAccountId": null, "toAmount": null, "categoryId": "clx-free", "countAsExpense": false, "scope": null, "description": "Design work", "notes": null, "recurringId": null, "occurrenceDate": null, "affectsBalance": true, "idempotencyKey": null, "createdAt": "2026-06-08T10:00:06.000Z"},
+    {"type": "TRANSFER", "amount": "100.00", "date": "2026-06-09", "time": "15:00", "loggedTime": null, "accountId": "clx-wise", "toAccountId": "clx-cash", "toAmount": "12210.00", "categoryId": null, "countAsExpense": false, "scope": null, "description": "Changed to taka", "notes": null, "recurringId": null, "occurrenceDate": null, "affectsBalance": true, "idempotencyKey": null, "createdAt": "2026-06-09T10:00:07.000Z"}
+  ],
+  "balanceUpdates": [
+    {"accountId": "clx-cash", "date": "2026-06-07", "time": "21:10", "loggedTime": null, "balance": "10859.75", "source": "MANUAL", "note": "Counted at home", "smsKey": null, "messageDate": null, "messageTime": null, "createdAt": "2026-06-07T15:10:00.000Z"}
+  ],
+  "budgets": [
+    {"scope": "FAMILY", "effectiveFrom": "2026-06-01", "amount": "45000.00"},
+    {"scope": "PERSONAL", "effectiveFrom": "2026-06-01", "amount": "30000.00"}
+  ],
+  "exchangeRates": [
+    {"base": "BDT", "currency": "USD", "rate": "122.1"}
+  ]
+}
