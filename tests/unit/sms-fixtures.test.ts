@@ -107,7 +107,7 @@ const matches = (fixture: unknown, name: string) =>
 it("the port is tested against what the reader makes of every message", async () => {
   const cases = messages.flatMap((text) =>
     arrivals.map((receivedAt) => {
-      const { text: _, provider, otherProvider, ...read } = parseSms(text, { today, receivedAt });
+      const { provider, otherProvider, ...read } = parseSms(text, { today, receivedAt });
       const { direction, channel, amount, currency, fee, balance, balanceCurrency, limit, ...rest } = read;
       return {
         text,
@@ -117,6 +117,7 @@ it("the port is tested against what the reader makes of every message", async ()
           provider: provider?.id ?? null,
           otherProvider: otherProvider?.id ?? null,
           ...rest,
+          text: undefined, // It stands above.
         },
       };
     }),
