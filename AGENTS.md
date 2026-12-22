@@ -109,7 +109,13 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   transaction and deleted with it (`deleteTransaction`): on add, on a repeat
   of a message added earlier ("exists", or `saveSmsBalances`), or when a
   flagged duplicate is confirmed with `sameAs` (the recorded transaction takes
-  the message's key, date and time). Card limits are never balances.
+  the message's key, date and time). Card limits are never balances, nor is a
+  minimum, loan, bonus or previous balance (`other_balance`).
+  A message is a verification code only when it hands one over (`givesCode`):
+  the number is right beside the code's name, or a one-time code is spoken of,
+  no money has moved yet and there is a number that is nothing else. Safety
+  warnings ("Never share your OTP") are left out of the reading, and a message
+  that speaks of a one-time code in any other way is never certain.
   Add new message formats as parser tests first (`tests/unit/sms-parse.test.ts`).
 - Automatic SMS import from a linked phone (server side): a `Device` hands
   bank and wallet messages to `POST /api/devices/inbox` (`deviceAuthed()`:
@@ -143,7 +149,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   import rules. When a website rule changes, change the port and its tests;
   the SMS fixtures (`android/core/src/test/resources/sms-*.json`) are made by
   running the website's own reader over its test messages — regenerate them
-  rather than editing them by hand.
+  (`npx vitest run tests/unit/sms-fixtures.test.ts -u`) rather than editing
+  them by hand. That test fails while they are out of date.
 - On the phone every record is `Synced` (stable id, `updatedAt` from
   `SyncClock`, device, `deleted` tombstone); edits go through `Edits` and are
   stamped by `Repository.commit`. Ids that must agree across phones are

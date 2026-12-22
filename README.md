@@ -306,7 +306,7 @@ Open **Import SMS**, paste one message or several (blank lines or one per line s
 
 With **Add automatically when certain** on, messages that clearly match one of your accounts are added as soon as you paste them (with Undo). Anything uncertain waits for a quick review with the normal transaction fields.
 
-The same message is never added twice (on any device), and a message that looks like something already recorded — typed in by hand, or the other side of a transfer imported from the other bank's SMS — is flagged instead of added. OTPs, adverts, failed transactions and reminders are skipped.
+The same message is never added twice (on any device), and a message that looks like something already recorded — typed in by hand, or the other side of a transfer imported from the other bank's SMS — is flagged instead of added. OTPs, adverts, failed transactions and reminders are skipped; a safety note under an alert ("Never share your OTP or PIN") changes nothing about it.
 
 ### Balances from SMS
 
@@ -314,7 +314,7 @@ bKash, Nagad and most bank alerts end with the balance after the transaction. Ad
 
 - A message added before (even before balances were read) records its balance when pasted again.
 - A message flagged as already recorded — typed in by hand earlier — offers **It's the same one**: the SMS is linked to that transaction (which takes the SMS's date and time) and sets the balance, without counting it twice.
-- A card's available limit is never taken as a balance, a balance in another currency is ignored, and a message older than the account's latest balance only fills in history. Undo removes the balance a message set.
+- A card's available limit is never taken as a balance, and neither is a minimum, loan, bonus or previous balance. A balance in another currency is ignored, and a message older than the account's latest balance only fills in history. Undo removes the balance a message set.
 
 Works with bKash, Nagad, Rocket, Upay and alerts from Bangladeshi banks and cards (DBBL, City, BRAC, EBL, Islami Bank, Standard Chartered and about 40 more), in English or Bengali. The original message is kept in the transaction's notes.
 

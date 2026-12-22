@@ -84,6 +84,9 @@ object SmsParser {
             .trim()
     }
 
+    /** A pattern with Bangla in it: NFKC, which the text went through, writes "য়" and "ড়" as two characters each. */
+    private fun bangla(pattern: String) = Regex("(?i)" + Normalizer.normalize(pattern, Normalizer.Form.NFKC))
+
     // ---- Amounts -------------------------------------------------------------
 
     private val CURRENCY_ALIASES = listOf(
@@ -109,12 +112,30 @@ object SmsParser {
         return CURRENCY_ALIASES.firstOrNull { it.first == lower }?.second ?: "BDT"
     }
 
-    private enum class Label { AMOUNT, BALANCE, LIMIT, FEE, CASHBACK, DUE }
+    private enum class Label { AMOUNT, BALANCE, OTHER_BALANCE, LIMIT, FEE, CASHBACK, DUE }
 
     private data class AmountMatch(val value: Long, val currency: String, val index: Int, val end: Int, val label: Label)
 
+    /** "… balance", "… bal is", "… ব্যালেন্স:", up to the figure. */
+    private const val BALANCE_END =
+        """(?:\bbal(?:ance)?(?![A-Za-z])|ব্যালেন্স)(?: (?:is|was|of|now|at|least|above|to|be|should|must|required|needed|requirement|maintained))* ?[:=ঃ(-]? ?$"""
+
+    /** What an account should hold: "please maintain minimum balance Tk 1,000", "min. bal" (but "it took 5 min. Balance Tk 1,000" is what it does). */
+    private val WANTED_BALANCE = bangla(
+        """(?:(?:(?<![A-Za-z])(?:minimum|maximum|average|required|sufficient|maintain(?:ing|ed)?|keep(?:ing)?|ensure|below)(?![A-Za-z])|ন্যূনতম|নূন্যতম|সর্বনিম্ন|মিনিমাম|(?<![ঀ-৿])গড়(?![ঀ-৿])|প্রয়োজনীয়|পর্যাপ্ত)(?:(?!\b(?:bal|avl)|ব্যালেন্স)[^\d:!?।]){0,30}?""" +
+            """|(?<![A-Za-z]|\d ?)(?:min|max|avg)\.?(?: ?(?:monthly|daily|avg\.?|average|req(?:uired|d)?\.?|a/c|acc(?:oun)?t)){0,2} ?)$BALANCE_END""",
+    )
+
+    /** Another balance than what it holds now: "loan balance", "bonus balance", "previous balance" (but "debited for loan EMI Bal BDT 1,000" is the account's). */
+    private val OTHER_BALANCE = bangla(
+        """(?:(?<![A-Za-z])(?:(?<!\b(?:for|against|towards|as|by) (?:(?:home|car|personal|monthly|loan) )?)(?:loan|emi|dps|fdr|scheme)|outstanding|principal|due|previous|prev\.?|opening|old|bonus|rewards?|points?|coupon|voucher|cash ?-?back|statement|hold|blocked|lien)""" +
+            """|(?:লোন|ঋণ)(?:ের)?|বোনাস|রিওয়ার্ড|পয়েন্ট|কুপন|আগের|পূর্বের|পূর্ববর্তী|বকেয়া)(?: (?:a/c|acc(?:oun)?t|points?))? $BALANCE_END""",
+    )
+
     /** Words right before an amount that say what it is. */
     private val LABELS = listOf(
+        WANTED_BALANCE to Label.OTHER_BALANCE,
+        OTHER_BALANCE to Label.OTHER_BALANCE,
         Regex("""(?i)(?:\bbal(?:ance)?|\bavl\.?\s*bal\w*|ব্যালেন্স)\s*(?:is|was|of|now)?\s*[:=-]?\s*$""") to Label.BALANCE,
         Regex("""(?i)(?:\b(?:available|avl\.?|credit)\s+limit|\blimit)\s*(?:is|was|of|now)?\s*[:=-]?\s*$""") to Label.LIMIT,
         Regex("""(?i)\b(?:fee|fees|charge|charges|service\s+charge|vat|commission)\s*(?:is|of|amount)?\s*[:=-]?\s*$""") to Label.FEE,
@@ -122,14 +143,29 @@ object SmsParser {
         Regex("""(?i)\b(?:due|payable|outstanding|min(?:imum)?\.?\s*(?:amount\s*)?due)\s*(?:is|of)?\s*[:=-]?\s*$""") to Label.DUE,
     )
 
-    private val CLAUSE = Regex("""[\n;]|[.,](?!\d)""")
+    private val CLAUSE = Regex("""(?i)[\n;]|,(?!\d)|(?<!\b(?:min|max|avg|prev))\.(?!\d)""")
 
     private fun labelBefore(text: String, index: Int): Label {
-        val window = text.substring(maxOf(0, index - 36), index)
+        val window = text.substring(maxOf(0, index - 72), index)
         // Only the current clause counts ("… successful. Balance Tk 12" labels 12, not the first amount).
         val clause = window.split(CLAUSE).last()
         for ((pattern, label) in LABELS) if (pattern.containsMatchIn(clause)) return label
         return Label.AMOUNT
+    }
+
+    /** "A balance of Tk 1,000 is required", "ব্যালেন্স ১,০০০ টাকা রাখুন" */
+    private val REQUIRED =
+        bangla("""^(?: টাকা)? (?:(?:is|must|should|to) (?:be )?(?:required|needed|maintained|kept)(?![A-Za-z])|(?:রাখুন|রাখতে|থাকতে|প্রয়োজন)(?![ঀ-৿]))""")
+
+    /** "For not maintaining minimum balance BDT 230 has been debited": no balance at all. */
+    private val TAKEN = Regex("""(?i)^ (?:has|have|is|was) (?:been )?(?:debited|deducted|charged)\b""")
+
+    /** What a figure is, by the words before it and, where they aren't enough, after it. */
+    private fun labelOf(text: String, index: Int, end: Int): Label {
+        val label = labelBefore(text, index)
+        if (label == Label.BALANCE && REQUIRED.containsMatchIn(text.substring(end))) return Label.OTHER_BALANCE
+        if (label == Label.OTHER_BALANCE && TAKEN.containsMatchIn(text.substring(end))) return Label.AMOUNT
+        return label
     }
 
     private fun toMoney(raw: String): Long? = Money.parse(raw.replace(",", ""))
@@ -139,7 +175,7 @@ object SmsParser {
         fun add(index: Int, end: Int, rawNumber: String, currencyToken: String, labelIndex: Int) {
             val value = toMoney(rawNumber) ?: return
             if (found.any { index < it.end && end > it.index }) return
-            found += AmountMatch(value, currencyCode(currencyToken), index, end, labelBefore(text, labelIndex))
+            found += AmountMatch(value, currencyCode(currencyToken), index, end, labelOf(text, labelIndex, end))
         }
         for (m in CURRENCY_FIRST.findAll(text)) add(m.range.first, m.range.last + 1, m.groupValues[2], m.groupValues[1], m.range.first)
         for (m in CURRENCY_LAST.findAll(text)) add(m.range.first, m.range.last + 1, m.groupValues[1], m.groupValues[2], m.range.first)
@@ -148,7 +184,7 @@ object SmsParser {
 
     /** A balance without a currency, e.g. "Avl Bal: 12,345.67" (never a date or time after it). */
     private val UNANCHORED_BALANCE =
-        Regex("""(?i)(?:\bbal(?:ance)?|\bavl\.?\s*bal\w*|ব্যালেন্স)\s*(?:is|was|of|now)?\s*[:=-]?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![\d:/-])""")
+        Regex("""(?i)((?:\bbal(?:ance)?|\bavl\.?\s*bal\w*|ব্যালেন্স)\s*(?:is|was|of|now)?)\s*[:=-]?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![\d:/-])""")
 
     /** Amount without a currency, e.g. "debited by 500.00" or "Amount: 500". */
     private val UNANCHORED_AMOUNT =
@@ -343,7 +379,7 @@ object SmsParser {
     )
 
     private val NOT_A_NAME =
-        Regex("""(?i)^(?:your|ur|you|the|a\/c|acc(?:oun)?t|card|wallet|bank|atm|agent|mobile|account|tk|bdt|taka)\b|^\d{1,2}[/.:-]\d{1,2}|^\d{1,2}\s*(?:am|pm)\b|^\d{1,2}(?:st|nd|rd|th)?\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)""")
+        Regex("""(?i)^(?:your(?:self)?|ur|you|any(?:one|body)|others|the|a\/c|acc(?:oun)?t|card|wallet|bank|atm|agent|mobile|account|tk|bdt|taka)\b|^\d{1,2}[/.:-]\d{1,2}|^\d{1,2}\s*(?:am|pm)\b|^\d{1,2}(?:st|nd|rd|th)?\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)""")
     private val DOMAIN = Regex("""(?i)^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|co|app|bd|xyz)$""")
 
     /** "DARAZ BD" → "Daraz BD", "NETFLIX.COM" → "netflix.com"; short words stay as written (KFC, BD). */
@@ -373,7 +409,118 @@ object SmsParser {
 
     // ---- Messages that aren't transactions -------------------------------------
 
-    private val OTP = Regex("""(?i)\b(?:otp|one[\s-]?time\s*(?:pass(?:word|code)?|pin|code)|verification\s*code|security\s*code|passcode|auth(?:entication)?\s*code)\b""")
+    private const val ONE_TIME_CODE =
+        """(?:otp|one[ -]?time[ -]?(?:pass(?:word|code)?|pin|code)|(?:verification|confirmation|security|secret|activation|authentication|login) ?code|passcode)"""
+
+    /** What a code is called that is nothing else, when its number is right beside it. */
+    private const val SURE_NAME = """(?:(?<![A-Za-z])(?:$ONE_TIME_CODE|password|pin|tac)s?(?![A-Za-z])|ওটিপি|ভেরিফিকেশন কোড|পাসওয়ার্ড|পিন)"""
+
+    /** "Your bKash code", "ব্যাংক কোড": a code to enter, or a shop's, a customer's, a voucher's. */
+    private const val SOME_CODE =
+        """(?:(?<![A-Za-z])(?:(?:your|use|enter|this|the|bkash|nagad|rocket|upay|bank|withdrawal) (?:(?!approval|ref|tra|order|book|bill|cust|cons|merch|branch|agent|promo|coupon|voucher|meter|qr|bar|swift)[a-z\d-]+ ){0,3}|(?<![A-Za-z][ -]?))codes?(?![A-Za-z])""" +
+            """|(?<!(?:অনুমোদন|রেফারেন্স|অর্ডার|বিলার|গ্রাহক|কাস্টমার|মার্চেন্ট|শাখা|ব্রাঞ্চ|এজেন্ট|প্রোমো|কুপন|ভাউচার|মিটার|কিউআর|বার) ?)কোড)"""
+
+    /** Numbers that are no code: they are something else, or say that they are. */
+    private val OTHER_NUMBERS = listOf(CURRENCY_FIRST, CURRENCY_LAST) + listOf(
+        // 28/09/2026, 28-09-26, 14:05, 48,750.00
+        """\d+(?:[/.:,]\d+)+|(?<!\d)\d{1,4}-\d{1,2}-\d{2,4}(?!\d)""",
+        // 28-SEP-26, 28 Sep 2026, ২৮ সেপ্টেম্বর ২০২৬, Sep 28, 2026, September 2026
+        """(?<!\d)\d{1,2}(?:st|nd|rd|th)?[ -]?(?:$MONTH|[ঀ-৿]+)[ ,'-]{0,2}(?:20)?\d\d(?!\d)|(?<![A-Za-z])$MONTH(?: ?\d{1,2}(?:st|nd|rd|th)?,?)? ?20\d\d(?!\d)""",
+        // ***4567, 1501XXXX3001, 01712345678
+        """(?<![\dx*•])[\dx*•]*[x*•]{2}[\dx*•.-]*\d|(?<!\d)\d{9,}""",
+        // Ref No: 482913, Approval code 482913 (but "your authorization code" is one)
+        """(?<![A-Za-z])(?:ref(?:erence)?|trace|rrn|stan|approval|(?<!your )auth(?:ori[sz]ation)?|invoice)\.?(?: ?(?:no|id|number|code))?\.?(?: is)?[ :.#-]{0,3}[a-z\d-]*\d""",
+        // TrxID BIR7ZX2T1B, Merchant ID: 4829130, Card No. 4567
+        """(?<![A-Za-z])(?:trx|txn|trans(?:action)?|card|a/c|acc(?:oun)?t|merchant|terminal|order|bill(?:er)?|cust(?:omer)?|agent)\.? ?(?:no|id|number)\.?(?: is)?[ :.#-]{0,3}[a-z\d-]*\d""",
+        // card ending 4567, A/C 12345678 (six digits after "for your card:" are a code)
+        """(?<![A-Za-z])(?:card|a/c|acc(?:oun)?t|ending(?: (?:with|in))?)[ :.#-]{0,3}(?:\d{7,}|\d{3,4})(?!\d)""",
+        // Remittance BDT 25,000.00 credited … PIN: 48291300
+        """(?:remit|western union|moneygram|xpress)[^\n]{0,120}?(?<![A-Za-z])pin(?: ?(?:no|number|code))?\.?(?: is)?[ :.#-]{0,3}\d+""",
+        // Bal: 48750, call us at 16234
+        """(?<![A-Za-z])(?:bal(?:ance)?|amount|amt|limit)(?: is)?[ :=.-]{0,3}\d+""",
+        """(?:(?<![A-Za-z])(?:call|dial|contact|help ?line|hotline)(?: us)?(?: (?:no|number))?\.?(?: (?:at|on|is))?|কল করুন|হেল্পলাইন|হটলাইন)[ :.ঃ\n-]{0,3}\d+""",
+    ).map(::bangla)
+
+    /** "482913", "482 913", "4 8 2 9 1 3" */
+    private const val CODE_NUMBER = """(?<!\d)(?:\d{4,8}|\d{3}[ -]\d{3}|\d\d \d\d \d\d|\d(?:[ -]\d){3,7})(?!\d)"""
+    private val LEFT_OVER = Regex(CODE_NUMBER)
+
+    /** The number of what is called `name`, right beside it or in the same sentence. */
+    private fun given(name: String): List<Regex> = listOf(
+        // "OTP 482913", "your code is: 482913", "ওটিপি হলো ৪৮২৯১৩"
+        """$name(?:টি)?["'”’)\]]?(?: ?(?:code|no\.?|number|নম্বর))?(?:(?: ?(?:is|are|হলো|হল|হচ্ছে|হিসেবে|[:=ঃ#*>|→–-]))+\s?| ?)["'“‘(\[<*]?$CODE_NUMBER""",
+        // "482913 is your bKash verification code", "৪৮২৯১৩ আপনার ওটিপি"
+        """$CODE_NUMBER["'”’)\]>*]? ?[:–-]? ?(?:(?:is|as|হলো|হল|হচ্ছে) (?:(?:your|ur|the|an?|আপনার) )?|your |আপনার )""" +
+            """(?:(?!(?:by|for|with|to|verified|approved|paid) )(?:ltd\.|[^\s.,;!?।¤]+) ){0,4}?$name""",
+        // "Your OTP for the payment of … to STAR TECH LTD. is 482913", in one sentence
+        """$name["'”’)\]]?(?: (?:code|request))? (?:for|to(?! any)|of|from|against|(?:is )?valid|\()""" +
+            """(?:[^.!?।;\n]|\.(?! )|\.(?= (?:\d|is ))|(?<=\b(?:no|ltd|co|pvt|md|mrs?|dr|txn|trx|[a-z]))\.){0,120}?(?: ?(?:is|[:=]))+ ?$CODE_NUMBER""",
+    ).map(::bangla)
+    private val SURE_CODES = given(SURE_NAME)
+    private val SOME_CODES = given(SOME_CODE)
+
+    /** "Enter 482913 to confirm", "৪৮২৯১৩ লিখুন" */
+    private val TYPED = bangla("""(?<![A-Za-z])(?:enter|type|input|submit|use) $CODE_NUMBER|$CODE_NUMBER (?:লিখুন|দিন|টাইপ|ব্যবহার)""")
+
+    /** "482913. Do not share your OTP", "<#> 482913 …" (but not "16247: You have received …", a wallet's own number) */
+    private val LEADING = Regex("""^(?:<#> ?)?["'(\[]?(?!16\d{3}(?!\d))$CODE_NUMBER""")
+
+    /** "Do not share this code": the one in the message, wherever it stands. */
+    private val THIS_CODE = bangla("""(?<![A-Za-z])this (?:[a-z\d-]+ )?(?:otp|code|passcode|password|pin)(?![A-Za-z])|এই (?:ওটিপি|কোড|পাসওয়ার্ড|পিন)|(?:ওটিপি|কোড)টি""")
+
+    /** What a safety warning is about … */
+    private val SECRET = bangla("""(?<![A-Za-z])(?:otp|pin|cvv|cvc|password|passcode|code)s?(?![A-Za-z])|ওটিপি|পাসওয়ার্ড|পিন|কোড""")
+
+    /** … and how it sounds: "never share", "do not disclose", "keep it secret", "beware of fraudsters". */
+    private val WARNING = bangla(
+        """(?<![A-Za-z])(?:never|not|dont|no ?one|nobody|any ?one|anybody|others|keep|protect|secure|beware|careful|secret|confidential|frauds?(?:ters?|ulent)?|scam(?:mer)?s?|shar(?:e|ing)|disclos(?:e|ing)|reveal)(?![A-Za-z])|n['’]t(?![A-Za-z])""" +
+            """|কাউকে|কারো|কারও|কখনো|কখনও|বেন না|গোপন|সতর্ক|সাবধান|প্রতার|শেয়ার""",
+    )
+    private const val WARNING_START = """(?<![A-Za-z])(?:please|pls|never|do not|don['’]?t|no ?one|nobody|keep|protect|beware)(?![A-Za-z])"""
+
+    /** A sentence, or the part of one before a warning that follows without a full stop: "… at 14:05 Never share your PIN". */
+    private val SENTENCE = Regex("""(?i)[^.!?।\n\d]*\d(?:(?!$WARNING_START)[^.!?।\n])*(?=$WARNING_START)|[^.!?।\n]+[.!?।]*""")
+    private val FIGURE = Regex("""(?i)\d(?!\d*[ -]?digit)""")
+
+    /**
+     * The message without its safety warnings, which say nothing about the
+     * transaction: "Never share your ATM PIN or OTP with anyone" is no cash
+     * withdrawal, and nobody called "anyone" was paid. A sentence with a figure in
+     * it stays, and so does one that says why something failed.
+     */
+    private fun withoutWarnings(text: String): String {
+        fun isWarning(sentence: String) =
+            SECRET.containsMatchIn(sentence) && WARNING.containsMatchIn(sentence) && !FAILED.containsMatchIn(sentence) && !FIGURE.containsMatchIn(sentence)
+        return SENTENCE.replace(text) { if (isWarning(it.value)) "" else it.value }.trim()
+    }
+
+    private fun sentencesOf(text: String): Sequence<String> = SENTENCE.findAll(text).map { it.value }
+
+    private val CODE_SPOKEN_OF = bangla("""(?<![A-Za-z])${ONE_TIME_CODE}s?(?![A-Za-z])|ওটিপি|ভেরিফিকেশন কোড""")
+
+    /** Is a one-time code spoken of, other than to warn? "An OTP has been sent for your transfer of BDT 5,000": no money has moved yet. */
+    private fun speaksOfCode(text: String): Boolean = sentencesOf(text).any { CODE_SPOKEN_OF.containsMatchIn(it) && !WARNING.containsMatchIn(it) }
+
+    /** Signs that the money has moved. A code is asked for before it does. */
+    private val MOVED = bangla(
+        """(?<![A-Za-z])(?:(?<!(?:be|being|not) )(?:debited|credited|deducted|withdrawn|charged|purchased|spent|paid|deposited|transferred|recharged|refunded|verified|authenticated|approved|done)|successful(?:ly)?|completed|bal(?:ance)?|trx ?id|(?:received|sent) ¤)(?![A-Za-z])|¤ (?:(?:has|have|was|is) (?:been )?)?(?:received|sent)(?![A-Za-z])""" +
+            """|(?:পেমেন্ট|ট্রান্সফার|রিচার্জ|লেনদেন|জমা|ডেবিট|ক্রেডিট|উত্তোলন|পরিশোধ|কর্তন|খরচ)(?:টি)?(?: করা| সম্পন্ন)? হয়েছে|পেয়েছেন|পাঠিয়েছেন|সফল|ব্যালেন্স""",
+    )
+
+    /**
+     * Does the message hand over a code? It does when the number of one is right
+     * beside its name. It also does when a one-time code is spoken of, other than
+     * to warn, and there is a number that is nothing else, however that is worded —
+     * unless money has moved: "BDT 500.00 paid at SHOP 4829, verified by OTP".
+     */
+    private fun givesCode(text: String): Boolean {
+        val rest = OTHER_NUMBERS.fold(text) { left, pattern -> left.replace(pattern, "¤") }
+        if (!LEFT_OVER.containsMatchIn(rest)) return false
+        fun holds(pattern: Regex) = pattern.containsMatchIn(rest)
+        if (SURE_CODES.any(::holds)) return true
+        return !holds(MOVED) && (SOME_CODES.any(::holds) || holds(TYPED) || (holds(LEADING) && holds(SECRET)) || holds(THIS_CODE) || speaksOfCode(rest))
+    }
+
     private val FAILED = Regex("""(?i)\b(?:failed|unsuccessful|declined|insufficient|not\s+successful|could\s*n[o']t|rejected|unable\s+to)\b""")
     private val REFUNDED = Regex("""(?i)\brefund|\breversed|\bcredited\b""")
     private val REMINDER =
@@ -385,7 +532,6 @@ object SmsParser {
         Regex("""(?i)\b(?:debited|credited|received|you\s+have\s+sent|send\s+money|cash\s*-?\s*(?:out|in)|withdrawn|trx\s*id|txn\s*id|trxid|txnid|purchase\s+of|spent|charged|payment\s+(?:of\s+)?(?:tk|bdt)?\s*[\d,.]+[^.]{0,40}successful)\b""")
 
     private fun ignoreReason(text: String, hasAmount: Boolean): IgnoreReason? {
-        if (OTP.containsMatchIn(text)) return IgnoreReason.OTP
         if (FAILED.containsMatchIn(text) && !REFUNDED.containsMatchIn(text)) return IgnoreReason.FAILED
         if (REMINDER.containsMatchIn(text) && !DONE.containsMatchIn(text)) return IgnoreReason.REMINDER
         if (PROMO_MARKERS.findAll(text).count() >= 2 && !COMPLETED.containsMatchIn(text)) return IgnoreReason.PROMO
@@ -463,7 +609,8 @@ object SmsParser {
      * and times a message that states neither.
      */
     fun parse(input: String, today: String, receivedAt: ReceivedAt? = null): ParsedSms {
-        val text = normalize(input)
+        val whole = normalize(input)
+        val text = withoutWarnings(whole)
         val amounts = findAmounts(text)
         val channel = detectChannel(text)
         // In a "you got cashback" alert, the cashback is the transaction.
@@ -492,14 +639,17 @@ object SmsParser {
         var balance: Pair<Long, String>? = reported(Label.BALANCE)?.let { it.value to it.currency }
         if (balance == null) {
             // "Bal: 12,345.67" — the message's own currency.
-            val bare = UNANCHORED_BALANCE.find(text)
-            val value = bare?.let { toMoney(it.groupValues[1]) }
+            val bare = UNANCHORED_BALANCE.findAll(text).firstOrNull { labelOf(text, it.range.first + it.groupValues[1].length, it.range.last + 1) != Label.OTHER_BALANCE }
+            val value = bare?.let { toMoney(it.groupValues[2]) }
             if (value != null) balance = value to (currency ?: "BDT")
         }
         val limit = reported(Label.LIMIT)?.value
 
         val (direction, margin) = detectDirection(text, amountIndex)
-        val (provider, otherProvider) = Providers.detect(text)
+        val named = Providers.detect(text)
+        // A warning may be all that names the bank ("Never share your City Bank PIN"), but it is never about the other side.
+        val provider = named.first ?: Providers.detect(whole).first
+        val otherProvider = named.second.takeIf { it != provider }
         val (accountDigits, counterpartyDigits) = findAccountDigits(text, provider?.kind == io.github.fr_ost.hisab.core.AccountType.MOBILE_WALLET)
         val counterparty = findCounterparty(text, direction)
         val reference = REFERENCE.find(text)?.groupValues?.get(1)
@@ -508,10 +658,11 @@ object SmsParser {
         val date = stated ?: receivedAt?.date
         val time = findTime(text) ?: if (receivedAt != null && date == receivedAt.date) receivedAt.time else null
         val isCard = CARD.containsMatchIn(text)
-        val ignored = ignoreReason(text, amount != null)
+        val ignored = if (givesCode(whole)) IgnoreReason.OTP else ignoreReason(text, amount != null)
 
         val confidence = when {
-            ignored == null && amount != null && anchored && direction != null && margin >= 3 && date != null && (provider != null || accountDigits != null) -> Confidence.HIGH
+            ignored == null && amount != null && anchored && direction != null && margin >= 3 && date != null && (provider != null || accountDigits != null) &&
+                !speaksOfCode(text) -> Confidence.HIGH
             ignored == null && amount != null && direction != null -> Confidence.MEDIUM
             else -> Confidence.LOW
         }

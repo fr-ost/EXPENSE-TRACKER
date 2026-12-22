@@ -98,6 +98,9 @@ export function normalizeSmsText(text: string): string {
     .trim();
 }
 
+/** A pattern with Bangla in it: NFKC, which the text went through, writes "য়" and "ড়" as two characters each. */
+const bangla = (pattern: string, flags = "i") => new RegExp(pattern.normalize("NFKC"), flags);
+
 // ---------------------------------------------------------------------------
 // Amounts
 // ---------------------------------------------------------------------------
@@ -142,7 +145,7 @@ function currencyCode(token: string): string {
   return CURRENCY_ALIASES.find(([alias]) => alias === lower)?.[1] ?? "BDT";
 }
 
-type AmountLabel = "amount" | "balance" | "limit" | "fee" | "cashback" | "due";
+type AmountLabel = "amount" | "balance" | "other_balance" | "limit" | "fee" | "cashback" | "due";
 
 interface AmountMatch {
   value: Money;
@@ -152,8 +155,24 @@ interface AmountMatch {
   label: AmountLabel;
 }
 
+/** "… balance", "… bal is", "… ব্যালেন্স:", up to the figure. */
+const BALANCE_END = String.raw`(?:\bbal(?:ance)?(?![A-Za-z])|ব্যালেন্স)(?: (?:is|was|of|now|at|least|above|to|be|should|must|required|needed|requirement|maintained))* ?[:=ঃ(-]? ?$`;
+
+/** What an account should hold: "please maintain minimum balance Tk 1,000", "min. bal" (but "it took 5 min. Balance Tk 1,000" is what it does). */
+const WANTED_BALANCE = bangla(
+  String.raw`(?:(?:(?<![A-Za-z])(?:minimum|maximum|average|required|sufficient|maintain(?:ing|ed)?|keep(?:ing)?|ensure|below)(?![A-Za-z])|ন্যূনতম|নূন্যতম|সর্বনিম্ন|মিনিমাম|(?<![ঀ-৿])গড়(?![ঀ-৿])|প্রয়োজনীয়|পর্যাপ্ত)(?:(?!\b(?:bal|avl)|ব্যালেন্স)[^\d:!?।]){0,30}?` +
+    String.raw`|(?<![A-Za-z]|\d ?)(?:min|max|avg)\.?(?: ?(?:monthly|daily|avg\.?|average|req(?:uired|d)?\.?|a/c|acc(?:oun)?t)){0,2} ?)${BALANCE_END}`,
+);
+/** Another balance than what it holds now: "loan balance", "bonus balance", "previous balance" (but "debited for loan EMI Bal BDT 1,000" is the account's). */
+const OTHER_BALANCE = bangla(
+  String.raw`(?:(?<![A-Za-z])(?:(?<!\b(?:for|against|towards|as|by) (?:(?:home|car|personal|monthly|loan) )?)(?:loan|emi|dps|fdr|scheme)|outstanding|principal|due|previous|prev\.?|opening|old|bonus|rewards?|points?|coupon|voucher|cash ?-?back|statement|hold|blocked|lien)` +
+    String.raw`|(?:লোন|ঋণ)(?:ের)?|বোনাস|রিওয়ার্ড|পয়েন্ট|কুপন|আগের|পূর্বের|পূর্ববর্তী|বকেয়া)(?: (?:a/c|acc(?:oun)?t|points?))? ${BALANCE_END}`,
+);
+
 /** Words right before an amount that say what it is. */
 const LABELS: Array<[RegExp, AmountLabel]> = [
+  [WANTED_BALANCE, "other_balance"],
+  [OTHER_BALANCE, "other_balance"],
   [/(?:\bbal(?:ance)?|\bavl\.?\s*bal\w*|ব্যালেন্স)\s*(?:is|was|of|now)?\s*[:=-]?\s*$/i, "balance"],
   [/(?:\b(?:available|avl\.?|credit)\s+limit|\blimit)\s*(?:is|was|of|now)?\s*[:=-]?\s*$/i, "limit"],
   [/\b(?:fee|fees|charge|charges|service\s+charge|vat|commission)\s*(?:is|of|amount)?\s*[:=-]?\s*$/i, "fee"],
@@ -162,11 +181,24 @@ const LABELS: Array<[RegExp, AmountLabel]> = [
 ];
 
 function labelBefore(text: string, index: number): AmountLabel {
-  const window = text.slice(Math.max(0, index - 36), index);
+  const window = text.slice(Math.max(0, index - 72), index);
   // Only the current clause counts ("… successful. Balance Tk 12" labels 12, not the first amount).
-  const clause = window.split(/[\n;]|[.,](?!\d)/).pop() ?? "";
+  const clause = window.split(/[\n;]|,(?!\d)|(?<!\b(?:min|max|avg|prev))\.(?!\d)/i).pop() ?? "";
   for (const [pattern, label] of LABELS) if (pattern.test(clause)) return label;
   return "amount";
+}
+
+/** "A balance of Tk 1,000 is required", "ব্যালেন্স ১,০০০ টাকা রাখুন" */
+const REQUIRED = bangla(String.raw`^(?: টাকা)? (?:(?:is|must|should|to) (?:be )?(?:required|needed|maintained|kept)(?![A-Za-z])|(?:রাখুন|রাখতে|থাকতে|প্রয়োজন)(?![ঀ-৿]))`);
+/** "For not maintaining minimum balance BDT 230 has been debited": no balance at all. */
+const TAKEN = /^ (?:has|have|is|was) (?:been )?(?:debited|deducted|charged)\b/i;
+
+/** What a figure is, by the words before it and, where they aren't enough, after it. */
+function labelOf(text: string, index: number, end: number): AmountLabel {
+  const label = labelBefore(text, index);
+  if (label === "balance" && REQUIRED.test(text.slice(end))) return "other_balance";
+  if (label === "other_balance" && TAKEN.test(text.slice(end))) return "amount";
+  return label;
 }
 
 function toMoney(raw: string): Money | null {
@@ -183,7 +215,7 @@ function findAmounts(text: string): AmountMatch[] {
   const add = (index: number, end: number, rawNumber: string, currencyToken: string, labelIndex: number) => {
     const value = toMoney(rawNumber);
     if (!value || found.some((m) => index < m.end && end > m.index)) return;
-    found.push({ value, currency: currencyCode(currencyToken), index, end, label: labelBefore(text, labelIndex) });
+    found.push({ value, currency: currencyCode(currencyToken), index, end, label: labelOf(text, labelIndex, end) });
   };
   for (const match of text.matchAll(CURRENCY_FIRST)) {
     add(match.index, match.index + match[0].length, match[2], match[1], match.index);
@@ -196,7 +228,7 @@ function findAmounts(text: string): AmountMatch[] {
 
 /** A balance without a currency, e.g. "Avl Bal: 12,345.67" (never a date or time after it). */
 const UNANCHORED_BALANCE =
-  /(?:\bbal(?:ance)?|\bavl\.?\s*bal\w*|ব্যালেন্স)\s*(?:is|was|of|now)?\s*[:=-]?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![\d:/-])/i;
+  /((?:\bbal(?:ance)?|\bavl\.?\s*bal\w*|ব্যালেন্স)\s*(?:is|was|of|now)?)\s*[:=-]?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![\d:/-])/gi;
 
 /** Amount without a currency, e.g. "debited by 500.00" or "Amount: 500". */
 const UNANCHORED_AMOUNT =
@@ -383,7 +415,7 @@ const COUNTERPARTY_PATTERNS: Array<{ pattern: RegExp; role: "to" | "from" | "at"
   { pattern: new RegExp(String.raw`\bfrom\s+(?:a\/c\s*[:#]?\s*)?${NAME}${NAME_END}`, "i"), role: "from" },
 ];
 
-const NOT_A_NAME = /^(?:your|ur|you|the|a\/c|acc(?:oun)?t|card|wallet|bank|atm|agent|mobile|account|tk|bdt|taka)\b|^\d{1,2}[/.:-]\d{1,2}|^\d{1,2}\s*(?:am|pm)\b|^\d{1,2}(?:st|nd|rd|th)?\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i;
+const NOT_A_NAME = /^(?:your(?:self)?|ur|you|any(?:one|body)|others|the|a\/c|acc(?:oun)?t|card|wallet|bank|atm|agent|mobile|account|tk|bdt|taka)\b|^\d{1,2}[/.:-]\d{1,2}|^\d{1,2}\s*(?:am|pm)\b|^\d{1,2}(?:st|nd|rd|th)?\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i;
 
 /** "DARAZ BD" → "Daraz BD", "NETFLIX.COM" → "netflix.com"; short words stay as written (KFC, BD). */
 function tidyName(name: string): string {
@@ -415,7 +447,115 @@ function findCounterparty(text: string, direction: SmsDirection | null): string 
 // Messages that aren't transactions
 // ---------------------------------------------------------------------------
 
-const OTP = /\b(?:otp|one[\s-]?time\s*(?:pass(?:word|code)?|pin|code)|verification\s*code|security\s*code|passcode|auth(?:entication)?\s*code)\b/i;
+const ONE_TIME_CODE = String.raw`(?:otp|one[ -]?time[ -]?(?:pass(?:word|code)?|pin|code)|(?:verification|confirmation|security|secret|activation|authentication|login) ?code|passcode)`;
+
+/** What a code is called that is nothing else, when its number is right beside it. */
+const SURE_NAME = String.raw`(?:(?<![A-Za-z])(?:${ONE_TIME_CODE}|password|pin|tac)s?(?![A-Za-z])|ওটিপি|ভেরিফিকেশন কোড|পাসওয়ার্ড|পিন)`;
+/** "Your bKash code", "ব্যাংক কোড": a code to enter, or a shop's, a customer's, a voucher's. */
+const SOME_CODE =
+  String.raw`(?:(?<![A-Za-z])(?:(?:your|use|enter|this|the|bkash|nagad|rocket|upay|bank|withdrawal) (?:(?!approval|ref|tra|order|book|bill|cust|cons|merch|branch|agent|promo|coupon|voucher|meter|qr|bar|swift)[a-z\d-]+ ){0,3}|(?<![A-Za-z][ -]?))codes?(?![A-Za-z])` +
+  String.raw`|(?<!(?:অনুমোদন|রেফারেন্স|অর্ডার|বিলার|গ্রাহক|কাস্টমার|মার্চেন্ট|শাখা|ব্রাঞ্চ|এজেন্ট|প্রোমো|কুপন|ভাউচার|মিটার|কিউআর|বার) ?)কোড)`;
+
+/** Numbers that are no code: they are something else, or say that they are. */
+const OTHER_NUMBERS = [
+  CURRENCY_FIRST,
+  CURRENCY_LAST,
+  ...[
+    // 28/09/2026, 28-09-26, 14:05, 48,750.00
+    String.raw`\d+(?:[/.:,]\d+)+|(?<!\d)\d{1,4}-\d{1,2}-\d{2,4}(?!\d)`,
+    // 28-SEP-26, 28 Sep 2026, ২৮ সেপ্টেম্বর ২০২৬, Sep 28, 2026, September 2026
+    String.raw`(?<!\d)\d{1,2}(?:st|nd|rd|th)?[ -]?(?:${MONTH}|[ঀ-৿]+)[ ,'-]{0,2}(?:20)?\d\d(?!\d)|(?<![A-Za-z])${MONTH}(?: ?\d{1,2}(?:st|nd|rd|th)?,?)? ?20\d\d(?!\d)`,
+    // ***4567, 1501XXXX3001, 01712345678
+    String.raw`(?<![\dx*•])[\dx*•]*[x*•]{2}[\dx*•.-]*\d|(?<!\d)\d{9,}`,
+    // Ref No: 482913, Approval code 482913 (but "your authorization code" is one)
+    String.raw`(?<![A-Za-z])(?:ref(?:erence)?|trace|rrn|stan|approval|(?<!your )auth(?:ori[sz]ation)?|invoice)\.?(?: ?(?:no|id|number|code))?\.?(?: is)?[ :.#-]{0,3}[a-z\d-]*\d`,
+    // TrxID BIR7ZX2T1B, Merchant ID: 4829130, Card No. 4567
+    String.raw`(?<![A-Za-z])(?:trx|txn|trans(?:action)?|card|a/c|acc(?:oun)?t|merchant|terminal|order|bill(?:er)?|cust(?:omer)?|agent)\.? ?(?:no|id|number)\.?(?: is)?[ :.#-]{0,3}[a-z\d-]*\d`,
+    // card ending 4567, A/C 12345678 (six digits after "for your card:" are a code)
+    String.raw`(?<![A-Za-z])(?:card|a/c|acc(?:oun)?t|ending(?: (?:with|in))?)[ :.#-]{0,3}(?:\d{7,}|\d{3,4})(?!\d)`,
+    // Remittance BDT 25,000.00 credited … PIN: 48291300
+    String.raw`(?:remit|western union|moneygram|xpress)[^\n]{0,120}?(?<![A-Za-z])pin(?: ?(?:no|number|code))?\.?(?: is)?[ :.#-]{0,3}\d+`,
+    // Bal: 48750, call us at 16234
+    String.raw`(?<![A-Za-z])(?:bal(?:ance)?|amount|amt|limit)(?: is)?[ :=.-]{0,3}\d+`,
+    String.raw`(?:(?<![A-Za-z])(?:call|dial|contact|help ?line|hotline)(?: us)?(?: (?:no|number))?\.?(?: (?:at|on|is))?|কল করুন|হেল্পলাইন|হটলাইন)[ :.ঃ\n-]{0,3}\d+`,
+  ].map((pattern) => bangla(pattern, "gi")),
+];
+
+/** "482913", "482 913", "4 8 2 9 1 3" */
+const CODE_NUMBER = String.raw`(?<!\d)(?:\d{4,8}|\d{3}[ -]\d{3}|\d\d \d\d \d\d|\d(?:[ -]\d){3,7})(?!\d)`;
+const LEFT_OVER = new RegExp(CODE_NUMBER);
+/** The number of what is called `name`, right beside it or in the same sentence. */
+const given = (name: string): RegExp[] =>
+  [
+    // "OTP 482913", "your code is: 482913", "ওটিপি হলো ৪৮২৯১৩"
+    String.raw`${name}(?:টি)?["'”’)\]]?(?: ?(?:code|no\.?|number|নম্বর))?(?:(?: ?(?:is|are|হলো|হল|হচ্ছে|হিসেবে|[:=ঃ#*>|→–-]))+\s?| ?)["'“‘(\[<*]?${CODE_NUMBER}`,
+    // "482913 is your bKash verification code", "৪৮২৯১৩ আপনার ওটিপি"
+    String.raw`${CODE_NUMBER}["'”’)\]>*]? ?[:–-]? ?(?:(?:is|as|হলো|হল|হচ্ছে) (?:(?:your|ur|the|an?|আপনার) )?|your |আপনার )` +
+      String.raw`(?:(?!(?:by|for|with|to|verified|approved|paid) )(?:ltd\.|[^\s.,;!?।¤]+) ){0,4}?${name}`,
+    // "Your OTP for the payment of … to STAR TECH LTD. is 482913", in one sentence
+    String.raw`${name}["'”’)\]]?(?: (?:code|request))? (?:for|to(?! any)|of|from|against|(?:is )?valid|\()` +
+      String.raw`(?:[^.!?।;\n]|\.(?! )|\.(?= (?:\d|is ))|(?<=\b(?:no|ltd|co|pvt|md|mrs?|dr|txn|trx|[a-z]))\.){0,120}?(?: ?(?:is|[:=]))+ ?${CODE_NUMBER}`,
+  ].map((pattern) => bangla(pattern));
+const SURE_CODES = given(SURE_NAME);
+const SOME_CODES = given(SOME_CODE);
+/** "Enter 482913 to confirm", "৪৮২৯১৩ লিখুন" */
+const TYPED = bangla(String.raw`(?<![A-Za-z])(?:enter|type|input|submit|use) ${CODE_NUMBER}|${CODE_NUMBER} (?:লিখুন|দিন|টাইপ|ব্যবহার)`);
+/** "482913. Do not share your OTP", "<#> 482913 …" (but not "16247: You have received …", a wallet's own number) */
+const LEADING = new RegExp(String.raw`^(?:<#> ?)?["'(\[]?(?!16\d{3}(?!\d))${CODE_NUMBER}`);
+/** "Do not share this code": the one in the message, wherever it stands. */
+const THIS_CODE = bangla(String.raw`(?<![A-Za-z])this (?:[a-z\d-]+ )?(?:otp|code|passcode|password|pin)(?![A-Za-z])|এই (?:ওটিপি|কোড|পাসওয়ার্ড|পিন)|(?:ওটিপি|কোড)টি`);
+
+/** What a safety warning is about … */
+const SECRET = bangla(String.raw`(?<![A-Za-z])(?:otp|pin|cvv|cvc|password|passcode|code)s?(?![A-Za-z])|ওটিপি|পাসওয়ার্ড|পিন|কোড`);
+/** … and how it sounds: "never share", "do not disclose", "keep it secret", "beware of fraudsters". */
+const WARNING = bangla(
+  String.raw`(?<![A-Za-z])(?:never|not|dont|no ?one|nobody|any ?one|anybody|others|keep|protect|secure|beware|careful|secret|confidential|frauds?(?:ters?|ulent)?|scam(?:mer)?s?|shar(?:e|ing)|disclos(?:e|ing)|reveal)(?![A-Za-z])|n['’]t(?![A-Za-z])` +
+    String.raw`|কাউকে|কারো|কারও|কখনো|কখনও|বেন না|গোপন|সতর্ক|সাবধান|প্রতার|শেয়ার`,
+);
+const WARNING_START = String.raw`(?<![A-Za-z])(?:please|pls|never|do not|don['’]?t|no ?one|nobody|keep|protect|beware)(?![A-Za-z])`;
+/** A sentence, or the part of one before a warning that follows without a full stop: "… at 14:05 Never share your PIN". */
+const SENTENCE = new RegExp(String.raw`[^.!?।\n\d]*\d(?:(?!${WARNING_START})[^.!?।\n])*(?=${WARNING_START})|[^.!?।\n]+[.!?।]*`, "gi");
+
+/**
+ * The message without its safety warnings, which say nothing about the
+ * transaction: "Never share your ATM PIN or OTP with anyone" is no cash
+ * withdrawal, and nobody called "anyone" was paid. A sentence with a figure in
+ * it stays, and so does one that says why something failed.
+ */
+function withoutWarnings(text: string): string {
+  const isWarning = (sentence: string) => SECRET.test(sentence) && WARNING.test(sentence) && !FAILED.test(sentence) && !/\d(?!\d*[ -]?digit)/i.test(sentence);
+  return text.replace(SENTENCE, (sentence) => (isWarning(sentence) ? "" : sentence)).trim();
+}
+
+const sentencesOf = (text: string): string[] => text.match(SENTENCE) ?? [];
+
+const CODE_SPOKEN_OF = bangla(String.raw`(?<![A-Za-z])${ONE_TIME_CODE}s?(?![A-Za-z])|ওটিপি|ভেরিফিকেশন কোড`);
+
+/** Is a one-time code spoken of, other than to warn? "An OTP has been sent for your transfer of BDT 5,000": no money has moved yet. */
+function speaksOfCode(text: string): boolean {
+  return sentencesOf(text).some((sentence) => CODE_SPOKEN_OF.test(sentence) && !WARNING.test(sentence));
+}
+
+/** Signs that the money has moved. A code is asked for before it does. */
+const MOVED = bangla(
+  String.raw`(?<![A-Za-z])(?:(?<!(?:be|being|not) )(?:debited|credited|deducted|withdrawn|charged|purchased|spent|paid|deposited|transferred|recharged|refunded|verified|authenticated|approved|done)|successful(?:ly)?|completed|bal(?:ance)?|trx ?id|(?:received|sent) ¤)(?![A-Za-z])|¤ (?:(?:has|have|was|is) (?:been )?)?(?:received|sent)(?![A-Za-z])` +
+    String.raw`|(?:পেমেন্ট|ট্রান্সফার|রিচার্জ|লেনদেন|জমা|ডেবিট|ক্রেডিট|উত্তোলন|পরিশোধ|কর্তন|খরচ)(?:টি)?(?: করা| সম্পন্ন)? হয়েছে|পেয়েছেন|পাঠিয়েছেন|সফল|ব্যালেন্স`,
+);
+
+/**
+ * Does the message hand over a code? It does when the number of one is right
+ * beside its name. It also does when a one-time code is spoken of, other than
+ * to warn, and there is a number that is nothing else, however that is worded —
+ * unless money has moved: "BDT 500.00 paid at SHOP 4829, verified by OTP".
+ */
+function givesCode(text: string): boolean {
+  const rest = OTHER_NUMBERS.reduce((left, pattern) => left.replace(pattern, "¤"), text);
+  if (!LEFT_OVER.test(rest)) return false;
+  const holds = (pattern: RegExp) => pattern.test(rest);
+  if (SURE_CODES.some(holds)) return true;
+  return !holds(MOVED) && (SOME_CODES.some(holds) || holds(TYPED) || (holds(LEADING) && holds(SECRET)) || holds(THIS_CODE) || speaksOfCode(rest));
+}
+
 const FAILED = /\b(?:failed|unsuccessful|declined|insufficient|not\s+successful|could\s*n[o']t|rejected|unable\s+to)\b/i;
 const REMINDER =
   /\b(?:will\s+be\s+(?:debited|deducted|charged|credited)|due\s+date|payment\s+due|min(?:imum)?\.?\s*(?:amount\s*)?due|total\s+due|statement|upcoming|reminder|pay\s+by|is\s+due|please\s+pay)\b/i;
@@ -425,7 +565,6 @@ const COMPLETED =
   /\b(?:debited|credited|received|you\s+have\s+sent|send\s+money|cash\s*-?\s*(?:out|in)|withdrawn|trx\s*id|txn\s*id|trxid|txnid|purchase\s+of|spent|charged|payment\s+(?:of\s+)?(?:tk|bdt)?\s*[\d,.]+[^.]{0,40}successful)\b/i;
 
 function ignoreReason(text: string, hasAmount: boolean): SmsIgnoreReason | null {
-  if (OTP.test(text)) return "otp";
   if (FAILED.test(text) && !/\brefund|\breversed|\bcredited\b/i.test(text)) return "failed";
   if (REMINDER.test(text) && !/\b(?:has|have)\s+been\s+(?:debited|credited)\b/i.test(text)) return "reminder";
   const promoMarkers = text.match(PROMO_MARKERS)?.length ?? 0;
@@ -546,7 +685,8 @@ export interface ParseOptions {
 }
 
 export function parseSms(input: string, { today, receivedAt }: ParseOptions): ParsedSms {
-  const text = normalizeSmsText(input);
+  const whole = normalizeSmsText(input);
+  const text = withoutWarnings(whole);
   const amounts = findAmounts(text);
   const channel = detectChannel(text);
   // In a "you got cashback" alert, the cashback is the transaction.
@@ -576,14 +716,17 @@ export function parseSms(input: string, { today, receivedAt }: ParseOptions): Pa
   let balanceMatch: Pick<AmountMatch, "value" | "currency"> | null = reported("balance");
   if (!balanceMatch) {
     // "Bal: 12,345.67" — the message's own currency.
-    const bare = UNANCHORED_BALANCE.exec(text);
-    const value = bare ? toMoney(bare[1]) : null;
+    const bare = [...text.matchAll(UNANCHORED_BALANCE)].find((m) => labelOf(text, m.index + m[1].length, m.index + m[0].length) !== "other_balance");
+    const value = bare ? toMoney(bare[2]) : null;
     if (value) balanceMatch = { value, currency: currency ?? "BDT" };
   }
   const limit = reported("limit")?.value ?? null;
 
   const { direction, margin } = detectDirection(text, amountIndex);
-  const { provider, other: otherProvider } = detectProviders(text);
+  const named = detectProviders(text);
+  // A warning may be all that names the bank ("Never share your City Bank PIN"), but it is never about the other side.
+  const provider = named.provider ?? detectProviders(whole).provider;
+  const otherProvider = named.other === provider ? null : named.other;
   const { own: accountDigits, other: counterpartyDigits } = findAccountDigits(text, provider?.kind === "MOBILE_WALLET");
   const counterparty = findCounterparty(text, direction);
   const reference = REFERENCE.exec(text)?.[1] ?? null;
@@ -592,11 +735,11 @@ export function parseSms(input: string, { today, receivedAt }: ParseOptions): Pa
   const date = stated ?? receivedAt?.date ?? null;
   const time = findTime(text) ?? (receivedAt && date === receivedAt.date ? receivedAt.time : null);
   const isCard = /\b(?:card|visa|master\s*card|mastercard|amex|unionpay)\b/i.test(text);
-  const ignored = ignoreReason(text, !!amount);
+  const ignored = givesCode(whole) ? "otp" : ignoreReason(text, !!amount);
 
   const described = { channel, direction, counterparty, provider, otherProvider, isCard, text };
   const confidence: ParsedSms["confidence"] =
-    !ignored && amount && anchored && direction && margin >= 3 && date && (provider || accountDigits)
+    !ignored && amount && anchored && direction && margin >= 3 && date && (provider || accountDigits) && !speaksOfCode(text)
       ? "high"
       : !ignored && amount && direction
         ? "medium"

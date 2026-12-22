@@ -1287,6 +1287,67 @@
    }
   },
   {
+   "text": "আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। তারিখ: ২৮/০৯/২০২৬",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। তারিখ: ২৮/০৯/২০২৬",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
    "text": "Your A/C ***4567 has been debited by BDT 500.00 on 28-09-2026 10:15. Avl Bal: 12,345.67. Thank you",
    "receivedAt": null,
    "expected": {
@@ -1345,6 +1406,67 @@
     ],
     "ignored": null,
     "confidence": "high"
+   }
+  },
+  {
+   "text": "আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। ব্যালেন্স ১২০০.৫০। তারিখ: ২৮/০৯/২০২৬",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "1200.50",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। ব্যালেন্স ১২০০.৫০। তারিখ: ২৮/০৯/২০২৬",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "1200.50",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "medium"
    }
   },
   {
@@ -2142,6 +2264,5323 @@
     ],
     "ignored": null,
     "confidence": "medium"
+   }
+  },
+  {
+   "text": "BDT 1,250.00 spent at SHWAPNO with your City Bank card ***4567 on 20-DEC-26. Avl Bal BDT 48,750.00. Never share your OTP, PIN or CVV with anyone.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "48750.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": "city",
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-12-20",
+    "time": null,
+    "counterparty": "Shwapno",
+    "reference": null,
+    "description": "Shwapno",
+    "categoryHints": [
+     "Groceries",
+     "Food"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 1,250.00 spent at SHWAPNO with your City Bank card ***4567 on 20-DEC-26. Avl Bal BDT 48,750.00. Never share your OTP, PIN or CVV with anyone.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "48750.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": "city",
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-12-20",
+    "time": null,
+    "counterparty": "Shwapno",
+    "reference": null,
+    "description": "Shwapno",
+    "categoryHints": [
+     "Groceries",
+     "Food"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "You have received Tk 500.00 from 01712345678. Fee Tk 0.00. Balance Tk 1,010.14. TrxID BIR7ZX2T1B at 27/09/2026 20:03. bKash never asks for your PIN or OTP.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "credit",
+    "channel": "received",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "1010.14",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": "bkash",
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "20:03",
+    "counterparty": "01712345678",
+    "reference": "BIR7ZX2T1B",
+    "description": "Received from 01712345678",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "You have received Tk 500.00 from 01712345678. Fee Tk 0.00. Balance Tk 1,010.14. TrxID BIR7ZX2T1B at 27/09/2026 20:03. bKash never asks for your PIN or OTP.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "credit",
+    "channel": "received",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "1010.14",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": "bkash",
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "20:03",
+    "counterparty": "01712345678",
+    "reference": "BIR7ZX2T1B",
+    "description": "Received from 01712345678",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। ব্যালেন্স ১,২০০ টাকা। তারিখ: ২৮/০৯/২০২৬। আপনার পিন, পাসওয়ার্ড বা ওটিপি কাউকে বলবেন না।",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "1200.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। ব্যালেন্স ১,২০০ টাকা। তারিখ: ২৮/০৯/২০২৬। আপনার পিন, পাসওয়ার্ড বা ওটিপি কাউকে বলবেন না।",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "1200.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "BDT 500.00 debited from your A/C ***4567 on 28-09-2026. Never disclose your PIN/OTP to anyone.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 500.00 debited from your A/C ***4567 on 28-09-2026. Never disclose your PIN/OTP to anyone.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Tk 850.00 paid at SHWAPNO from your A/C ***4567 on 28-09-2026. Don't share your ATM card PIN, OTP or internet banking password.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "850.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Shwapno",
+    "reference": null,
+    "description": "Shwapno",
+    "categoryHints": [
+     "Groceries",
+     "Food"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Tk 850.00 paid at SHWAPNO from your A/C ***4567 on 28-09-2026. Don't share your ATM card PIN, OTP or internet banking password.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "850.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Shwapno",
+    "reference": null,
+    "description": "Shwapno",
+    "categoryHints": [
+     "Groceries",
+     "Food"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BRAC Bank: BDT 500.00 debited from your A/C ***4567 on 28-09-2026 13:05. Avl Bal BDT 45,000.00.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "45000.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": "brac",
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": "13:05",
+    "counterparty": null,
+    "reference": null,
+    "description": "BRAC Bank debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BRAC Bank: BDT 500.00 debited from your A/C ***4567 on 28-09-2026 13:05. Avl Bal BDT 45,000.00.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "45000.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": "brac",
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": "13:05",
+    "counterparty": null,
+    "reference": null,
+    "description": "BRAC Bank debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Please do not disclose your card number, 3 digit CVV or OTP to anyone, even to bank officials.",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": null,
+    "currency": null,
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "SMS transaction",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "no_amount",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Please do not disclose your card number, 3 digit CVV or OTP to anyone, even to bank officials.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": null,
+    "currency": null,
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": null,
+    "reference": null,
+    "description": "SMS transaction",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "no_amount",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Payment of Tk 500.00 to DARAZ on 28-09-2026. Not successful due to wrong PIN.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "failed",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Payment of Tk 500.00 to DARAZ on 28-09-2026. Not successful due to wrong PIN.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "failed",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Your OTP for the transaction of BDT 500.00 is 482913",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "SMS transaction",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Your OTP for the transaction of BDT 500.00 is 482913",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": null,
+    "reference": null,
+    "description": "SMS transaction",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Your OTP is 482913. Amount BDT 1,250.00 at DARAZ, card ending 1234. Never share your OTP with anyone.",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "1234",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": null,
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Your OTP is 482913. Amount BDT 1,250.00 at DARAZ, card ending 1234. Never share your OTP with anyone.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "1234",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "482913 is your verification code for BDT 1,250.00 at DARAZ with City Bank Card ***1234. Valid for 3 minutes.",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": "city",
+    "accountDigits": "1234",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": null,
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "482913 is your verification code for BDT 1,250.00 at DARAZ with City Bank Card ***1234. Valid for 3 minutes.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": "city",
+    "accountDigits": "1234",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "482913 is your City Bank Ltd. one-time password. BDT 1,250.00 will be spent at DARAZ on 28-09-2026.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": "city",
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "482913 is your City Bank Ltd. one-time password. BDT 1,250.00 will be spent at DARAZ on 28-09-2026.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": "city",
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Do not share OTP 482913 with anyone. Purchase of BDT 1,250.00 at DARAZ with City Bank card ending 1234.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": "city",
+    "accountDigits": "1234",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": null,
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Do not share OTP 482913 with anyone. Purchase of BDT 1,250.00 at DARAZ with City Bank card ending 1234.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": "city",
+    "accountDigits": "1234",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Use code 482913 to complete your payment of BDT 1,250.00 at DARAZ with card ending 1234. Valid for 3 min.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "1234",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": null,
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Use code 482913 to complete your payment of BDT 1,250.00 at DARAZ with card ending 1234. Valid for 3 min.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "1234",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Enter the 6-digit code 482913 to confirm your payment of BDT 1,250.00 to DARAZ.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": "confirm your payment of BDT 1",
+    "reference": null,
+    "description": "confirm your payment of BDT 1",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Enter the 6-digit code 482913 to confirm your payment of BDT 1,250.00 to DARAZ.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": "confirm your payment of BDT 1",
+    "reference": null,
+    "description": "confirm your payment of BDT 1",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "482913 is your authorization code for BDT 1,250.00 at DARAZ on card 1234.",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "1234",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": null,
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "482913 is your authorization code for BDT 1,250.00 at DARAZ on card 1234.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "1234",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Your TAC is 482913 for fund transfer of BDT 5,000.00 from A/C ***4567.",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "transfer",
+    "amount": "5000.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": "4567",
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Fund transfer",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Your TAC is 482913 for fund transfer of BDT 5,000.00 from A/C ***4567.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "transfer",
+    "amount": "5000.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": "4567",
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": null,
+    "reference": null,
+    "description": "Fund transfer",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Your one-time password (OTP) for BDT 1,250.00 at DARAZ on 28-SEP-26 14:30 is: 482913.",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": "14:30",
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Your one-time password (OTP) for BDT 1,250.00 at DARAZ on 28-SEP-26 14:30 is: 482913.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": "14:30",
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Your OTP for payment of Tk. 500.00 to STAR TECH LTD. from A/C No. 1234 is 482913",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": "1234",
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": "Star Tech LTD",
+    "reference": null,
+    "description": "Star Tech LTD",
+    "categoryHints": [
+     "Technology"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Your OTP for payment of Tk. 500.00 to STAR TECH LTD. from A/C No. 1234 is 482913",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": "1234",
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": "Star Tech LTD",
+    "reference": null,
+    "description": "Star Tech LTD",
+    "categoryHints": [
+     "Technology"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Your OTP is valid for 3 minutes: 482913. Payment of BDT 1,250.00 to DARAZ.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Your OTP is valid for 3 minutes: 482913. Payment of BDT 1,250.00 to DARAZ.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "One-time password for your Tk 5,000 transfer: 77812",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "transfer",
+    "amount": "5000.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Fund transfer",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "One-time password for your Tk 5,000 transfer: 77812",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "transfer",
+    "amount": "5000.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": null,
+    "reference": null,
+    "description": "Fund transfer",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Tk 500 payment to Daraz: your code 482913. Do not share it.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Payment",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Tk 500 payment to Daraz: your code 482913. Do not share it.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": null,
+    "reference": null,
+    "description": "Payment",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Your OTP is:\n482 913\nTk 500 payment to Daraz",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Your OTP is:\n482 913\nTk 500 payment to Daraz",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Confirm your Tk 500 payment to Daraz with 482913. Do not share this code with anyone.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Confirm your Tk 500 payment to Daraz with 482913. Do not share this code with anyone.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "আপনার ওটিপি ৪৮২৯১৩, ৳৫০০ পেমেন্টের জন্য। ওটিপি কাউকে বলবেন না।",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "SMS transaction",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "আপনার ওটিপি ৪৮২৯১৩, ৳৫০০ পেমেন্টের জন্য। ওটিপি কাউকে বলবেন না।",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": null,
+    "reference": null,
+    "description": "SMS transaction",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "৪৮২৯১৩ আপনার বিকাশ ভেরিফিকেশন কোড। DARAZ-এ ৳১,২৫০ পেমেন্ট করতে ব্যবহার করুন।",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": "bkash",
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "bKash transaction",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "৪৮২৯১৩ আপনার বিকাশ ভেরিফিকেশন কোড। DARAZ-এ ৳১,২৫০ পেমেন্ট করতে ব্যবহার করুন।",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": "bkash",
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": null,
+    "reference": null,
+    "description": "bKash transaction",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "আপনার বিকাশ কোড 482913। DARAZ-এ ৳1,250.00 পেমেন্ট করতে কোডটি ব্যবহার করুন। কাউকে বলবেন না।",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": "bkash",
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "bKash transaction",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "আপনার বিকাশ কোড 482913। DARAZ-এ ৳1,250.00 পেমেন্ট করতে কোডটি ব্যবহার করুন। কাউকে বলবেন না।",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": "bkash",
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": null,
+    "reference": null,
+    "description": "bKash transaction",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "আপনার কার্ড থেকে ১,২৫০ টাকা পেমেন্টের পাসওয়ার্ড হলো: ৪৮২৯১৩",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "SMS transaction",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "আপনার কার্ড থেকে ১,২৫০ টাকা পেমেন্টের পাসওয়ার্ড হলো: ৪৮২৯১৩",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": null,
+    "reference": null,
+    "description": "SMS transaction",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Cash withdrawal code 482913 for BDT 5,000.00. PIN 1234. Valid 24 hours",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "atm",
+    "amount": "5000.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "ATM withdrawal",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Cash withdrawal code 482913 for BDT 5,000.00. PIN 1234. Valid 24 hours",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "atm",
+    "amount": "5000.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": null,
+    "reference": null,
+    "description": "ATM withdrawal",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Dear customer, your new ATM PIN is 4829. BDT 57.50 has been debited from your A/C ***4567",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "atm",
+    "amount": "57.50",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "ATM withdrawal",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Dear customer, your new ATM PIN is 4829. BDT 57.50 has been debited from your A/C ***4567",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "atm",
+    "amount": "57.50",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": null,
+    "reference": null,
+    "description": "ATM withdrawal",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "482913 | City Bank OTP | BDT 1,250.00 | DARAZ",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": "city",
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "City Bank transaction",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "482913 | City Bank OTP | BDT 1,250.00 | DARAZ",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": "city",
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": null,
+    "reference": null,
+    "description": "City Bank transaction",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "City Bank OTP for BDT 1,250.00 at DARAZ with card ending 4567\n482913",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": "city",
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": null,
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "City Bank OTP for BDT 1,250.00 at DARAZ with card ending 4567\n482913",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": "city",
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Your OTP has been generated: please type 482913 on the page to pay BDT 1,250.00 to DARAZ",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": "pay BDT 1",
+    "reference": null,
+    "description": "pay BDT 1",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Your OTP has been generated: please type 482913 on the page to pay BDT 1,250.00 to DARAZ",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": "pay BDT 1",
+    "reference": null,
+    "description": "pay BDT 1",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "482913 Never share your OTP. BDT 1,250.00 at DARAZ on 28-09-2026",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "482913 Never share your OTP. BDT 1,250.00 at DARAZ on 28-09-2026",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "ওটিপি - DARAZ - ৳১,২৫০ - ৪৮২৯১৩",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "SMS transaction",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "ওটিপি - DARAZ - ৳১,২৫০ - ৪৮২৯১৩",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": null,
+    "reference": null,
+    "description": "SMS transaction",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "৳১,২৫০ পেমেন্ট করতে ৪৮২৯১৩ লিখুন। ওটিপি কাউকে দেবেন না।",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "SMS transaction",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "৳১,২৫০ পেমেন্ট করতে ৪৮২৯১৩ লিখুন। ওটিপি কাউকে দেবেন না।",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": null,
+    "reference": null,
+    "description": "SMS transaction",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "otp",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Dear Customer, an OTP has been sent to your registered mobile for BDT 5,000.00 fund transfer from your A/C ***4567 on 28-09-2026.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "send_money",
+    "amount": "5000.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Send money",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "Dear Customer, an OTP has been sent to your registered mobile for BDT 5,000.00 fund transfer from your A/C ***4567 on 28-09-2026.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "send_money",
+    "amount": "5000.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Send money",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "City Bank: a one-time password has been sent to your email for the card payment of BDT 1,250.00 at DARAZ on 28-09-2026.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "send_money",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": "city",
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Sent to Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "City Bank: a one-time password has been sent to your email for the card payment of BDT 1,250.00 at DARAZ on 28-09-2026.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "send_money",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": "city",
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Sent to Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "BDT 1,250.00 purchased at DARAZ with your City Bank Card ***1234 on 28-SEP-26, verified by OTP. Ref No: 482913",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": "city",
+    "accountDigits": "1234",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": "482913",
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "BDT 1,250.00 purchased at DARAZ with your City Bank Card ***1234 on 28-SEP-26, verified by OTP. Ref No: 482913",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": "city",
+    "accountDigits": "1234",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": "482913",
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "BDT 1,250.00 purchased at DARAZ with your City Bank Card ***1234 on 28-SEP-26 using OTP for online payment, Trace No: 482913",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": "city",
+    "accountDigits": "1234",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "BDT 1,250.00 purchased at DARAZ with your City Bank Card ***1234 on 28-SEP-26 using OTP for online payment, Trace No: 482913",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": "city",
+    "accountDigits": "1234",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "BDT 1,250.00 paid with OTP at DARAZ from your A/C 12345678 on 28 Sep 2026 14:05. Bal: 48750. Not you? Call 16234",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "48750.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "5678",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": "14:05",
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "BDT 1,250.00 paid with OTP at DARAZ from your A/C 12345678 on 28 Sep 2026 14:05. Bal: 48750. Not you? Call 16234",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "48750.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "5678",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": "14:05",
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "BDT 1,250.00 purchased at SHWAPNO 4829 on 28-09-2026 with your card ***4567, verified by OTP. Avl Bal BDT 48,750.00",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "48750.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Shwapno 4829",
+    "reference": null,
+    "description": "Shwapno 4829",
+    "categoryHints": [
+     "Groceries",
+     "Food"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "BDT 1,250.00 purchased at SHWAPNO 4829 on 28-09-2026 with your card ***4567, verified by OTP. Avl Bal BDT 48,750.00",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "48750.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Shwapno 4829",
+    "reference": null,
+    "description": "Shwapno 4829",
+    "categoryHints": [
+     "Groceries",
+     "Food"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "BDT 1,250.00 purchased at DARAZ with your City Bank Card ***1234 on 28-SEP-26. Approval code 482913.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": "city",
+    "accountDigits": "1234",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": "482913",
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 1,250.00 purchased at DARAZ with your City Bank Card ***1234 on 28-SEP-26. Approval code 482913.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": "city",
+    "accountDigits": "1234",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": "482913",
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 1,250.00 purchased at DARAZ with your City Bank Card ***1234 on 28-SEP-26. Never share your PIN/OTP with anyone, helpline: 16234",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": "city",
+    "accountDigits": "1234",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 1,250.00 purchased at DARAZ with your City Bank Card ***1234 on 28-SEP-26. Never share your PIN/OTP with anyone, helpline: 16234",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": "city",
+    "accountDigits": "1234",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 1,250.00 purchased at DARAZ with your City Bank Card ***1234 on 28-SEP-26. For help call 16234\nYour OTP is only for you, never share it.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": "city",
+    "accountDigits": "1234",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 1,250.00 purchased at DARAZ with your City Bank Card ***1234 on 28-SEP-26. For help call 16234\nYour OTP is only for you, never share it.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "1250.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": "city",
+    "accountDigits": "1234",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Tk 500.00 spent at SHOP 4829 with your card ***4567 on 28-09-2026. Not you? Change your PIN at once or call 16234.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Shop 4829",
+    "reference": null,
+    "description": "Shop 4829",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Tk 500.00 spent at SHOP 4829 with your card ***4567 on 28-09-2026. Not you? Change your PIN at once or call 16234.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": true,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Shop 4829",
+    "reference": null,
+    "description": "Shop 4829",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Tk 500.00 debited from your A/C ***4567 at BRANCH 1234 on 28-09-2026. Reset your password at citytouch.com.bd",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": "city",
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Branch 1234",
+    "reference": null,
+    "description": "Branch 1234",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Tk 500.00 debited from your A/C ***4567 at BRANCH 1234 on 28-09-2026. Reset your password at citytouch.com.bd",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": "city",
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Branch 1234",
+    "reference": null,
+    "description": "Branch 1234",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Tk 500.00 debited from your A/C ***4567 on 28-09-2026 by cheque 1234567. Use code SAVE50 on your next order.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Tk 500.00 debited from your A/C ***4567 on 28-09-2026 by cheque 1234567. Use code SAVE50 on your next order.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Tk 500.00 paid to SHOP 4829 on 28-09-2026 from your A/C ***4567. Never share your OTP with anyone.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Shop 4829",
+    "reference": null,
+    "description": "Shop 4829",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Tk 500.00 paid to SHOP 4829 on 28-09-2026 from your A/C ***4567. Never share your OTP with anyone.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Shop 4829",
+    "reference": null,
+    "description": "Shop 4829",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Tk 500.00 paid to Daraz on 28 Sep 2026 from your A/C ***4567. Never share this OTP with anyone.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Tk 500.00 paid to Daraz on 28 Sep 2026 from your A/C ***4567. Never share this OTP with anyone.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "Daraz",
+    "reference": null,
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Payment of Tk 500.00 to SHOP 4829 by scanning the QR code is successful. Balance Tk 100.00. TrxID BIR7ZX2T1B at 28/09/2026 14:30",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "100.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": "bkash",
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": "14:30",
+    "counterparty": "SHOP 4829 by scanning the QR code",
+    "reference": "BIR7ZX2T1B",
+    "description": "SHOP 4829 by scanning the QR code",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Payment of Tk 500.00 to SHOP 4829 by scanning the QR code is successful. Balance Tk 100.00. TrxID BIR7ZX2T1B at 28/09/2026 14:30",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "100.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": "bkash",
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": "14:30",
+    "counterparty": "SHOP 4829 by scanning the QR code",
+    "reference": "BIR7ZX2T1B",
+    "description": "SHOP 4829 by scanning the QR code",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "আপনার একাউন্ট ***৪৫৬৭ থেকে কার্ড ফি বাবদ ৫০০ টাকা ডেবিট হয়েছে ২৮-০৯-২০২৬। শাখা ৪৮২৯ থেকে পিন নিন",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "আপনার একাউন্ট ***৪৫৬৭ থেকে কার্ড ফি বাবদ ৫০০ টাকা ডেবিট হয়েছে ২৮-০৯-২০২৬। শাখা ৪৮২৯ থেকে পিন নিন",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "Your remittance of BDT 25,000.00 (PIN 48291300) has been credited to your A/C ***4567 on 28-SEP-26.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "credit",
+    "channel": "remittance",
+    "amount": "25000.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Remittance",
+    "categoryHints": [
+     "Remittance",
+     "Gifts",
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Your remittance of BDT 25,000.00 (PIN 48291300) has been credited to your A/C ***4567 on 28-SEP-26.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "credit",
+    "channel": "remittance",
+    "amount": "25000.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Remittance",
+    "categoryHints": [
+     "Remittance",
+     "Gifts",
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "২৮ সেপ্টেম্বর ২০২৬ আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। প্রয়োজনে কল করুন ১৬২৩৪ আপনার পিন কাউকে বলবেন না।",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "২৮ সেপ্টেম্বর ২০২৬ আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। প্রয়োজনে কল করুন ১৬২৩৪ আপনার পিন কাউকে বলবেন না।",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "BDT 500.00 debited from your City Bank A/C ***4567 on 20-DEC-26. Please maintain minimum balance Tk 1,000.00.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": "city",
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-12-20",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 500.00 debited from your City Bank A/C ***4567 on 20-DEC-26. Please maintain minimum balance Tk 1,000.00.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": "city",
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-12-20",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26. Min. balance required: BDT 1,000.00",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26. Min. balance required: BDT 1,000.00",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26. Min. monthly avg. A/C bal 1,000.00",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26. Min. monthly avg. A/C bal 1,000.00",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26. Please keep your account balance above BDT 1,000.00",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26. Please keep your account balance above BDT 1,000.00",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26. A balance of BDT 1,000.00 is required to avoid charges.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "avoid charges",
+    "reference": null,
+    "description": "avoid charges",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26. A balance of BDT 1,000.00 is required to avoid charges.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "avoid charges",
+    "reference": null,
+    "description": "avoid charges",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26.\nMinimum Balance:\n1,000.00",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26.\nMinimum Balance:\n1,000.00",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 500.00 debited from your A/C ***4567 for loan EMI on 28-SEP-26. Outstanding balance BDT 4,50,000.00",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 500.00 debited from your A/C ***4567 for loan EMI on 28-SEP-26. Outstanding balance BDT 4,50,000.00",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26. Your loan A/C balance is now BDT 4,50,000.00.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26. Your loan A/C balance is now BDT 4,50,000.00.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26. DPS balance: 60,000.00",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26. DPS balance: 60,000.00",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26. BDT 50.00 added to bonus balance BDT 150.00",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "bonus",
+    "reference": null,
+    "description": "bonus",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26. BDT 50.00 added to bonus balance BDT 150.00",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "bonus",
+    "reference": null,
+    "description": "bonus",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। তারিখ: ২৮/০৯/২০২৬। ন্যূনতম ব্যালেন্স ১,০০০ টাকা।",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। তারিখ: ২৮/০৯/২০২৬। ন্যূনতম ব্যালেন্স ১,০০০ টাকা।",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। তারিখ: ২৮/০৯/২০২৬। অ্যাকাউন্টে ব্যালেন্স ১,০০০ টাকা রাখুন।",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। তারিখ: ২৮/০৯/২০২৬। অ্যাকাউন্টে ব্যালেন্স ১,০০০ টাকা রাখুন।",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা কর্তন করা হয়েছে। তারিখ: ২৮/০৯/২০২৬। আপনার লোনের ব্যালেন্স: ৪৫০০০",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা কর্তন করা হয়েছে। তারিখ: ২৮/০৯/২০২৬। আপনার লোনের ব্যালেন্স: ৪৫০০০",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "BDT 230.00 debited from A/C ***4567 on 28-SEP-26 for not maintaining minimum balance of BDT 5,000.00. Avl Bal BDT 9,770.00",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "230.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "9770.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 230.00 debited from A/C ***4567 on 28-SEP-26 for not maintaining minimum balance of BDT 5,000.00. Avl Bal BDT 9,770.00",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "230.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "9770.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 230.00 debited from A/C ***4567 on 28-SEP-26 as minimum balance charge Avl Bal BDT 9,770.00",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "230.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "9770.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 230.00 debited from A/C ***4567 on 28-SEP-26 as minimum balance charge Avl Bal BDT 9,770.00",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "230.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "9770.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Payment of Tk 500.00 to DARAZ is successful. Bonus balance Tk 50.00. Balance Tk 19,500.00. TrxID BJC1AB2CD3 at 28/09/2026 14:30",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "19500.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": "bkash",
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": "14:30",
+    "counterparty": "Daraz",
+    "reference": "BJC1AB2CD3",
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Payment of Tk 500.00 to DARAZ is successful. Bonus balance Tk 50.00. Balance Tk 19,500.00. TrxID BJC1AB2CD3 at 28/09/2026 14:30",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "19500.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": "bkash",
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": "14:30",
+    "counterparty": "Daraz",
+    "reference": "BJC1AB2CD3",
+    "description": "Daraz",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 5,000.00 debited from your A/C ***4567 on 28-SEP-26. Previous balance BDT 3,00,000.00, current balance BDT 2,95,000.00",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "5000.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "295000.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 5,000.00 debited from your A/C ***4567 on 28-SEP-26. Previous balance BDT 3,00,000.00, current balance BDT 2,95,000.00",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "5000.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "295000.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 5,000.00 debited from your A/C ***4567 on 28-SEP-26. Prev. Bal: 3,00,000.00, Avl Bal: 2,95,000.00",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "5000.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "295000.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 5,000.00 debited from your A/C ***4567 on 28-SEP-26. Prev. Bal: 3,00,000.00, Avl Bal: 2,95,000.00",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "5000.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "295000.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। আগের ব্যালেন্স ৳১,৭০০, বর্তমান ব্যালেন্স ৳১,২০০। তারিখ: ২৮/০৯/২০২৬",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "1200.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। আগের ব্যালেন্স ৳১,৭০০, বর্তমান ব্যালেন্স ৳১,২০০। তারিখ: ২৮/০৯/২০২৬",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "1200.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "BDT 10,000.00 debited from your A/C ***4567 on 28-SEP-26 for loan. Balance BDT 90,000.00",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "10000.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "90000.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "BDT 10,000.00 debited from your A/C ***4567 on 28-SEP-26 for loan. Balance BDT 90,000.00",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "10000.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "90000.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Cash Out Tk 500.00 successful at 28/09/2026 10:05. It took 5 min. Balance Tk 100.00.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "cash_out",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "100.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": "10:05",
+    "counterparty": null,
+    "reference": null,
+    "description": "Cash out",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "Cash Out Tk 500.00 successful at 28/09/2026 10:05. It took 5 min. Balance Tk 100.00.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "cash_out",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "100.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": "10:05",
+    "counterparty": null,
+    "reference": null,
+    "description": "Cash out",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "Tk 500.00 debited from your A/C ***4567 on 28-09-2026. Keep shopping with us! Balance Tk 100.00",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "100.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Tk 500.00 debited from your A/C ***4567 on 28-09-2026. Keep shopping with us! Balance Tk 100.00",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "100.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Purchase Tk 500.00 at MAX FASHION DHAKA on 28-09-2026 Bal Tk 100.00",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "100.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "MAX Fashion Dhaka",
+    "reference": null,
+    "description": "MAX Fashion Dhaka",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "Purchase Tk 500.00 at MAX FASHION DHAKA on 28-09-2026 Bal Tk 100.00",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "payment",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "100.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": "MAX Fashion Dhaka",
+    "reference": null,
+    "description": "MAX Fashion Dhaka",
+    "categoryHints": [
+     "Shopping"
+    ],
+    "ignored": null,
+    "confidence": "medium"
+   }
+  },
+  {
+   "text": "Tk 500.00 debited from your A/C ***4567 on 28-09-2026 for loan EMI Bal Tk 100.00",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "100.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Tk 500.00 debited from your A/C ***4567 on 28-09-2026 for loan EMI Bal Tk 100.00",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "100.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Tk 500.00 withdrawn from your A/C ***4567 on 28-09-2026. Balance Tk 100.00 প্রয়োজনে কল করুন ১৬২৩৪",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "100.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Tk 500.00 withdrawn from your A/C ***4567 on 28-09-2026. Balance Tk 100.00 প্রয়োজনে কল করুন ১৬২৩৪",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "500.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": "100.00",
+    "balanceCurrency": "BDT",
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "For not maintaining minimum balance BDT 230.00 has been debited from your A/C ***4567 on 28-SEP-26.",
+   "receivedAt": null,
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "230.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "For not maintaining minimum balance BDT 230.00 has been debited from your A/C ***4567 on 28-SEP-26.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": "debit",
+    "channel": "debited",
+    "amount": "230.00",
+    "currency": "BDT",
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "Debit",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": null,
+    "confidence": "high"
+   }
+  },
+  {
+   "text": "Dear customer, please maintain minimum balance of BDT 5,000 in your City Bank A/C ***4567 to avoid charges.",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": null,
+    "currency": null,
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": "city",
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": "avoid charges",
+    "reference": null,
+    "description": "avoid charges",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "no_amount",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Dear customer, please maintain minimum balance of BDT 5,000 in your City Bank A/C ***4567 to avoid charges.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": null,
+    "currency": null,
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": "city",
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": "avoid charges",
+    "reference": null,
+    "description": "avoid charges",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "no_amount",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Your City Bank A/C ***4567 is below the required balance of BDT 5,000.",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": null,
+    "currency": null,
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": "city",
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "City Bank transaction",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "no_amount",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Your City Bank A/C ***4567 is below the required balance of BDT 5,000.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": null,
+    "currency": null,
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": "city",
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": null,
+    "reference": null,
+    "description": "City Bank transaction",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "no_amount",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "City Bank: an average balance BDT 25,000 is required in A/C ***4567.",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": null,
+    "currency": null,
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": "city",
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "City Bank transaction",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "no_amount",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "City Bank: an average balance BDT 25,000 is required in A/C ***4567.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": null,
+    "currency": null,
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": "city",
+    "otherProvider": null,
+    "accountDigits": "4567",
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": null,
+    "reference": null,
+    "description": "City Bank transaction",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "no_amount",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Please keep balance Tk 500 in your bKash account for auto pay.",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": null,
+    "currency": null,
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": "bkash",
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "bKash transaction",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "no_amount",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Please keep balance Tk 500 in your bKash account for auto pay.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": null,
+    "currency": null,
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": "bkash",
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": null,
+    "reference": null,
+    "description": "bKash transaction",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "no_amount",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Your loan balance is BDT 4,50,000.00 as on 28-09-2026.",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": null,
+    "currency": null,
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "SMS transaction",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "no_amount",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "Your loan balance is BDT 4,50,000.00 as on 28-09-2026.",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": null,
+    "currency": null,
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-28",
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "SMS transaction",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "no_amount",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "আপনার বোনাস ব্যালেন্স ৳৫০।",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": null,
+    "currency": null,
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "SMS transaction",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "no_amount",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "আপনার বোনাস ব্যালেন্স ৳৫০।",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": null,
+    "currency": null,
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": null,
+    "reference": null,
+    "description": "SMS transaction",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "no_amount",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "অনুগ্রহ করে অ্যাকাউন্টে সর্বনিম্ন গড় ব্যালেন্স ৫,০০০ টাকা রাখুন।",
+   "receivedAt": null,
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": null,
+    "currency": null,
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": null,
+    "time": null,
+    "counterparty": null,
+    "reference": null,
+    "description": "SMS transaction",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "no_amount",
+    "confidence": "low"
+   }
+  },
+  {
+   "text": "অনুগ্রহ করে অ্যাকাউন্টে সর্বনিম্ন গড় ব্যালেন্স ৫,০০০ টাকা রাখুন।",
+   "receivedAt": {
+    "date": "2026-09-27",
+    "time": "21:40"
+   },
+   "expected": {
+    "direction": null,
+    "channel": "unknown",
+    "amount": null,
+    "currency": null,
+    "fee": null,
+    "balance": null,
+    "balanceCurrency": null,
+    "limit": null,
+    "provider": null,
+    "otherProvider": null,
+    "accountDigits": null,
+    "counterpartyDigits": null,
+    "isCard": false,
+    "date": "2026-09-27",
+    "time": "21:40",
+    "counterparty": null,
+    "reference": null,
+    "description": "SMS transaction",
+    "categoryHints": [
+     "Other"
+    ],
+    "ignored": "no_amount",
+    "confidence": "low"
    }
   },
   {
@@ -5635,7 +11074,7 @@
   }
  ],
  "split": {
-  "text": "You have received Tk 500.00 from 01712345678. Ref 12. Fee Tk 0.00. Balance Tk 1,010.14. TrxID BIR7ZX2T1B at 27/09/2026 20:03\n\nReceived from 01712345678\n\nSend Money Tk 1,000.00 to 01812345678 successful. Ref Rent. Fee Tk 5.00. Balance Tk 2,345.60. TrxID BIS8AB3C4D at 28/09/2026 09:15\n\nCash Out Tk 2,000.00 to 01912345678 successful. Fee Tk 37.00. Balance Tk 500.00. TrxID BIT9CD5E6F at 28/09/2026 10:05\n\nPayment Tk 350.00 to Daraz Bangladesh Ltd (01712345678) successful. Balance Tk 1,000.00. TrxID BIU1EF7G8H at 28/09/2026 12:00\n\nCash In Tk 5,000.00 from 01712345678 successful. Fee Tk 0.00. Balance Tk 6,000.00. TrxID BIV2GH9J0K at 27/09/2026 18:45\n\nYou have received deposit from iBanking of Tk 10,000.00 from City Bank. Fee Tk 0.00. Balance Tk 12,000.00. TrxID BIW3JK1L2M at 26/09/2026 11:11\n\nMoney Received.\nAmount: Tk 500.00\nSender: 01712345678\nRef: N/A\nTxnID: 71A2B3C4\nBalance: Tk 1,234.56\n28/09/2026 14:30\n\nCash Out Successful.\nAmount: Tk 2,000.00\nFee: Tk 23.00\nTxnID: 72B3C4D5\nBalance: Tk 1,211.56\n28/09/2026 15:10\n\nRocket: amount glued to Tk, 12-hour time, sender's wallet after A/C\n\nTk500.00 received from A/C:01712345678-9. Fee:Tk0, Your A/C Balance: Tk1,234.56 TxnId:1234567890 Date:28-SEP-26 02:30:45 pm.\n\nDear Customer, your A/C 123.***.4567 has been debited by BDT 2,500.00 on 28-09-2026 13:05. Avl Bal BDT 45,000.00. Thank you. DBBL\n\nYour Card ending 1234 has been used for BDT 1,250.00 at DARAZ BD on 28-Sep-2026 14:22:10. Available limit BDT 98,750.00\n\nYour A/C ***4567 is debited with BDT 3,000.00 on 28-09-2026 at 10:22:15 (ATM Withdrawal). Available Balance: BDT 12,345.67. BRAC Bank\n\nDear Valued Customer, BDT 50,000.00 has been credited to your A/C **5678 on 28-SEP-2026 for Salary. Current balance is BDT 1,20,000.00. City Bank\n\nDear Customer, Your EBL Card ****1234 has been charged USD 12.99 at NETFLIX.COM on 28/09/26 20:15. Avl limit BDT 1,50,000.00\n\nYour A/C No. XXX12345 Debited BDT 5,000.00 on 28-SEP-2026 ATM Cash Withdrawal. Balance BDT 20,000.00 -IBBL\n\nRefund of BDT 850.00 from FOODPANDA has been credited to your card ending 1234 on 27-09-2026.\n\nA/C *4567 Dr BDT 1,200.00 on 28/09/2026 POS SHWAPNO GULSHAN. Bal BDT 9,800.00 Cr\n\nwithdrawal via ATM with a 3-digit account suffix and 2-digit year\n\nDear Sir, BDT 1,000.00 withdrawn from your A/C 0123***789 via ATM on 28-09-26 11:45. Bal: BDT 10,000.00\n\nYour A/C ***4567 has been debited by BDT 500.00 on 28-09-2026 10:15. Avl Bal: 12,345.67. Thank you\n\nBDT 500.00 debited from A/C **4567 on 28-09-2026. Balance as on 28-09-2026\n\nCard **1234 used for BDT 500.00 at DARAZ on 28-09-2026. Available limit 9,500.00\n\nBDT 100.00 debited from your A/C **1234 on 28 Sep at 10:15\n\nBDT 100.00 debited from your A/C **1234 on 30 Dec\n\nTk 100 debited from your A/C **1234 on 09/28/2026\n\nTk 100 debited from your A/C **1234 on 05/09/2026\n\nTk 500/- has been debited from your A/C **1234 for POS purchase.\n\nYour OTP for transaction of BDT 1,250.00 at DARAZ is 123456. Do not share it with anyone.\n\nGet 20% cashback on Daraz payment with bKash! Offer valid till 30 Sep. T&C apply. Dial *247#\n\nYour transaction of Tk 500.00 to 01712345678 has failed due to insufficient balance.\n\nYour credit card bill of BDT 12,500.00 is due on 05-Oct-2026. Minimum due BDT 1,250.00. Please pay by due date.\n\nYour current balance is Tk 1,500.00.\n\nPayment Tk 500.00 to Chaldal successful. Cashback Tk 10.00. Balance Tk 90.00. TrxID BIX4LM5N6P at 28/09/2026 16:00\n\nPayment Tk 350.00 to Daraz (01712345678) successful. Balance Tk 150.00. TrxID BIU1EF7G8H at 28/09/2026 12:00\n\nMoney Received.\nAmount: Tk 500.00\nSender: 01712345678\nTxnID: 71A2B3C4\nBalance: Tk 650.00\n28/09/2026 14:30\n\nDear Customer,\nYour A/C ***4567 has been debited BDT 500.00\non 28-09-2026.\nAvl Bal BDT 1,000.00\n\nMobile Recharge Tk 50.00 to 01712345678 successful. Balance Tk 450.00. TrxID BIY5NP6Q7R at 28/09/2026 08:00\n\nBill payment successful. Biller: DESCO Postpaid, Account: 12345678, Amount: Tk 1,245.00, Fee: Tk 0.00, TrxID: BIZ6PQ7R8S at 28/09/2026 19:30. Balance Tk 2,000.00\n\nTk 2,500.00 has been transferred from your A/C **4567 to bKash A/C 01712345678 on 28-09-2026 12:10. Avl Bal BDT 7,500.00. City Bank\n\nFund Transfer of BDT 5,000.00 from your A/C ***4567 to A/C ***8910 is successful on 28/09/2026.\n\nCongratulations! You got Tk 25.00 cashback for your payment at Shwapno. TrxID BJB8ST9U0V at 28/09/2026 18:02. Balance Tk 525.00\n\nYour a/c 1234 debited for Tk 1500 on 28-Sep-2026 (POS/DARAZ). Current Bal Tk 3,500\n\nINR 1,500.00 debited from A/c XX1234 on 28-09-26 for UPI txn to swiggy@icici. Avl bal INR 10,000.00\n\nYour bKash account balance is Tk 8,000.00. Thank you.\n\nDear Customer, your A/C 1234***5678 available balance is BDT 8,000.00 as on 03-10-2026 10:15.\n\nAvl Bal: BDT 8,000.00 in A/C **5678 on 03-Oct-2026\n\nNagad: Your account balance is Tk. 8,000.00\n\nTk 500.00 spent at SHWAPNO on your A/C **4567. Avl Bal Tk 9,500.00\n\nYou have received Tk 500.00 from 01712345678. Balance Tk 1,010.14. TrxID BIR7ZX2T1B at 27/09/2026 20:03\n\nYour a/c 1234 debited for Tk 1500 on 15 Jan (POS/DARAZ). Current Bal Tk 3,500\n\nTk 80.00 debited from A/C **1234 on 30 Dec. Avl Bal Tk 20.00\n\nDear Customer, BDT 50,000.00 has been credited to your A/C **4567 on 28-SEP-2026 for Salary. Current balance is BDT 1,00,000.00.\n\nYou have received deposit from iBanking of Tk 10,000.00 from City Bank. Fee Tk 0.00. Balance Tk 12,537.00. TrxID BIW3JK1L2M at 28/09/2026 11:11\n\nTk 2,500.00 has been transferred from your A/C **4567 to bKash A/C 01712345678 on 28-09-2026 12:10. Avl Bal BDT 47,500.00. City Bank\n\nMoney Received.\nAmount: Tk 500.00\nSender: 01712345678\nTxnID: 71A2B3C4\nBalance: Tk 1,234.56\n28/09/2026 14:30\n\nSend Money Tk 1,000.00 to 01812345678 successful. Fee Tk 5.00. Balance Tk 1,532.00. TrxID BIS8AB3C4D at 28/09/2026 09:15\n\nYour A/C ***9876 at BRAC Bank is debited with BDT 3,000.00 on 28-09-2026 10:22 for bills. Available Balance: BDT 12,000.00\n\nYour EBL Card ****1234 has been used for BDT 1,250.00 at DARAZ BD on 28-Sep-2026 14:22. Avl limit BDT 98,750.00\n\nYour EBL Card ****1234 has been used for BDT 1,250.00 at DARAZ BD on 28-Sep-2026 14:22. Balance BDT 6,250.00\n\nDear Customer, your A/C **4567 has been debited by BDT 1,300.00 on 28-09-2026. Avl Bal USD 12.00\n\nYour City Bank Card ****4567 has been charged USD 12.99 at NETFLIX.COM on 28/09/26 20:15.\n\nTk 500/- has been debited from your A/C **4567 for POS purchase.\n\nYour bKash account balance is Tk 8,000.00.\n\nYour bKash verification code is 123456.\n\nTk 2,500.00 transferred from your A/C **4567 to bKash\n\nYou have received deposit from iBanking of Tk 2,500.00 from City Bank. TrxID X1 at 28/09/2026 12:11\n\nSend Money Tk 500.00 to 01812345678 successful.\n\n))[0]).toEqual({ status: \n\nCard balance BDT 1.00\n\nPayment Tk 50.00 to Daraz (01712345678) successful. Balance Tk 600.00. TrxID AHEAD0001 at 03/10/2026 15:01\n\n2026-09-28T08:30:00Z\n\nMoney Received.\nAmount: Tk 1,000.00\nSender: 01712345678\nRef: lunch\nTxnID: 7A1B2C3D\nBalance: Tk 1,500.00\n28/09/2026 09:15\n\nYour bKash verification code is 123456. Never share your code and PIN with anyone.\n\nGet up to 20% cashback on bKash payment at Daraz! Offer valid till 30 Sep. T&C: https://bka.sh/offer\n\nDear customer, your bKash account balance is Tk 8,000.00 as of 28/09/2026 13:00.\n\nMoved ৳2,000 · Cash out\n\nbKash · fee ৳37 · balance ৳500\n\nSpent ৳500 · Shwapno\n\nCity Bank 4567 · balance ৳9,500\n\nYour Nagad account balance is Tk 300.00.\n\nDaily spending · balance ৳150\n\n/transactions?month=2026-09\n\nCash Out Tk 2,000.00 to 01912345678 successful. Fee Tk 37.00. Balance Tk 500.00. TrxID BIT9CD5E6F at 20/09/2026 10:05\n\nUpdate bKash balance to ৳500.00\n\nbKash balance from the SMS saved: ৳500.00\n\nTk500.00 received from A/C:01712345678-9. Fee:Tk0, Your A/C Balance: Tk1,234.56 TxnId:5566778899 Date:20-SEP-26 02:30:45 pm.\n\nRocket balance from the SMS saved: ৳1,234.56\n\nbKash balance from the SMS saved: ৳600.00\n\n$100 in USD (not counted)\n\nFamily: ৳50,000 a month\n\nCash Out Tk 500.00 to 01912345678 successful. Fee Tk 9.25. Balance Tk 100.00. TrxID A at 28/09/2026 10:05\nPayment Tk 20.00 to Daraz successful. Balance Tk 80.00. TrxID B at 28/09/2026 11:00",
+  "text": "You have received Tk 500.00 from 01712345678. Ref 12. Fee Tk 0.00. Balance Tk 1,010.14. TrxID BIR7ZX2T1B at 27/09/2026 20:03\n\nReceived from 01712345678\n\nSend Money Tk 1,000.00 to 01812345678 successful. Ref Rent. Fee Tk 5.00. Balance Tk 2,345.60. TrxID BIS8AB3C4D at 28/09/2026 09:15\n\nCash Out Tk 2,000.00 to 01912345678 successful. Fee Tk 37.00. Balance Tk 500.00. TrxID BIT9CD5E6F at 28/09/2026 10:05\n\nPayment Tk 350.00 to Daraz Bangladesh Ltd (01712345678) successful. Balance Tk 1,000.00. TrxID BIU1EF7G8H at 28/09/2026 12:00\n\nCash In Tk 5,000.00 from 01712345678 successful. Fee Tk 0.00. Balance Tk 6,000.00. TrxID BIV2GH9J0K at 27/09/2026 18:45\n\nYou have received deposit from iBanking of Tk 10,000.00 from City Bank. Fee Tk 0.00. Balance Tk 12,000.00. TrxID BIW3JK1L2M at 26/09/2026 11:11\n\nMoney Received.\nAmount: Tk 500.00\nSender: 01712345678\nRef: N/A\nTxnID: 71A2B3C4\nBalance: Tk 1,234.56\n28/09/2026 14:30\n\nCash Out Successful.\nAmount: Tk 2,000.00\nFee: Tk 23.00\nTxnID: 72B3C4D5\nBalance: Tk 1,211.56\n28/09/2026 15:10\n\nRocket: amount glued to Tk, 12-hour time, sender's wallet after A/C\n\nTk500.00 received from A/C:01712345678-9. Fee:Tk0, Your A/C Balance: Tk1,234.56 TxnId:1234567890 Date:28-SEP-26 02:30:45 pm.\n\nDear Customer, your A/C 123.***.4567 has been debited by BDT 2,500.00 on 28-09-2026 13:05. Avl Bal BDT 45,000.00. Thank you. DBBL\n\nYour Card ending 1234 has been used for BDT 1,250.00 at DARAZ BD on 28-Sep-2026 14:22:10. Available limit BDT 98,750.00\n\nYour A/C ***4567 is debited with BDT 3,000.00 on 28-09-2026 at 10:22:15 (ATM Withdrawal). Available Balance: BDT 12,345.67. BRAC Bank\n\nDear Valued Customer, BDT 50,000.00 has been credited to your A/C **5678 on 28-SEP-2026 for Salary. Current balance is BDT 1,20,000.00. City Bank\n\nDear Customer, Your EBL Card ****1234 has been charged USD 12.99 at NETFLIX.COM on 28/09/26 20:15. Avl limit BDT 1,50,000.00\n\nYour A/C No. XXX12345 Debited BDT 5,000.00 on 28-SEP-2026 ATM Cash Withdrawal. Balance BDT 20,000.00 -IBBL\n\nRefund of BDT 850.00 from FOODPANDA has been credited to your card ending 1234 on 27-09-2026.\n\nA/C *4567 Dr BDT 1,200.00 on 28/09/2026 POS SHWAPNO GULSHAN. Bal BDT 9,800.00 Cr\n\nwithdrawal via ATM with a 3-digit account suffix and 2-digit year\n\nDear Sir, BDT 1,000.00 withdrawn from your A/C 0123***789 via ATM on 28-09-26 11:45. Bal: BDT 10,000.00\n\nআপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। তারিখ: ২৮/০৯/২০২৬\n\nYour A/C ***4567 has been debited by BDT 500.00 on 28-09-2026 10:15. Avl Bal: 12,345.67. Thank you\n\nআপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। ব্যালেন্স ১২০০.৫০। তারিখ: ২৮/০৯/২০২৬\n\nBDT 500.00 debited from A/C **4567 on 28-09-2026. Balance as on 28-09-2026\n\nCard **1234 used for BDT 500.00 at DARAZ on 28-09-2026. Available limit 9,500.00\n\nBDT 100.00 debited from your A/C **1234 on 28 Sep at 10:15\n\nBDT 100.00 debited from your A/C **1234 on 30 Dec\n\nTk 100 debited from your A/C **1234 on 09/28/2026\n\nTk 100 debited from your A/C **1234 on 05/09/2026\n\nTk 500/- has been debited from your A/C **1234 for POS purchase.\n\nYour OTP for transaction of BDT 1,250.00 at DARAZ is 123456. Do not share it with anyone.\n\nGet 20% cashback on Daraz payment with bKash! Offer valid till 30 Sep. T&C apply. Dial *247#\n\nYour transaction of Tk 500.00 to 01712345678 has failed due to insufficient balance.\n\nYour credit card bill of BDT 12,500.00 is due on 05-Oct-2026. Minimum due BDT 1,250.00. Please pay by due date.\n\nYour current balance is Tk 1,500.00.\n\nPayment Tk 500.00 to Chaldal successful. Cashback Tk 10.00. Balance Tk 90.00. TrxID BIX4LM5N6P at 28/09/2026 16:00\n\nBDT 1,250.00 spent at SHWAPNO with your City Bank card ***4567 on 20-DEC-26. Avl Bal BDT 48,750.00. Never share your OTP, PIN or CVV with anyone.\n\nYou have received Tk 500.00 from 01712345678. Fee Tk 0.00. Balance Tk 1,010.14. TrxID BIR7ZX2T1B at 27/09/2026 20:03. bKash never asks for your PIN or OTP.\n\nআপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। ব্যালেন্স ১,২০০ টাকা। তারিখ: ২৮/০৯/২০২৬। আপনার পিন, পাসওয়ার্ড বা ওটিপি কাউকে বলবেন না।\n\nBDT 500.00 debited from your A/C ***4567 on 28-09-2026. Never disclose your PIN/OTP to anyone.\n\nTk 850.00 paid at SHWAPNO from your A/C ***4567 on 28-09-2026. Don't share your ATM card PIN, OTP or internet banking password.\n\nBRAC Bank: BDT 500.00 debited from your A/C ***4567 on 28-09-2026 13:05. Avl Bal BDT 45,000.00.\n\nPlease do not disclose your card number, 3 digit CVV or OTP to anyone, even to bank officials.\n\nPayment of Tk 500.00 to DARAZ on 28-09-2026. Not successful due to wrong PIN.\n\nYour OTP for the transaction of BDT 500.00 is 482913\n\nYour OTP is 482913. Amount BDT 1,250.00 at DARAZ, card ending 1234. Never share your OTP with anyone.\n\n482913 is your verification code for BDT 1,250.00 at DARAZ with City Bank Card ***1234. Valid for 3 minutes.\n\n482913 is your City Bank Ltd. one-time password. BDT 1,250.00 will be spent at DARAZ on 28-09-2026.\n\nDo not share OTP 482913 with anyone. Purchase of BDT 1,250.00 at DARAZ with City Bank card ending 1234.\n\nUse code 482913 to complete your payment of BDT 1,250.00 at DARAZ with card ending 1234. Valid for 3 min.\n\nEnter the 6-digit code 482913 to confirm your payment of BDT 1,250.00 to DARAZ.\n\n482913 is your authorization code for BDT 1,250.00 at DARAZ on card 1234.\n\nYour TAC is 482913 for fund transfer of BDT 5,000.00 from A/C ***4567.\n\nYour one-time password (OTP) for BDT 1,250.00 at DARAZ on 28-SEP-26 14:30 is: 482913.\n\nYour OTP for payment of Tk. 500.00 to STAR TECH LTD. from A/C No. 1234 is 482913\n\nYour OTP is valid for 3 minutes: 482913. Payment of BDT 1,250.00 to DARAZ.\n\nOne-time password for your Tk 5,000 transfer: 77812\n\nTk 500 payment to Daraz: your code 482913. Do not share it.\n\nYour OTP is:\n482 913\nTk 500 payment to Daraz\n\nConfirm your Tk 500 payment to Daraz with 482913. Do not share this code with anyone.\n\nআপনার ওটিপি ৪৮২৯১৩, ৳৫০০ পেমেন্টের জন্য। ওটিপি কাউকে বলবেন না।\n\n৪৮২৯১৩ আপনার বিকাশ ভেরিফিকেশন কোড। DARAZ-এ ৳১,২৫০ পেমেন্ট করতে ব্যবহার করুন।\n\nআপনার বিকাশ কোড 482913। DARAZ-এ ৳1,250.00 পেমেন্ট করতে কোডটি ব্যবহার করুন। কাউকে বলবেন না।\n\nআপনার কার্ড থেকে ১,২৫০ টাকা পেমেন্টের পাসওয়ার্ড হলো: ৪৮২৯১৩\n\nCash withdrawal code 482913 for BDT 5,000.00. PIN 1234. Valid 24 hours\n\nDear customer, your new ATM PIN is 4829. BDT 57.50 has been debited from your A/C ***4567\n\n482913 | City Bank OTP | BDT 1,250.00 | DARAZ\n\nCity Bank OTP for BDT 1,250.00 at DARAZ with card ending 4567\n482913\n\nYour OTP has been generated: please type 482913 on the page to pay BDT 1,250.00 to DARAZ\n\n482913 Never share your OTP. BDT 1,250.00 at DARAZ on 28-09-2026\n\nওটিপি - DARAZ - ৳১,২৫০ - ৪৮২৯১৩\n\n৳১,২৫০ পেমেন্ট করতে ৪৮২৯১৩ লিখুন। ওটিপি কাউকে দেবেন না।\n\nDear Customer, an OTP has been sent to your registered mobile for BDT 5,000.00 fund transfer from your A/C ***4567 on 28-09-2026.\n\nCity Bank: a one-time password has been sent to your email for the card payment of BDT 1,250.00 at DARAZ on 28-09-2026.\n\nBDT 1,250.00 purchased at DARAZ with your City Bank Card ***1234 on 28-SEP-26, verified by OTP. Ref No: 482913\n\nBDT 1,250.00 purchased at DARAZ with your City Bank Card ***1234 on 28-SEP-26 using OTP for online payment, Trace No: 482913\n\nBDT 1,250.00 paid with OTP at DARAZ from your A/C 12345678 on 28 Sep 2026 14:05. Bal: 48750. Not you? Call 16234\n\nBDT 1,250.00 purchased at SHWAPNO 4829 on 28-09-2026 with your card ***4567, verified by OTP. Avl Bal BDT 48,750.00\n\nBDT 1,250.00 purchased at DARAZ with your City Bank Card ***1234 on 28-SEP-26. Approval code 482913.\n\nBDT 1,250.00 purchased at DARAZ with your City Bank Card ***1234 on 28-SEP-26. Never share your PIN/OTP with anyone, helpline: 16234\n\nBDT 1,250.00 purchased at DARAZ with your City Bank Card ***1234 on 28-SEP-26. For help call 16234\nYour OTP is only for you, never share it.\n\nTk 500.00 spent at SHOP 4829 with your card ***4567 on 28-09-2026. Not you? Change your PIN at once or call 16234.\n\nTk 500.00 debited from your A/C ***4567 at BRANCH 1234 on 28-09-2026. Reset your password at citytouch.com.bd\n\nTk 500.00 debited from your A/C ***4567 on 28-09-2026 by cheque 1234567. Use code SAVE50 on your next order.\n\nTk 500.00 paid to SHOP 4829 on 28-09-2026 from your A/C ***4567. Never share your OTP with anyone.\n\nTk 500.00 paid to Daraz on 28 Sep 2026 from your A/C ***4567. Never share this OTP with anyone.\n\nPayment of Tk 500.00 to SHOP 4829 by scanning the QR code is successful. Balance Tk 100.00. TrxID BIR7ZX2T1B at 28/09/2026 14:30\n\nআপনার একাউন্ট ***৪৫৬৭ থেকে কার্ড ফি বাবদ ৫০০ টাকা ডেবিট হয়েছে ২৮-০৯-২০২৬। শাখা ৪৮২৯ থেকে পিন নিন\n\nYour remittance of BDT 25,000.00 (PIN 48291300) has been credited to your A/C ***4567 on 28-SEP-26.\n\n২৮ সেপ্টেম্বর ২০২৬ আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। প্রয়োজনে কল করুন ১৬২৩৪ আপনার পিন কাউকে বলবেন না।\n\nBDT 500.00 debited from your City Bank A/C ***4567 on 20-DEC-26. Please maintain minimum balance Tk 1,000.00.\n\nBDT 500.00 debited from your A/C ***4567 on 28-SEP-26. Min. balance required: BDT 1,000.00\n\nBDT 500.00 debited from your A/C ***4567 on 28-SEP-26. Min. monthly avg. A/C bal 1,000.00\n\nBDT 500.00 debited from your A/C ***4567 on 28-SEP-26. Please keep your account balance above BDT 1,000.00\n\nBDT 500.00 debited from your A/C ***4567 on 28-SEP-26. A balance of BDT 1,000.00 is required to avoid charges.\n\nBDT 500.00 debited from your A/C ***4567 on 28-SEP-26.\nMinimum Balance:\n1,000.00\n\nBDT 500.00 debited from your A/C ***4567 for loan EMI on 28-SEP-26. Outstanding balance BDT 4,50,000.00\n\nBDT 500.00 debited from your A/C ***4567 on 28-SEP-26. Your loan A/C balance is now BDT 4,50,000.00.\n\nBDT 500.00 debited from your A/C ***4567 on 28-SEP-26. DPS balance: 60,000.00\n\nBDT 500.00 debited from your A/C ***4567 on 28-SEP-26. BDT 50.00 added to bonus balance BDT 150.00\n\nআপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। তারিখ: ২৮/০৯/২০২৬। ন্যূনতম ব্যালেন্স ১,০০০ টাকা।\n\nআপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। তারিখ: ২৮/০৯/২০২৬। অ্যাকাউন্টে ব্যালেন্স ১,০০০ টাকা রাখুন।\n\nআপনার অ্যাকাউন্ট থেকে ৫০০ টাকা কর্তন করা হয়েছে। তারিখ: ২৮/০৯/২০২৬। আপনার লোনের ব্যালেন্স: ৪৫০০০\n\nBDT 230.00 debited from A/C ***4567 on 28-SEP-26 for not maintaining minimum balance of BDT 5,000.00. Avl Bal BDT 9,770.00\n\nBDT 230.00 debited from A/C ***4567 on 28-SEP-26 as minimum balance charge Avl Bal BDT 9,770.00\n\nPayment of Tk 500.00 to DARAZ is successful. Bonus balance Tk 50.00. Balance Tk 19,500.00. TrxID BJC1AB2CD3 at 28/09/2026 14:30\n\nBDT 5,000.00 debited from your A/C ***4567 on 28-SEP-26. Previous balance BDT 3,00,000.00, current balance BDT 2,95,000.00\n\nBDT 5,000.00 debited from your A/C ***4567 on 28-SEP-26. Prev. Bal: 3,00,000.00, Avl Bal: 2,95,000.00\n\nআপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। আগের ব্যালেন্স ৳১,৭০০, বর্তমান ব্যালেন্স ৳১,২০০। তারিখ: ২৮/০৯/২০২৬\n\nBDT 10,000.00 debited from your A/C ***4567 on 28-SEP-26 for loan. Balance BDT 90,000.00\n\nCash Out Tk 500.00 successful at 28/09/2026 10:05. It took 5 min. Balance Tk 100.00.\n\nTk 500.00 debited from your A/C ***4567 on 28-09-2026. Keep shopping with us! Balance Tk 100.00\n\nPurchase Tk 500.00 at MAX FASHION DHAKA on 28-09-2026 Bal Tk 100.00\n\nTk 500.00 debited from your A/C ***4567 on 28-09-2026 for loan EMI Bal Tk 100.00\n\nTk 500.00 withdrawn from your A/C ***4567 on 28-09-2026. Balance Tk 100.00 প্রয়োজনে কল করুন ১৬২৩৪\n\nFor not maintaining minimum balance BDT 230.00 has been debited from your A/C ***4567 on 28-SEP-26.\n\nDear customer, please maintain minimum balance of BDT 5,000 in your City Bank A/C ***4567 to avoid charges.\n\nYour City Bank A/C ***4567 is below the required balance of BDT 5,000.\n\nCity Bank: an average balance BDT 25,000 is required in A/C ***4567.\n\nPlease keep balance Tk 500 in your bKash account for auto pay.\n\nYour loan balance is BDT 4,50,000.00 as on 28-09-2026.\n\nআপনার বোনাস ব্যালেন্স ৳৫০।\n\nঅনুগ্রহ করে অ্যাকাউন্টে সর্বনিম্ন গড় ব্যালেন্স ৫,০০০ টাকা রাখুন।\n\nPayment Tk 350.00 to Daraz (01712345678) successful. Balance Tk 150.00. TrxID BIU1EF7G8H at 28/09/2026 12:00\n\nMoney Received.\nAmount: Tk 500.00\nSender: 01712345678\nTxnID: 71A2B3C4\nBalance: Tk 650.00\n28/09/2026 14:30\n\nDear Customer,\nYour A/C ***4567 has been debited BDT 500.00\non 28-09-2026.\nAvl Bal BDT 1,000.00\n\nMobile Recharge Tk 50.00 to 01712345678 successful. Balance Tk 450.00. TrxID BIY5NP6Q7R at 28/09/2026 08:00\n\nBill payment successful. Biller: DESCO Postpaid, Account: 12345678, Amount: Tk 1,245.00, Fee: Tk 0.00, TrxID: BIZ6PQ7R8S at 28/09/2026 19:30. Balance Tk 2,000.00\n\nTk 2,500.00 has been transferred from your A/C **4567 to bKash A/C 01712345678 on 28-09-2026 12:10. Avl Bal BDT 7,500.00. City Bank\n\nFund Transfer of BDT 5,000.00 from your A/C ***4567 to A/C ***8910 is successful on 28/09/2026.\n\nCongratulations! You got Tk 25.00 cashback for your payment at Shwapno. TrxID BJB8ST9U0V at 28/09/2026 18:02. Balance Tk 525.00\n\nYour a/c 1234 debited for Tk 1500 on 28-Sep-2026 (POS/DARAZ). Current Bal Tk 3,500\n\nINR 1,500.00 debited from A/c XX1234 on 28-09-26 for UPI txn to swiggy@icici. Avl bal INR 10,000.00\n\nYour bKash account balance is Tk 8,000.00. Thank you.\n\nDear Customer, your A/C 1234***5678 available balance is BDT 8,000.00 as on 03-10-2026 10:15.\n\nAvl Bal: BDT 8,000.00 in A/C **5678 on 03-Oct-2026\n\nNagad: Your account balance is Tk. 8,000.00\n\nTk 500.00 spent at SHWAPNO on your A/C **4567. Avl Bal Tk 9,500.00\n\nYou have received Tk 500.00 from 01712345678. Balance Tk 1,010.14. TrxID BIR7ZX2T1B at 27/09/2026 20:03\n\nYour a/c 1234 debited for Tk 1500 on 15 Jan (POS/DARAZ). Current Bal Tk 3,500\n\nTk 80.00 debited from A/C **1234 on 30 Dec. Avl Bal Tk 20.00\n\nDear Customer, BDT 50,000.00 has been credited to your A/C **4567 on 28-SEP-2026 for Salary. Current balance is BDT 1,00,000.00.\n\nYou have received deposit from iBanking of Tk 10,000.00 from City Bank. Fee Tk 0.00. Balance Tk 12,537.00. TrxID BIW3JK1L2M at 28/09/2026 11:11\n\nTk 2,500.00 has been transferred from your A/C **4567 to bKash A/C 01712345678 on 28-09-2026 12:10. Avl Bal BDT 47,500.00. City Bank\n\nMoney Received.\nAmount: Tk 500.00\nSender: 01712345678\nTxnID: 71A2B3C4\nBalance: Tk 1,234.56\n28/09/2026 14:30\n\nSend Money Tk 1,000.00 to 01812345678 successful. Fee Tk 5.00. Balance Tk 1,532.00. TrxID BIS8AB3C4D at 28/09/2026 09:15\n\nYour A/C ***9876 at BRAC Bank is debited with BDT 3,000.00 on 28-09-2026 10:22 for bills. Available Balance: BDT 12,000.00\n\nYour EBL Card ****1234 has been used for BDT 1,250.00 at DARAZ BD on 28-Sep-2026 14:22. Avl limit BDT 98,750.00\n\nYour EBL Card ****1234 has been used for BDT 1,250.00 at DARAZ BD on 28-Sep-2026 14:22. Balance BDT 6,250.00\n\nDear Customer, your A/C **4567 has been debited by BDT 1,300.00 on 28-09-2026. Avl Bal USD 12.00\n\nYour City Bank Card ****4567 has been charged USD 12.99 at NETFLIX.COM on 28/09/26 20:15.\n\nTk 500/- has been debited from your A/C **4567 for POS purchase.\n\nYour bKash account balance is Tk 8,000.00.\n\nYour bKash verification code is 123456.\n\nTk 2,500.00 transferred from your A/C **4567 to bKash\n\nYou have received deposit from iBanking of Tk 2,500.00 from City Bank. TrxID X1 at 28/09/2026 12:11\n\nSend Money Tk 500.00 to 01812345678 successful.\n\n))[0]).toEqual({ status: \n\nCard balance BDT 1.00\n\nPayment Tk 50.00 to Daraz (01712345678) successful. Balance Tk 600.00. TrxID AHEAD0001 at 03/10/2026 15:01\n\n2026-09-28T08:30:00Z\n\nMoney Received.\nAmount: Tk 1,000.00\nSender: 01712345678\nRef: lunch\nTxnID: 7A1B2C3D\nBalance: Tk 1,500.00\n28/09/2026 09:15\n\nYour bKash verification code is 123456. Never share your code and PIN with anyone.\n\nGet up to 20% cashback on bKash payment at Daraz! Offer valid till 30 Sep. T&C: https://bka.sh/offer\n\nDear customer, your bKash account balance is Tk 8,000.00 as of 28/09/2026 13:00.\n\nMoved ৳2,000 · Cash out\n\nbKash · fee ৳37 · balance ৳500\n\nSpent ৳500 · Shwapno\n\nCity Bank 4567 · balance ৳9,500\n\nYour Nagad account balance is Tk 300.00.\n\nDaily spending · balance ৳150\n\n/transactions?month=2026-09\n\nCash Out Tk 2,000.00 to 01912345678 successful. Fee Tk 37.00. Balance Tk 500.00. TrxID BIT9CD5E6F at 20/09/2026 10:05\n\nUpdate bKash balance to ৳500.00\n\nbKash balance from the SMS saved: ৳500.00\n\nTk500.00 received from A/C:01712345678-9. Fee:Tk0, Your A/C Balance: Tk1,234.56 TxnId:5566778899 Date:20-SEP-26 02:30:45 pm.\n\nRocket balance from the SMS saved: ৳1,234.56\n\nbKash balance from the SMS saved: ৳600.00\n\n$100 in USD (not counted)\n\nFamily: ৳50,000 a month\n\nCash Out Tk 500.00 to 01912345678 successful. Fee Tk 9.25. Balance Tk 100.00. TrxID A at 28/09/2026 10:05\nPayment Tk 20.00 to Daraz successful. Balance Tk 80.00. TrxID B at 28/09/2026 11:00",
   "expected": [
    "You have received Tk 500.00 from 01712345678. Ref 12. Fee Tk 0.00. Balance Tk 1,010.14. TrxID BIR7ZX2T1B at 27/09/2026 20:03",
    "Received from 01712345678",
@@ -5658,7 +11097,9 @@
    "A/C *4567 Dr BDT 1,200.00 on 28/09/2026 POS SHWAPNO GULSHAN. Bal BDT 9,800.00 Cr",
    "withdrawal via ATM with a 3-digit account suffix and 2-digit year",
    "Dear Sir, BDT 1,000.00 withdrawn from your A/C 0123***789 via ATM on 28-09-26 11:45. Bal: BDT 10,000.00",
+   "আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। তারিখ: ২৮/০৯/২০২৬",
    "Your A/C ***4567 has been debited by BDT 500.00 on 28-09-2026 10:15. Avl Bal: 12,345.67. Thank you",
+   "আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। ব্যালেন্স ১২০০.৫০। তারিখ: ২৮/০৯/২০২৬",
    "BDT 500.00 debited from A/C **4567 on 28-09-2026. Balance as on 28-09-2026",
    "Card **1234 used for BDT 500.00 at DARAZ on 28-09-2026. Available limit 9,500.00",
    "BDT 100.00 debited from your A/C **1234 on 28 Sep at 10:15",
@@ -5672,6 +11113,93 @@
    "Your credit card bill of BDT 12,500.00 is due on 05-Oct-2026. Minimum due BDT 1,250.00. Please pay by due date.",
    "Your current balance is Tk 1,500.00.",
    "Payment Tk 500.00 to Chaldal successful. Cashback Tk 10.00. Balance Tk 90.00. TrxID BIX4LM5N6P at 28/09/2026 16:00",
+   "BDT 1,250.00 spent at SHWAPNO with your City Bank card ***4567 on 20-DEC-26. Avl Bal BDT 48,750.00. Never share your OTP, PIN or CVV with anyone.",
+   "You have received Tk 500.00 from 01712345678. Fee Tk 0.00. Balance Tk 1,010.14. TrxID BIR7ZX2T1B at 27/09/2026 20:03. bKash never asks for your PIN or OTP.",
+   "আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। ব্যালেন্স ১,২০০ টাকা। তারিখ: ২৮/০৯/২০২৬। আপনার পিন, পাসওয়ার্ড বা ওটিপি কাউকে বলবেন না।",
+   "BDT 500.00 debited from your A/C ***4567 on 28-09-2026. Never disclose your PIN/OTP to anyone.",
+   "Tk 850.00 paid at SHWAPNO from your A/C ***4567 on 28-09-2026. Don't share your ATM card PIN, OTP or internet banking password.",
+   "BRAC Bank: BDT 500.00 debited from your A/C ***4567 on 28-09-2026 13:05. Avl Bal BDT 45,000.00.",
+   "Please do not disclose your card number, 3 digit CVV or OTP to anyone, even to bank officials.",
+   "Payment of Tk 500.00 to DARAZ on 28-09-2026. Not successful due to wrong PIN.",
+   "Your OTP for the transaction of BDT 500.00 is 482913",
+   "Your OTP is 482913. Amount BDT 1,250.00 at DARAZ, card ending 1234. Never share your OTP with anyone.",
+   "482913 is your verification code for BDT 1,250.00 at DARAZ with City Bank Card ***1234. Valid for 3 minutes.",
+   "482913 is your City Bank Ltd. one-time password. BDT 1,250.00 will be spent at DARAZ on 28-09-2026.",
+   "Do not share OTP 482913 with anyone. Purchase of BDT 1,250.00 at DARAZ with City Bank card ending 1234.",
+   "Use code 482913 to complete your payment of BDT 1,250.00 at DARAZ with card ending 1234. Valid for 3 min.",
+   "Enter the 6-digit code 482913 to confirm your payment of BDT 1,250.00 to DARAZ.",
+   "482913 is your authorization code for BDT 1,250.00 at DARAZ on card 1234.",
+   "Your TAC is 482913 for fund transfer of BDT 5,000.00 from A/C ***4567.",
+   "Your one-time password (OTP) for BDT 1,250.00 at DARAZ on 28-SEP-26 14:30 is: 482913.",
+   "Your OTP for payment of Tk. 500.00 to STAR TECH LTD. from A/C No. 1234 is 482913",
+   "Your OTP is valid for 3 minutes: 482913. Payment of BDT 1,250.00 to DARAZ.",
+   "One-time password for your Tk 5,000 transfer: 77812",
+   "Tk 500 payment to Daraz: your code 482913. Do not share it.",
+   "Your OTP is:\n482 913\nTk 500 payment to Daraz",
+   "Confirm your Tk 500 payment to Daraz with 482913. Do not share this code with anyone.",
+   "আপনার ওটিপি ৪৮২৯১৩, ৳৫০০ পেমেন্টের জন্য। ওটিপি কাউকে বলবেন না।",
+   "৪৮২৯১৩ আপনার বিকাশ ভেরিফিকেশন কোড। DARAZ-এ ৳১,২৫০ পেমেন্ট করতে ব্যবহার করুন।",
+   "আপনার বিকাশ কোড 482913। DARAZ-এ ৳1,250.00 পেমেন্ট করতে কোডটি ব্যবহার করুন। কাউকে বলবেন না।",
+   "আপনার কার্ড থেকে ১,২৫০ টাকা পেমেন্টের পাসওয়ার্ড হলো: ৪৮২৯১৩",
+   "Cash withdrawal code 482913 for BDT 5,000.00. PIN 1234. Valid 24 hours",
+   "Dear customer, your new ATM PIN is 4829. BDT 57.50 has been debited from your A/C ***4567",
+   "482913 | City Bank OTP | BDT 1,250.00 | DARAZ",
+   "City Bank OTP for BDT 1,250.00 at DARAZ with card ending 4567\n482913",
+   "Your OTP has been generated: please type 482913 on the page to pay BDT 1,250.00 to DARAZ",
+   "482913 Never share your OTP. BDT 1,250.00 at DARAZ on 28-09-2026",
+   "ওটিপি - DARAZ - ৳১,২৫০ - ৪৮২৯১৩",
+   "৳১,২৫০ পেমেন্ট করতে ৪৮২৯১৩ লিখুন। ওটিপি কাউকে দেবেন না।",
+   "Dear Customer, an OTP has been sent to your registered mobile for BDT 5,000.00 fund transfer from your A/C ***4567 on 28-09-2026.",
+   "City Bank: a one-time password has been sent to your email for the card payment of BDT 1,250.00 at DARAZ on 28-09-2026.",
+   "BDT 1,250.00 purchased at DARAZ with your City Bank Card ***1234 on 28-SEP-26, verified by OTP. Ref No: 482913",
+   "BDT 1,250.00 purchased at DARAZ with your City Bank Card ***1234 on 28-SEP-26 using OTP for online payment, Trace No: 482913",
+   "BDT 1,250.00 paid with OTP at DARAZ from your A/C 12345678 on 28 Sep 2026 14:05. Bal: 48750. Not you? Call 16234",
+   "BDT 1,250.00 purchased at SHWAPNO 4829 on 28-09-2026 with your card ***4567, verified by OTP. Avl Bal BDT 48,750.00",
+   "BDT 1,250.00 purchased at DARAZ with your City Bank Card ***1234 on 28-SEP-26. Approval code 482913.",
+   "BDT 1,250.00 purchased at DARAZ with your City Bank Card ***1234 on 28-SEP-26. Never share your PIN/OTP with anyone, helpline: 16234",
+   "BDT 1,250.00 purchased at DARAZ with your City Bank Card ***1234 on 28-SEP-26. For help call 16234\nYour OTP is only for you, never share it.",
+   "Tk 500.00 spent at SHOP 4829 with your card ***4567 on 28-09-2026. Not you? Change your PIN at once or call 16234.",
+   "Tk 500.00 debited from your A/C ***4567 at BRANCH 1234 on 28-09-2026. Reset your password at citytouch.com.bd",
+   "Tk 500.00 debited from your A/C ***4567 on 28-09-2026 by cheque 1234567. Use code SAVE50 on your next order.",
+   "Tk 500.00 paid to SHOP 4829 on 28-09-2026 from your A/C ***4567. Never share your OTP with anyone.",
+   "Tk 500.00 paid to Daraz on 28 Sep 2026 from your A/C ***4567. Never share this OTP with anyone.",
+   "Payment of Tk 500.00 to SHOP 4829 by scanning the QR code is successful. Balance Tk 100.00. TrxID BIR7ZX2T1B at 28/09/2026 14:30",
+   "আপনার একাউন্ট ***৪৫৬৭ থেকে কার্ড ফি বাবদ ৫০০ টাকা ডেবিট হয়েছে ২৮-০৯-২০২৬। শাখা ৪৮২৯ থেকে পিন নিন",
+   "Your remittance of BDT 25,000.00 (PIN 48291300) has been credited to your A/C ***4567 on 28-SEP-26.",
+   "২৮ সেপ্টেম্বর ২০২৬ আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। প্রয়োজনে কল করুন ১৬২৩৪ আপনার পিন কাউকে বলবেন না।",
+   "BDT 500.00 debited from your City Bank A/C ***4567 on 20-DEC-26. Please maintain minimum balance Tk 1,000.00.",
+   "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26. Min. balance required: BDT 1,000.00",
+   "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26. Min. monthly avg. A/C bal 1,000.00",
+   "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26. Please keep your account balance above BDT 1,000.00",
+   "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26. A balance of BDT 1,000.00 is required to avoid charges.",
+   "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26.\nMinimum Balance:\n1,000.00",
+   "BDT 500.00 debited from your A/C ***4567 for loan EMI on 28-SEP-26. Outstanding balance BDT 4,50,000.00",
+   "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26. Your loan A/C balance is now BDT 4,50,000.00.",
+   "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26. DPS balance: 60,000.00",
+   "BDT 500.00 debited from your A/C ***4567 on 28-SEP-26. BDT 50.00 added to bonus balance BDT 150.00",
+   "আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। তারিখ: ২৮/০৯/২০২৬। ন্যূনতম ব্যালেন্স ১,০০০ টাকা।",
+   "আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। তারিখ: ২৮/০৯/২০২৬। অ্যাকাউন্টে ব্যালেন্স ১,০০০ টাকা রাখুন।",
+   "আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা কর্তন করা হয়েছে। তারিখ: ২৮/০৯/২০২৬। আপনার লোনের ব্যালেন্স: ৪৫০০০",
+   "BDT 230.00 debited from A/C ***4567 on 28-SEP-26 for not maintaining minimum balance of BDT 5,000.00. Avl Bal BDT 9,770.00",
+   "BDT 230.00 debited from A/C ***4567 on 28-SEP-26 as minimum balance charge Avl Bal BDT 9,770.00",
+   "Payment of Tk 500.00 to DARAZ is successful. Bonus balance Tk 50.00. Balance Tk 19,500.00. TrxID BJC1AB2CD3 at 28/09/2026 14:30",
+   "BDT 5,000.00 debited from your A/C ***4567 on 28-SEP-26. Previous balance BDT 3,00,000.00, current balance BDT 2,95,000.00",
+   "BDT 5,000.00 debited from your A/C ***4567 on 28-SEP-26. Prev. Bal: 3,00,000.00, Avl Bal: 2,95,000.00",
+   "আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। আগের ব্যালেন্স ৳১,৭০০, বর্তমান ব্যালেন্স ৳১,২০০। তারিখ: ২৮/০৯/২০২৬",
+   "BDT 10,000.00 debited from your A/C ***4567 on 28-SEP-26 for loan. Balance BDT 90,000.00",
+   "Cash Out Tk 500.00 successful at 28/09/2026 10:05. It took 5 min. Balance Tk 100.00.",
+   "Tk 500.00 debited from your A/C ***4567 on 28-09-2026. Keep shopping with us! Balance Tk 100.00",
+   "Purchase Tk 500.00 at MAX FASHION DHAKA on 28-09-2026 Bal Tk 100.00",
+   "Tk 500.00 debited from your A/C ***4567 on 28-09-2026 for loan EMI Bal Tk 100.00",
+   "Tk 500.00 withdrawn from your A/C ***4567 on 28-09-2026. Balance Tk 100.00 প্রয়োজনে কল করুন ১৬২৩৪",
+   "For not maintaining minimum balance BDT 230.00 has been debited from your A/C ***4567 on 28-SEP-26.",
+   "Dear customer, please maintain minimum balance of BDT 5,000 in your City Bank A/C ***4567 to avoid charges.",
+   "Your City Bank A/C ***4567 is below the required balance of BDT 5,000.",
+   "City Bank: an average balance BDT 25,000 is required in A/C ***4567.",
+   "Please keep balance Tk 500 in your bKash account for auto pay.",
+   "Your loan balance is BDT 4,50,000.00 as on 28-09-2026.",
+   "আপনার বোনাস ব্যালেন্স ৳৫০।",
+   "অনুগ্রহ করে অ্যাকাউন্টে সর্বনিম্ন গড় ব্যালেন্স ৫,০০০ টাকা রাখুন।",
    "Payment Tk 350.00 to Daraz (01712345678) successful. Balance Tk 150.00. TrxID BIU1EF7G8H at 28/09/2026 12:00",
    "Money Received.\nAmount: Tk 500.00\nSender: 01712345678\nTxnID: 71A2B3C4\nBalance: Tk 650.00\n28/09/2026 14:30",
    "Dear Customer,\nYour A/C ***4567 has been debited BDT 500.00\non 28-09-2026.\nAvl Bal BDT 1,000.00",
