@@ -178,6 +178,34 @@ def upgrade(phone: Phone, apk: str) -> None:
 
 
 @story
+def reviewer(phone: Phone, apk: str) -> None:
+    """What docs/google-play.md tells Google's reviewer to do, with the very message it gives them."""
+    guide = (Path(__file__).resolve().parents[2] / "docs" / "google-play.md").read_text(encoding="utf-8")
+    number, text = re.search(r'adb emu sms send (\d+) "([^"]+)"', guide).groups()
+    phone.install(apk)
+    phone.open()
+    phone.tap("Start", exact=True)
+    phone.tap("Turn on automatic reading")
+    phone.tap("Agree", exact=True)
+    phone.allow()
+    if phone.api >= 33:
+        phone.allow()
+    phone.tap("Start from today")
+    phone.tap("Continue", exact=True)
+    phone.wait("Where is your money?")
+    phone.tap("Add 1 account", "Go on without accounts")
+    phone.tap("Open Hisab", seconds=40)
+    phone.wait("Total balance")
+    phone.home()
+    phone.adb("emu", "sms", "send", number, text)
+    phone.wait_for_notification("1 SMS needs a look")
+    phone.open()
+    more(phone, "Import SMS")
+    phone.reach("Shwapno")
+    phone.shoot("reviewer")
+
+
+@story
 def first_start(phone: Phone, apk: str) -> None:
     """The day Hisab is installed: it says what it reads, Android asks, the last 30 days are read, the accounts in them are added."""
     for sender, text in history():
