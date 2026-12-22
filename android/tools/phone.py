@@ -253,6 +253,46 @@ class Phone:
         return "\n".join(ours + [line for line in told.splitlines() if f"ANR in {PACKAGE}" in line])
 
 
+class Film:
+    """What happens on the screen as a video, with a line at the bottom saying what one sees."""
+
+    def __init__(self, phone: Phone, name: str):
+        self.phone, self.name, self.lines = phone, name, []
+
+    def __enter__(self) -> "Film":
+        self.phone.shell("rm -f /sdcard/film.mp4", check=False)
+        self.recorder = subprocess.Popen(["adb", "shell", "screenrecord --time-limit 180 --bit-rate 6000000 /sdcard/film.mp4"])
+        time.sleep(1.5)
+        self.began = time.time()
+        return self
+
+    def say(self, line: str, hold: float = 0) -> None:
+        self.lines.append((time.time() - self.began, line))
+        time.sleep(hold)
+
+    def __exit__(self, kind, *_) -> None:
+        ended = time.time() - self.began
+        self.phone.shell("pkill -INT screenrecord", check=False)
+        self.recorder.wait(30)
+        time.sleep(2)
+        raw = self.phone.shots / f"{self.name}-raw.mp4"
+        self.phone.adb("pull", "/sdcard/film.mp4", str(raw))
+        stamp = lambda t: f"{int(t // 3600):02d}:{int(t // 60) % 60:02d}:{int(t) % 60:02d},{int(t * 1000) % 1000:03d}"
+        ends = [t for t, _ in self.lines[1:]] + [ended]
+        (self.phone.shots / f"{self.name}.srt").write_text(
+            "\n".join(f"{n}\n{stamp(t)} --> {stamp(end)}\n{line}\n" for n, ((t, line), end) in enumerate(zip(self.lines, ends), 1)), encoding="utf-8"
+        )
+        # The lines stand in a strip of their own below the phone's screen, so they hide nothing
+        # (sizes are in 288ths of the height, as in subtitle files).
+        style = "FontName=DejaVu Sans,FontSize=5.4,PrimaryColour=&H00FFFFFF,BorderStyle=1,Outline=0,Shadow=0,Alignment=2,MarginV=5,MarginL=14,MarginR=14"
+        subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "error", "-i", raw.name, "-vf", f"scale=720:-2,pad=720:ih+150:0:0:0x0e0e12,subtitles={self.name}.srt:force_style='{style}',fps=20",
+             "-c:v", "libx264", "-preset", "slow", "-crf", "28", "-pix_fmt", "yuv420p", "-movflags", "+faststart", f"{self.name}.mp4"],
+            cwd=self.phone.shots, check=True,
+        )
+        raw.unlink()
+
+
 # ---- Stories -----------------------------------------------------------------
 
 STORIES = {}
@@ -323,12 +363,20 @@ def monkey(phone: Phone, apk: str) -> None:
 
 
 def show(shots: Path, widest: int = 540) -> None:
-    """The pictures in the log itself: a log can be read where files can't be fetched."""
-    for picture in sorted(shots.glob("*.png")):
-        small = subprocess.run(["convert", str(picture), "-resize", f"{widest}x", "-quality", "62", "jpg:-"], capture_output=True).stdout
-        print(f"@@picture {picture.stem} {len(small)}")
-        print("\n".join(re.findall(".{1,960}", base64.b64encode(small).decode())))
+    """The pictures (and films, and pictures for the store as they are) in the log itself: a log can be read where files can't be fetched."""
+
+    def put(kind: str, name: str, data: bytes) -> None:
+        print(f"@@{kind} {name} {len(data)}")
+        print("\n".join(re.findall(".{1,960}", base64.b64encode(data).decode())))
         print("@@end", flush=True)
+
+    for picture in sorted(shots.glob("*.png")):
+        if picture.name.startswith("store-"):
+            put("file", picture.name, picture.read_bytes())
+        else:
+            put("picture", picture.stem, subprocess.run(["convert", str(picture), "-resize", f"{widest}x", "-quality", "62", "jpg:-"], capture_output=True).stdout)
+    for film in sorted(shots.glob("*.mp4")):
+        put("file", film.name, film.read_bytes())
 
 
 def main(apk: str, folder: str, *wanted: str) -> int:

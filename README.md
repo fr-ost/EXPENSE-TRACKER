@@ -127,7 +127,7 @@ A backup file from the website restores into the Android app, and the other way 
 | Phone | Kotlin and Jetpack Compose in `android/`. Offline. No internet permission |
 | Checks | ESLint, TypeScript, Vitest against a real Postgres, Playwright end to end |
 | Hosting | Railway. `railway.json` builds with `npm run build`, starts with `npm start`, and checks `/api/health` |
-| Android CI | [`.github/workflows/android.yml`](.github/workflows/android.yml) — the only workflow in this repo. It builds and tests the phone app |
+| Android CI | [`.github/workflows/android.yml`](.github/workflows/android.yml) — the only workflow in this repo. It tests the phone app, builds it, and uses it on emulated phones |
 
 <a id="getting-started"></a>
 
@@ -260,22 +260,38 @@ The installed app opens full screen with its own icon, has shortcuts for a new t
 
 ## 09 · Android
 
-`android/` is **Hisab for Android**, an app of its own that works completely offline: no server, no account, no internet permission — everything is kept on the phone.
+<img width="100%" alt="Hisab for Android: a bank SMS on top, the transaction it became below" src="docs/play/feature-graphic.png"/>
 
-- **Everything the website does, on the phone** — accounts in any currency, entries, transfers that can count as spending, balance updates, Personal / Family, budgets, recurring entries, reports, exchange rates, backup files and CSV export. The ledger rules are the website's, ported to Kotlin (`android/core`) and checked by the website's own tests.
-- **Bank and wallet SMS, read on the phone** — turn it on in **More → Import SMS** (the app says what it reads before Android asks). Only messages from a bank or wallet (a name like "bKash" or a short code, never a person's number) that are about money are read. Messages from people, and codes, never are. Each is read by the website's own reader (`android/core/.../sms`, checked against fixtures the website's reader made):
-  - **clear and certain** — added at once, with its fee and the balance it reports, and a notification says what was added;
-  - **not a transaction** (an advert, a failed payment) — dropped;
-  - **anything else** (no matching account, unclear, something similar already recorded) — waits on Import SMS for a look.
+`android/` is **Hisab for Android**, an app of its own that works completely offline: no server, no account, no internet permission. Everything is kept on the phone.
 
-  It can also read the last 30 days of the inbox, and pasted messages work as on the website. Nothing is sent anywhere.
-- **Backup files** — save everything to a file wherever you like, and restore it on this phone or another one. Backups to the cloud come later.
-- **Moving from the website** — download a backup on the website (**Settings → Backup and restore**) and restore it in the app. Same file format.
-- **App lock** — a PIN of its own, or the phone's screen lock (fingerprint, face, the phone's PIN).
+<p align="center">
+<img width="24%" alt="Import SMS" src="docs/play/screenshots/1-sms.png"/>
+<img width="24%" alt="Overview" src="docs/play/screenshots/2-overview.png"/>
+<img width="24%" alt="Accounts" src="docs/play/screenshots/4-accounts.png"/>
+<img width="24%" alt="Reports" src="docs/play/screenshots/5-reports.png"/>
+</p>
 
-GitHub builds it ([`.github/workflows/android.yml`](.github/workflows/android.yml)) on every push that touches `android/`, runs every test, and keeps the result under the repository's **Actions** tab (the Android SDK isn't needed anywhere else). You can also run it by hand: **Actions → Android app → Run workflow**.
+| Line | What it does |
+| --- | --- |
+| **Bank and wallet SMS** | Read as they arrive, on the phone, once you turn it on (the app says what it reads before Android asks). A clear one is added at once with its fee and the balance it reports, and a notification says so. An unclear one waits on **Import SMS**. Adverts and failed payments are dropped. Messages from people, and codes, are ignored and not kept. The last 30 days can be read too. |
+| **Everything the website does** | Accounts in any currency, transfers that can count as spending, balance updates, Personal / Family, budgets, recurring transactions, reports as PDF and Excel, exchange rates, filters, changes to many entries at once. The ledger rules are the website's, ported to Kotlin (`android/core`) and checked with the website's own examples. |
+| **On the home screen** | A widget with the balance and the month, a quick settings tile, and shortcuts for a new entry. |
+| **It tells you** | What was recorded from an SMS, a budget at 80% and 100%, a bill that was posted, and a daily reminder if you want one. |
+| **Backups by themselves** | Choose a place once (a folder on the phone, or one of Google Drive's through its own app) and Hisab keeps a copy there. Or save a file whenever you like. |
+| **App lock** | A PIN of its own, or the phone's screen lock: fingerprint, face, the phone's PIN. |
+| **Moving from the website** | Download a backup there (**Settings → Backup and restore**) and restore it in the app. Same file format, both ways. |
 
-Before the build makes an app you can install, it needs **the signing key**, once. Every copy of an Android app is signed, and Google Play only takes updates signed with the same key. In the repository's **Settings → Secrets and variables → Actions → Secrets → New repository secret**, add:
+### Getting it
+
+**Google Play** is the way onto a phone; [docs/google-play.md](docs/google-play.md) has every step and text for publishing it, starting with your own phone. The [releases page](https://github.com/fr-ost/EXPENSE-TRACKER/releases/latest) has the same version: **hisab.aab** is the file Google takes, **hisab.apk** installs directly. Google Play Protect blocks most apps that read SMS when they are downloaded in a browser, so the apk is for a computer with `adb install hisab.apk`.
+
+What the app reads and keeps: [docs/privacy-android.md](docs/privacy-android.md).
+
+### How it is built
+
+GitHub builds it ([`.github/workflows/android.yml`](.github/workflows/android.yml)) on every push that touches `android/`. It runs the ledger's tests and the screens' tests, builds the signed app, and then uses it on three emulated phones (Android 8, Android 12 in Bangla, Android 16) as a person would: first start, real SMS, forms, backups, the lock. A push to `main` publishes the result as a release. The Android SDK isn't needed anywhere else.
+
+Before it can build an app people can install, it needs **the signing key**, once. Every copy of an Android app is signed, and Google Play only takes updates signed with the same key. In the repository's **Settings → Secrets and variables → Actions → Secrets → New repository secret**, add:
 
 | Secret | What it is |
 | --- | --- |
@@ -288,11 +304,7 @@ Keep a copy of both somewhere safe, outside GitHub. To make a key:
 keytool -genkeypair -keystore hisab-upload.p12 -storetype PKCS12 -alias hisab -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Hisab"
 ```
 
-Then `base64 -w 0 hisab-upload.p12` gives the secret's text (use the same password for the key and the keystore).
-
-The run's summary says what is still missing, if anything. When it's complete it keeps **hisab.apk** (installs on a phone) and **hisab.aab** (for Google Play) under the run's **Artifacts**. Builds of `main` are also published as a GitHub release, so the latest APK is always at the repository's **Releases**.
-
-Publishing on Google Play: [docs/google-play.md](docs/google-play.md). The app's privacy policy: [docs/privacy-android.md](docs/privacy-android.md).
+Then `base64 -w 0 hisab-upload.p12` gives the secret's text (use the same password for the key and the keystore). The run's summary says what is still missing, if anything.
 
 <a id="importing-from-sms"></a>
 
@@ -445,8 +457,8 @@ src/lib/server/auth/        Google sign-in, sessions, the PIN lock, rate limitin
 src/lib/server/services/    accounts, transactions, SMS import, analytics, budgets, recurring, reports…
 src/lib/server/export/      CSV, Excel and PDF generation
 src/components/             UI, by feature
-android/                    offline Android app (Kotlin). Ledger rules in android/core
-docs/                       Google Play notes and the Android privacy policy
+android/                    offline Android app (Kotlin). Ledger rules in android/core, tests on phones in android/tools
+docs/                       publishing on Google Play (texts, icon, screenshots) and the Android privacy policy
 tests/                      unit + integration (Vitest, real Postgres), e2e (Playwright)
 ```
 
