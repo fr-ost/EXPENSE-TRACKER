@@ -45,6 +45,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** Two taps on a phone that is busy: the second one counts before anything on the screen could follow the first. */
 internal fun ScreenTest.twiceAtOnce(text: String) {
@@ -214,6 +217,24 @@ class RecurringTest : ScreenTest() {
         assertEquals(Dates.addMonths(today, 11), made.endDate)
         assertEquals(Dates.addMonths(today, 1), made.nextOccurrence)
         assertEquals(1, live.transactions.size)
+    }
+
+    /** A house loan runs for longer than the ten years the calendar went on for. */
+    @Test
+    fun anEndManyYearsAheadIsInTheCalendar() {
+        val end = LocalDate.parse(Dates.addYears(today, 19)).withDayOfMonth(15)
+        open(nothing.with("loan", expense("House loan", 30_000_00, day(9), Frequency.MONTHLY, end = end.toString())))
+        soon("House loan")
+        press("More for House loan")
+        press("Edit")
+        press("Last payment on or before", exact = false)
+        assertTrue(shows(end.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US))))
+        // The bank gave another month.
+        tap("Change to next month")
+        tap(end.plusMonths(1).format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US)), exact = false)
+        tap("Choose")
+        press("Save changes")
+        rule.waitUntil(20_000) { rule("loan")?.endDate == end.plusMonths(1).toString() }
     }
 
     @Test

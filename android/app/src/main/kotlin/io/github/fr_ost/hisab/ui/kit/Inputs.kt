@@ -499,8 +499,8 @@ fun DatePick(initial: String, onPick: (String) -> Unit, onDismiss: () -> Unit, l
             override fun isSelectableYear(year: Int) = last == null || year <= last.year
         }
     }
-    // The date it has is always one to choose from: a rule from a backup may end in 2099, and a phone's clock may be years behind.
-    val state = rememberCalendar(start, minOf(1970, start.year)..maxOf(LocalDate.now().year + 10, start.year), offered)
+    // Loans run for decades. The date it has is always one to choose from: a rule from a backup may end in 2099, and a phone's clock may be years behind.
+    val state = rememberCalendar(start, minOf(1970, start.year)..maxOf(LocalDate.now().year + 30, start.year), offered)
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {

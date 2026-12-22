@@ -23,6 +23,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.Config
 
 /** The ledger in the phone's storage: a damaged file, a record that can't be read, a phone without room. */
 class StoreTest : PhoneTest() {
@@ -71,7 +72,25 @@ class StoreTest : PhoneTest() {
         assertFalse(damaged.exists())
     }
 
+    /** The first page is sound, what comes after it isn't: Android 8 notices that as it opens the file, and doesn't say so plainly. */
     @Test
+    @Config(sdk = [26, 36])
+    fun aFileDamagedAfterItsFirstPageIsSetAsideToo() {
+        begin()
+        app.store.close()
+        damage()
+        val again = Repository(app, app.preferences, Store(app))
+        assertTrue(runBlocking { again.ready() })
+        assertNull(again.problem.value)
+        assertTrue(again.data.value!!.isEmpty())
+        assertTrue(again.wasDamaged())
+        assertTrue("What is left of it is kept", damaged.length() > 0)
+        again.startFresh("Rafi", "BDT")
+        assertFalse(Repository(app, app.preferences, Store(app)).let { runBlocking { it.loaded() } }.isEmpty())
+    }
+
+    @Test
+    @Config(sdk = [26, 36])
     fun damageWhileHisabRunsLosesNothing() {
         val before = begin(bigLedger(400))
         app.repository.dealtWith(listOf("An advert"), skip = true)

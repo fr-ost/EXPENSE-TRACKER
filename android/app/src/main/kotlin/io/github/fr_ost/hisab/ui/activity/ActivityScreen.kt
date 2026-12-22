@@ -145,6 +145,8 @@ fun ActivityScreen(filter: EntryFilter) {
     LaunchedEffect(list) { list.interactionSource.interactions.collect { if (it is DragInteraction.Start) focus.clearFocus() } }
     fun open(name: String) {
         focus.clearFocus()
+        // What was typed a moment ago counts already, or the sheet would bring back the search before it.
+        asked = asked.copy(query = typed.trim())
         sheet = name
     }
 

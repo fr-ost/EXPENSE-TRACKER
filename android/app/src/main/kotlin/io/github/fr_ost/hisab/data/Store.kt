@@ -5,6 +5,8 @@ import android.content.Context
 import android.database.DatabaseErrorHandler
 import android.database.DefaultDatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteDatabaseCorruptException
+import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.core.database.sqlite.transaction
 import io.github.fr_ost.hisab.IncomingSms
@@ -74,6 +76,19 @@ class Store private constructor(context: Context, private val damage: Damage) : 
     /** Messages that have just come: here only until they have been read, usually for less than a second. */
     private fun createArrived(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS arrived (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, sender TEXT NOT NULL, received_at INTEGER NOT NULL)")
+    }
+
+    override fun getWritableDatabase(): SQLiteDatabase = opened { super.getWritableDatabase() }
+
+    override fun getReadableDatabase(): SQLiteDatabase = opened { super.getReadableDatabase() }
+
+    /** Android 8 can notice damage as it opens the file and only say "Failed to change locale" (newer versions tell `Damage`): the file is set aside then too, or Hisab would never open again. */
+    private inline fun opened(open: () -> SQLiteDatabase): SQLiteDatabase = try {
+        open()
+    } catch (e: SQLiteException) {
+        if (damage.found || generateSequence<Throwable>(e) { it.cause }.none { it is SQLiteDatabaseCorruptException }) throw e
+        setAside()
+        open()
     }
 
     // ---- Messages --------------------------------------------------------------

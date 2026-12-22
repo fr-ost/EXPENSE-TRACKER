@@ -21,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -46,6 +47,9 @@ class HisabApplication : Application() {
 
     /** Text shared with Hisab from another app, until Import SMS takes it. */
     val sharedText = MutableStateFlow<String?>(null)
+
+    /** Everything being erased, while that lasts: it goes on though the screen is made anew (the phone is turned). */
+    val erasing = MutableStateFlow<Job?>(null)
 
     /**
      * Work in progress that is too large for a screen's saved state (pasted

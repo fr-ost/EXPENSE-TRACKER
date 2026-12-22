@@ -392,6 +392,14 @@ class Repository(context: Context, val preferences: Preferences, private val sto
             for ((done, entry) in messages.withIndex().sortedBy { it.value.receivedAt }.withIndex()) {
                 val (index, message) = entry
                 val fingerprint = runCatching { SmsImport.fingerprint(message.body) }.getOrNull()
+                // Which account earlier messages were about is read from hundreds of them: once, unless the accounts are others now (a backup
+                // restored meanwhile), and before the lock is taken, or the person would wait for all of that at their next tap.
+                state.value?.takeIf { it.accounts !== accounts && !it.isEmpty() }?.let { data ->
+                    runCatching { SmsImport.rememberedAccounts(data, Dates.today()) }.onSuccess {
+                        remembered = it
+                        accounts = data.accounts
+                    }
+                }
                 outcomes[index] = synchronized(this) {
                     if (fingerprint == null || fingerprint in skipped || preferences.ignores(message.sender) || wipes != begun) return@synchronized Received.Ignored
                     now = maxOf(now + 1, System.currentTimeMillis())
@@ -401,7 +409,6 @@ class Repository(context: Context, val preferences: Preferences, private val sto
                         if (current.isEmpty()) {
                             Received.Review
                         } else {
-                            // Worked out from every message added so far: once, unless the accounts are others now (a backup restored meanwhile).
                             val known = remembered?.takeIf { accounts === current.accounts } ?: SmsImport.rememberedAccounts(current, Dates.today())
                             accounts = current.accounts
                             SmsImport.receive(current, message.body, ReceivedAt(date, time), Clock.at(receivedAt), known, now, senderOf(message.sender)).also {

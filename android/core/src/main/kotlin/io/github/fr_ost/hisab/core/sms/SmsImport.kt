@@ -124,9 +124,26 @@ object SmsImport {
 
     // ---- Reading -------------------------------------------------------------
 
+    /** Starts what is remembered about the account on the other side of a message: whose it is, by its bank or wallet and its number. */
+    internal const val OTHER_SIDE = ">"
+
+    /** Somebody else's: money that went there was spent, money from there earned. */
+    private const val SOMEBODY = ""
+
+    private fun otherSide(parsed: ParsedSms): String? {
+        // Cash goes to an agent or comes out of a machine, whoever's these are.
+        if (parsed.channel == Channel.ATM || parsed.channel == Channel.CASH_OUT || parsed.channel == Channel.CASH_IN) return null
+        val number = SmsCheck.otherNumber(parsed)
+        // "At SHWAPNO, by bKash": who was paid is the shop.
+        val named = parsed.counterparty
+        if (number == null && (parsed.otherProvider == null || (named != null && !parsed.otherProvider.pattern.containsMatchIn(named)))) return null
+        return "$OTHER_SIDE${parsed.otherProvider?.id ?: "?"}:${number.orEmpty()}"
+    }
+
     /**
      * The account each bank or wallet's earlier messages were recorded on, read
      * from the ledger: every SMS transaction keeps its message as its note.
+     * With it, whose account was on the other side.
      */
     fun rememberedAccounts(data: LedgerData, today: String): Map<String, String> {
         val rows = data.live().transactions
@@ -138,18 +155,45 @@ object SmsImport {
         val remembered = mutableMapOf<String, String>()
         for (row in rows) {
             // Read as it was when it was added: an offer below the transaction says nothing about which way it went.
-            val parsed = runCatching { SmsCheck.read(row.notes!!, today) }.getOrNull() ?: continue
+            val alone = runCatching { SmsCheck.read(row.notes!!, today) }.getOrNull() ?: continue
             val own = when {
-                row.type != EntryType.TRANSFER || parsed.direction == Direction.DEBIT -> row.accountId
-                parsed.direction == Direction.CREDIT -> row.toAccountId
-                else -> ownOf(parsed, accounts[row.accountId], accounts[row.toAccountId])?.id
-            }
-            val key = SmsSuggest.rememberKey(parsed)
-            if (key == null || own == null) continue
+                row.type != EntryType.TRANSFER || alone.direction == Direction.DEBIT -> row.accountId
+                alone.direction == Direction.CREDIT -> row.toAccountId
+                else -> ownOf(alone, accounts[row.accountId], accounts[row.toAccountId])?.id
+            } ?: continue
+            val parsed = accounts[own]?.let { asSent(alone, it, today) } ?: alone
+            otherSide(parsed)?.let { remembered[it] = if (row.type != EntryType.TRANSFER) SOMEBODY else if (own == row.accountId) row.toAccountId.orEmpty() else row.accountId }
+            val key = SmsSuggest.rememberKey(parsed) ?: continue
             remembered[key] = own
             parsed.provider?.let { remembered["${it.id}:"] = own }
         }
         return remembered
+    }
+
+    /**
+     * An entry keeps its message but not who sent it. "BDT 3,000 debited from
+     * your A/C ***4567 for bKash" names the other side alone: read by itself it
+     * is bKash's, and bKash's own messages would go to the bank's account from
+     * then on. The account it was recorded on says whose it was.
+     */
+    private fun asSent(parsed: ParsedSms, own: Account, today: String): ParsedSms {
+        val named = parsed.provider ?: parsed.otherProvider ?: return parsed
+        if (SmsSuggest.nameMatches(own, named)) return if (parsed.provider == null) parsed.copy(provider = named, otherProvider = null) else parsed
+        val bank = Providers.ALL.firstOrNull { SmsSuggest.nameMatches(own, it) }
+        if (bank != null && !SmsCheck.related(bank, named)) return SmsCheck.read(parsed.text, today, sender = SmsSender(bank.name))
+        // A wallet's own message has a number of its own and none of "your A/C".
+        val isBanks = parsed.accountDigits != null || (parsed.reference == null && (own.type == AccountType.BANK || own.type == AccountType.CARD))
+        return if (named.kind == AccountType.MOBILE_WALLET && isBanks) parsed.copy(provider = null, otherProvider = named) else parsed
+    }
+
+    /** What a reading takes from what is remembered: while that is the same, so is the reading. */
+    fun recalled(parsed: ParsedSms, remembered: Map<String, String>): List<String?> = buildList {
+        add(SmsSuggest.rememberKey(parsed)?.let(remembered::get))
+        add(parsed.provider?.let { remembered["${it.id}:"] })
+        val side = otherSide(parsed) ?: return@buildList
+        add(remembered[side])
+        // The numbers the person's own account there goes by.
+        parsed.otherProvider?.let { there -> remembered.keys.filterTo(this) { it.startsWith("${there.id}:") || it.startsWith("$OTHER_SIDE${there.id}:") } }
     }
 
     /**
@@ -182,7 +226,7 @@ object SmsImport {
         val provider = parsed.provider ?: return remembered
         val key = SmsSuggest.rememberKey(parsed) ?: return remembered
         val id = remembered["?:${parsed.accountDigits}"]
-        if (id == null || key in remembered || Providers.detect(SmsParser.normalize(parsed.text)).first != null) return remembered
+        if (id == null || key in remembered || Providers.detect(SmsParser.normalize(parsed.text)).first?.id == provider.id) return remembered
         val account = accounts.firstOrNull { it.id == id } ?: return remembered
         return if (Providers.ALL.any { it.id != provider.id && SmsSuggest.nameMatches(account, it) }) remembered else remembered + (key to id)
     }
@@ -216,9 +260,12 @@ object SmsImport {
     ): SmsItem {
         val live = data.live()
         var parsed = SmsCheck.read(text, today, receivedAt, sender)
-        val learned = learned(live, parsed.description)
         val known = if (sender == null) remembered else withSender(parsed, live.accounts, remembered)
-        val accounts = live.accounts.filterNot { isAnotherBanks(it, parsed, known) }
+        val side = otherSide(parsed)
+        val number = side?.let { SmsCheck.otherNumber(parsed) }
+        val accounts = live.accounts.filterNot { isAnotherBanks(it, parsed, known) || (side != null && isSomebodys(it, parsed, number, known[side], known)) }
+        var learned = learned(live, parsed.description)
+        if (side != null) learned = lesson(learned, parsed, number, known[side], SmsSuggest.suggest(parsed, accounts, live.categories, today, known).draft.type)
         fun suggest() = SmsSuggest.suggest(parsed, accounts, live.categories, today, known, learned)
         var suggestion = suggest()
         val from = parsed.counterpartyDigits
@@ -231,7 +278,16 @@ object SmsImport {
         val draft = suggestion.draft
         val own = live.accounts.firstOrNull { it.id == suggestion.ownId(parsed) }
         val doubts = SmsCheck.doubts(parsed, own, suggestion.ownMatch != null, live.accounts, known, sender, today, learned) +
-            listOfNotNull(if (live.transactions.any { isOtherSide(it, draft, parsed) }) null else SmsCheck.guessedTransfer(parsed, learned, live.accounts))
+            if (live.transactions.any { isOtherSide(it, draft, parsed) }) {
+                emptyList()
+            } else {
+                val there = live.accounts.firstOrNull { draft.type == EntryType.TRANSFER && it.id == if (parsed.direction == Direction.CREDIT) draft.accountId else draft.toAccountId }
+                listOfNotNull(
+                    SmsCheck.guessedTransfer(parsed, learned, live.accounts),
+                    if (there == null || number == null || known[side] != null || goesBy(there, number, known) == true || there.type == AccountType.CASH) null
+                    else SmsCheck.strange(number, there, parsed.direction == Direction.CREDIT),
+                )
+            }
         val status = when {
             existing.isNotEmpty() -> SmsStatus.EXISTS
             parsed.ignored != null -> SmsStatus.IGNORED
@@ -266,6 +322,40 @@ object SmsImport {
         val digits = parsed.accountDigits ?: return false
         if (!SmsSuggest.digitsMatch(account, digits) || SmsSuggest.nameMatches(account, provider) || known[SmsSuggest.rememberKey(parsed)] == account.id) return false
         return Providers.ALL.any { !SmsCheck.related(it, provider) && SmsSuggest.nameMatches(account, it) }
+    }
+
+    /** Is this one of the numbers an account is known by, in its name or from its bank's messages? Null: none is known yet. */
+    private fun goesBy(account: Account, number: String, known: Map<String, String>): Boolean? {
+        val numbers = account.name.split(Regex("\\D+")) + known.filterValues { it == account.id }.keys.map { it.substringAfter(':') }
+        return numbers.filter { it.length >= 3 }.ifEmpty { null }?.any { it.endsWith(number) || number.endsWith(it) }
+    }
+
+    /** The person has an account at the bank or wallet the money went to or came from, but the message is about another one there. */
+    private fun isSomebodys(account: Account, parsed: ParsedSms, number: String?, whose: String?, known: Map<String, String>): Boolean {
+        val there = parsed.otherProvider ?: return false
+        if (parsed.provider?.let { SmsSuggest.nameMatches(account, it) } == true) return false
+        if (whose != null) return account.id != whose && (SmsSuggest.nameMatches(account, there) || number != null && SmsSuggest.digitsMatch(account, number))
+        if (number == null) return false
+        if (SmsSuggest.nameMatches(account, there)) return goesBy(account, number, known) == false
+        return SmsSuggest.digitsMatch(account, number) && Providers.ALL.any { !SmsCheck.related(it, there) && SmsSuggest.nameMatches(account, it) }
+    }
+
+    /**
+     * What to repeat of the last entry with the same description when the
+     * message names whose account is on the other side. "Fund transfer" and
+     * "City Bank debit" don't: that somebody was paid that way says nothing
+     * about the next one, to the person's own bKash, nor the other way round.
+     */
+    private fun lesson(last: LearnedEntry?, parsed: ParsedSms, number: String?, whose: String?, suggested: EntryType): LearnedEntry? {
+        val credit = parsed.direction == Direction.CREDIT
+        return when {
+            // "Sent to 01811112222": the description says it.
+            last != null && number != null && number.takeLast(4) in parsed.description -> last
+            whose == null -> last?.takeIf { it.type != EntryType.TRANSFER && suggested != EntryType.TRANSFER }
+            whose == SOMEBODY -> last?.takeIf { it.type != EntryType.TRANSFER }
+            last?.type == EntryType.TRANSFER && whose == (if (credit) last.accountId else last.toAccountId) -> last
+            else -> LearnedEntry(EntryType.TRANSFER, if (credit) whose else "", if (credit) null else whose, null, null, false)
+        }
     }
 
     /** `build`, but a message that can't be read never stops the others: it comes back as `unreadable`. */
@@ -454,12 +544,18 @@ object SmsImport {
 
     // ---- Adding --------------------------------------------------------------
 
+    /** So long before or after its date, a payment planned for a day may still be the one a message tells of. */
+    private const val PLANNED_DAYS = 7
+
     /**
      * A recorded movement of the same amount, the same way, on the same
      * account within a day — e.g. the spending was typed in by hand already,
-     * or a transfer was added from the other bank's message.
+     * or a transfer was added from the other bank's message. With `planned`,
+     * a recurring entry (or one recorded ahead) that no message has told of
+     * yet counts within a week: a bank takes an instalment due on a Friday
+     * after the weekend, and pays a salary before it.
      */
-    fun findSimilar(data: LedgerData, row: Transaction): SimilarTransaction? {
+    fun findSimilar(data: LedgerData, row: Transaction, planned: Boolean = true): SimilarTransaction? {
         val live = data.live()
         val accounts = live.accounts.associateBy { it.id }
         val movements = buildList {
@@ -474,9 +570,13 @@ object SmsImport {
                 if (t.type == EntryType.TRANSFER && t.toAccountId != null && t.toAccountId in accounts) add(Leg(t, t.toAccountId, t.toAmount ?: t.amount))
             }
         }
+        fun near(t: Transaction): Boolean {
+            val ahead = planned && t.smsKey == null && (t.recurringId != null || t.loggedTime == Ledger.START_OF_DAY)
+            return kotlin.math.abs(Dates.daysBetween(row.date, t.date)) <= if (ahead) PLANNED_DAYS else 1
+        }
         for ((accountId, amount) in movements) {
             val match = legs
-                .filter { it.accountId == accountId && it.amount == amount && kotlin.math.abs(Dates.daysBetween(row.date, it.t.date)) <= 1 }
+                .filter { it.accountId == accountId && it.amount == amount && near(it.t) }
                 .minWithOrNull(compareBy<Leg> { kotlin.math.abs(Dates.daysBetween(row.date, it.t.date)) }.thenByDescending { it.t.createdAt })
             if (match != null) {
                 return SimilarTransaction(match.t.id, match.t.description, match.t.date, match.t.amount, accounts[match.t.accountId]?.name ?: "")
@@ -645,7 +745,7 @@ object SmsImport {
             found
         } else {
             Edits.resolve(live, item.draft.copy(date = found.date, time = found.time, notes = found.notes.orEmpty()).toInput(), clock, found.id, found.createdAt)
-                .copy(loggedTime = found.loggedTime, smsKey = found.smsKey)
+                .copy(loggedTime = found.loggedTime, smsKey = found.smsKey, recurringId = found.recurringId, occurrenceDate = found.occurrenceDate)
         }
         val byMessage = target.smsKey?.startsWith("sms:") == true
         val date = if (byMessage) target.date else item.draft.date
@@ -662,7 +762,7 @@ object SmsImport {
         val fee = item.fee?.takeIf { item.includeFee && it.amount != null }
             ?.let { it.copy(accountId = ownAccountId(item), date = date, time = time).toInput() }
             ?.let { Edits.resolve(live, it, clock, Ids.stable(feeKey), now).copy(smsKey = feeKey) }
-            ?.takeIf { findSimilar(live, it) == null }
+            ?.takeIf { findSimilar(live, it, planned = false) == null }
         val records = listOfNotNull<Synced>(linked, fee)
         val (saved, checkpoint) = reportedCheckpoint(live.withRecords(records), item.text, balance, linked, clock, now)
         return SmsResult(SmsStatus.EXISTS, records.map { it.id }, saved, records = records + listOfNotNull(checkpoint))

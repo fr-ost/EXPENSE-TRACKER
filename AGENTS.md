@@ -152,7 +152,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   entered ahead of its day, counts from the start of that day
   (`Ledger.START_OF_DAY`), so a balance checked or reported that day has it in
   it; the balance an SMS reported goes along when its entry gets another
-  account.
+  account; the amounts along a chart's axis are exact ("1.25L", which the
+  website rounds to "1.3L" and then may say twice).
 - On top of the website's SMS rules the phone has its own, because nobody
   looks on while it adds (`SmsCheck.kt`): a doubt (a sender it hasn't added
   from before, an unclear or called-off message, an offer) keeps a message
@@ -171,6 +172,11 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   bank are neither spent nor earned: the first message of each kind waits
   and says why, and how the person recorded it is repeated from then on
   (`SmsCheck.kindOf`, `learned`).
+- Money to "bKash 01711…" or "BRAC Bank A/C ***7788" is a transfer only when
+  that account is the person's own. A number not seen before waits and is
+  named in the doubt (`SmsCheck.strange`); how the person recorded it is
+  remembered by that bank or wallet and number (`SmsImport.OTHER_SIDE`, in
+  `rememberedAccounts`) and repeated.
 - An SMS that has just come is stored first (`Store.arrive`) and read after
   (`SmsReading.readArrived`), so none is lost when Android stops Hisab in
   between; `SmsJob` takes up what was left. Opening Hisab catches up from the

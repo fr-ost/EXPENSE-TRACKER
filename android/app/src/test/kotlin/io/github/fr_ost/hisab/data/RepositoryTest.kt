@@ -1,6 +1,7 @@
 package io.github.fr_ost.hisab.data
 
 import io.github.fr_ost.hisab.IncomingSms
+import io.github.fr_ost.hisab.core.AccountInput
 import io.github.fr_ost.hisab.core.AccountType
 import io.github.fr_ost.hisab.core.Backup
 import io.github.fr_ost.hisab.core.CategoryKind
@@ -9,6 +10,7 @@ import io.github.fr_ost.hisab.core.Edits
 import io.github.fr_ost.hisab.core.EntryType
 import io.github.fr_ost.hisab.core.ExpenseScope
 import io.github.fr_ost.hisab.core.Frequency
+import io.github.fr_ost.hisab.core.Ledger
 import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.Recurring
 import io.github.fr_ost.hisab.core.sms.Received
@@ -80,18 +82,22 @@ class RepositoryTest : PhoneTest() {
         assertEquals(mapOf("rice" to null, "move" to null), live.transactions.associate { it.id to it.time })
     }
 
-    /** An SMS may come between "bKash added" and its Undo: what it added must not be left without its account. */
+    /** A message may have been added on an account made a moment ago: without the account it would count nowhere. */
     @Test
-    fun anAccountThatIsUsedByNowIsNotTakenBack() {
+    fun whatIsInUseByNowIsNotTakenBack() {
         begin()
-        val added = repository.edit { data -> listOf(data.accounts.first().copy(id = "nagad", name = "Nagad")) }.undo()
-        val category = repository.edit { data -> listOf(data.categories.first { it.kind == CategoryKind.EXPENSE }.copy(id = "gifts", name = "Presents")) }.undo()
-        val used = repository.edit { listOf(entry("Tea", account = "nagad").copy(categoryId = "gifts")) }.undo()
-        assertTrue(repository.undo(added).let { it is Outcome.Refused && it.message.startsWith("This account has 1 transaction.") })
-        assertTrue(repository.undo(category).let { it is Outcome.Refused && it.message.startsWith("Presents is used by 1 entry.") })
-        assertEquals("Nagad" to "Presents", live.accounts.first { it.id == "nagad" }.name to live.categories.first { it.id == "gifts" }.name)
-        for (undo in listOf(used, category, added)) assertTrue(repository.undo(undo) is Outcome.Done)
-        assertTrue(live.accounts.none { it.id == "nagad" } && live.categories.none { it.id == "gifts" })
+        val nagad = AccountInput("Nagad", AccountType.MOBILE_WALLET, "BDT", 500_00L, today)
+        val account = repository.edit { data -> Edits.addAccount(data, nagad, repository.clock(), holdsNow = true, id = "nagad") }.undo()
+        val category = repository.edit { data -> listOf(data.categories.first { it.kind == CategoryKind.EXPENSE }.copy(id = "snacks", name = "Snacks")) }.undo()
+        val used = repository.edit { listOf(entry("Tea", account = "nagad").copy(categoryId = "snacks")) }.undo()
+        for ((change, why) in listOf(account to "This account has 1 transaction.", category to "Snacks is used by 1 entry.")) {
+            val back = repository.undo(change)
+            assertTrue("$back", back is Outcome.Refused && back.message.startsWith(why))
+        }
+        assertEquals(400_00L, Ledger(live).balance("nagad", today))
+        // Once nothing uses them, they go like anything else.
+        for (change in listOf(used, category, account)) assertTrue(repository.undo(change) is Outcome.Done)
+        assertTrue(live.accounts.none { it.id == "nagad" } && live.categories.none { it.id == "snacks" } && live.checkpoints.isEmpty())
     }
 
     @Test
@@ -301,7 +307,7 @@ class RepositoryTest : PhoneTest() {
     @Test
     fun aSkippedMessageStaysAwayUntilItIsBroughtBack() {
         begin()
-        val text = "Pay Tk 500 at City Bank"
+        val text = "Paid Tk 500 at City Bank"
         repository.receive(listOf(sms(text)))
         val waiting = repository.waiting.value
         assertEquals(1, waiting.size)
@@ -317,7 +323,7 @@ class RepositoryTest : PhoneTest() {
     @Test
     fun anIgnoredSenderTakesItsMessagesWithItAndBringsThemBack() {
         begin()
-        repository.receive(listOf(IncomingSms("CITY-BANK", "Pay Tk 500 at City Bank", System.currentTimeMillis()), sms("Pay Tk 700 to bKash agent")))
+        repository.receive(listOf(IncomingSms("CITY-BANK", "Paid Tk 500 at City Bank", System.currentTimeMillis()), sms("Tk 700 paid to a bKash agent")))
         assertEquals(2, repository.waiting.value.size)
         val gone = repository.ignoreSender("CITY-BANK")
         assertEquals(listOf("CITY-BANK"), gone.map { it.sender })

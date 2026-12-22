@@ -33,6 +33,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.util.ReflectionHelpers
 
 /**
  * Somebody who has Hisab 2.0.41 from the store and gets the new version:
@@ -93,6 +94,8 @@ class UpgradeTest : PhoneTest() {
             putInt("failures", 2)
             putLong("waitUntil", 0)
         }.commit()
+        // On a phone it was there before Hisab started, which looks for it first of all.
+        ReflectionHelpers.setField(app, "lock\$delegate", lazy { AppLock(app) })
     }
 
     @Test

@@ -842,6 +842,8 @@ def main(apk: str, folder: str, *wanted: str) -> int:
         except (Problem, subprocess.SubprocessError, StopIteration, ValueError, KeyError, IndexError, OSError) as problem:
             failed.append(name)
             print(f"  FAILED after {time.time() - began:.0f} s: {type(problem).__name__} {problem}", flush=True)
+            if problem.__context__:
+                print(f"    First: {type(problem.__context__).__name__} {problem.__context__}", flush=True)
             print(phone.crashes())
             try:
                 phone.shoot(f"failed-{name}")

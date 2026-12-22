@@ -87,7 +87,7 @@ object SmsCheck {
      * that aren't the account's, a tax that is in the fee already, the dots of
      * "Avl. Bal. BDT 500", and words it doesn't know: "deducted", "C/B" (what
      * the account holds now), "AC ***9876", a wallet's "deposit from VISA
-     * Card", and the Bangla names of what the wallets do.
+     * Card" and "bKash to Bank", and the Bangla names of what the wallets do.
      */
     private val WORDS = listOf(
         Regex("(?i)$WANTED_BALANCE") to " ",
@@ -95,10 +95,10 @@ object SmsCheck {
         bangla("""(?:লোন|ঋণ|বোনাস|রিওয়ার্ড|পয়েন্ট|কুপন|আগের|পূর্বের|বকেয়া)(?:ের)?\s*ব্যালেন্স[^।\n\d]{0,20}$FIGURE""") to " ",
         Regex("""(?i)[(\[]?\s*\bincl(?:uding|usive|\.|)\s*(?:of\s+)?(?:\d+(?:\.\d+)?\s*%\s*)?vat\s*(?:of|:|@)?\s*$CURRENCY\s*$FIGURE\s*[)\]]?""") to " ",
         Regex("""(?i)(?<=\b(?:avl|avail|bal|cur|curr))\.(?=\s*(?:bal|[:=\d৳]|(?:tk|bdt)(?![a-z])))""") to "",
-        Regex("""(?i)\bdeducted\b""") to "debited",
         Regex("""(?i)\bc\s?/\s?b\b\.?(?=\s*:?\s*$CURRENCY\s*\d)""") to "Balance",
         // "your AC ***9876", "Acc. No. 1101234567".
         Regex("""(?i)\bacc?\b\.?(?=\s?(?:no\.?|number)?\s?[:#-]?\s?$ACCOUNT_NUMBER)""") to "A/C",
+        Regex("""(?i)\bdeducted\b|\b(?:cleared|hono(?:u)?red)\s+(?=(?:from|against)\s+(?:your\s+)?(?:a/c|acc))""") to "debited ",
         // "Balance of your A/C ***1234 as on 05-SEP-26 is Tk 5,000.00": the account's balance, and that is all it says.
         Regex(
             """(?i)\b((?:(?:available|avl\.?|avail\.?|current|closing|ledger)\s)?bal(?:ance)?)\s(?:of|in|for)\s""" +
@@ -109,6 +109,7 @@ object SmsCheck {
         // "from 01712345678.Ref rent": the number ends where the reference starts.
         Regex("""(?i)(?<=\d)\.(?=ref\b)""") to ". ",
         Regex("""(?i)\bdeposit\b(?=(?:[^.\n]|\.\d){0,50}?\bfrom\s+(?:visa|master\s*card|amex|(?:debit\s+|credit\s+)?card)\b)""") to "Add Money",
+        Regex("""(?i)\b(?:bkash|nagad|rocket|upay|wallet)\s+to\s+bank\b|\bbank\s+transfer\b(?=\s+(?:of\s+)?$CURRENCY\s*$FIGURE\s+to\b)""") to "Outgoing bank transfer",
         bangla("""ক্যাশ[\s-]*আউট""") to " Cash Out ",
         bangla("""ক্যাশ[\s-]*ইন""") to " Cash In ",
         bangla("""ক্যাশ[\s-]*ব্যাক""") to " Cashback ",
@@ -121,9 +122,6 @@ object SmsCheck {
 
     /** The message as the phone reads it; what is kept and shown is always the original. */
     private fun plain(text: String): String = WORDS.fold(SmsParser.normalize(text)) { read, (found, word) -> read.replace(found, word) }
-
-    /** "Transfer of Tk 2,000 to City Bank", said by a wallet to the one who sends it. A bank may say it to the one who gets it. */
-    private val TRANSFERRED_TO = Regex("""(?i)\btransfer(?:red)?\b(?=[^\n]{0,60}?\bto\b(?!\s(?:your|ur)\b))""")
 
     // The dot of "Tk. 500", "XYZ Ltd. on" or "A/C No. 1234" ends no sentence.
     private val SENTENCE_END = Regex("""(?i)(?<=[.!?।])(?<!\b(?:tk|rs|no|nos|ltd|co|pvt|govt|dr|mr|mrs|md|st|approx|amt|ref|incl|avl|bal)\.)\s+|\n""")
@@ -258,30 +256,37 @@ object SmsCheck {
         val sentences = sentences(whole)
         if (codeIn(sentences)) return parse(whole).copy(text = text.trim(), ignored = IgnoreReason.OTP, confidence = Confidence.LOW)
         // None is given: a warning about codes, or a payment made with one, is no reason to leave it.
-        fun read(kept: List<String>) = parse(kept.joinToString("\n").replace(CODE_MENTIONED, "PIN"))
+        fun read(kept: List<String>): ParsedSms {
+            val said = kept.joinToString("\n").replace(CODE_MENTIONED, "PIN")
+            val read = withSides(parse(said), said)
+            return when {
+                read.direction != null -> read
+                // "Transferred from A/C ***4567 to BRAC Bank A/C ***7788", says the bank of the first.
+                read.counterpartyDigits != null && TRANSFERRED_FROM.containsMatchIn(said) -> withSides(parse(said.replace(TRANSFERRED_FROM, "debited and transferred from")), said)
+                // "Transfer of Tk 2,000 to City Bank", says a wallet to the one who sends it. A bank may say it to the one who gets it.
+                read.provider?.kind == AccountType.MOBILE_WALLET && TRANSFERRED_TO.containsMatchIn(said) -> withSides(parse(said.replace(TRANSFERRED_TO, "debited $0")), said)
+                else -> read
+            }
+        }
+        fun saysNothing(read: ParsedSms) = read.amount == null && read.fee == null && (read.balance == null || read.reference != null)
 
         val beside = sentences.filterIndexed(::isBeside)
         var told = sentences.filterIndexed { index, sentence -> !isBeside(index, sentence) }
-        var parsed = read(told)
-        if (beside.isNotEmpty() && parsed.amount == null && parsed.fee == null && (parsed.balance == null || parsed.reference != null)) {
-            // Only what looked like an offer says how much ("Cash back Tk 20 for your recharge"), or there is nothing else.
-            told = sentences
+        // "Never disclose your PIN to anyone" would be who was paid.
+        var parsed = read(told.filterNot(::isFooter))
+        if (saysNothing(parsed)) {
+            // Only what looked like a footer or an offer says how much ("Cash back Tk 20 for your recharge"), or there is nothing else.
             parsed = read(told)
-        }
-        if (parsed.direction == null && parsed.provider?.kind == AccountType.MOBILE_WALLET && told.any(TRANSFERRED_TO::containsMatchIn)) {
-            told = told.map { it.replace(TRANSFERRED_TO, "debited $0") }
-            parsed = read(told)
+            if (beside.isNotEmpty() && saysNothing(parsed)) {
+                told = sentences
+                parsed = read(told)
+            }
         }
         val body = told.filterNot(::isFooter)
         val happened = body.any(::isDone)
-        if (parsed.ignored != null && parsed.ignored != IgnoreReason.NO_AMOUNT) {
-            val again = read(body)
-            if (again.ignored == null || (again.ignored == IgnoreReason.NO_AMOUNT && again.balance != null)) {
-                parsed = again
-            } else if (parsed.ignored == IgnoreReason.REMINDER && parsed.amount != null && (parsed.reference != null || (happened && hasEvidence(parsed, whole, today)))) {
-                // "The minimum due BDT 500 has been auto debited from A/C ***4567": it did happen.
-                parsed = parsed.copy(ignored = null, confidence = Confidence.MEDIUM)
-            }
+        if (parsed.ignored == IgnoreReason.REMINDER && parsed.amount != null && (parsed.reference != null || (happened && hasEvidence(parsed, whole, today)))) {
+            // "The minimum due BDT 500 has been auto debited from A/C ***4567": it did happen.
+            parsed = parsed.copy(ignored = null, confidence = Confidence.MEDIUM)
         }
         if (parsed.ignored == IgnoreReason.NO_AMOUNT && parsed.fee != null && happened && hasEvidence(parsed, whole, today)) {
             // "Annual fee BDT 575 has been debited": the fee is the transaction.
@@ -316,6 +321,41 @@ object SmsCheck {
         return parsed.copy(text = text.trim(), description = kind?.let { nameOf(it, parsed, whole) } ?: parsed.description)
     }
 
+    private const val ACCOUNT = """(?:a/c|acc(?:oun)?t|card)\.?\s*(?:no\.?|number|#)?\s*(?:ending\s*(?:with|in)?\s*)?[:#-]?\s*[\dXx*•.\-]{0,20}?(\d{3,4})(?![\dXx*•]|[.\-][\dXx*•])"""
+
+    /** "From A/C ***4567", "to BRAC Bank A/C ***7788": an account, and that the money came from there or went there. */
+    private val FROM_OR_TO = Regex("""(?i)\b(from|to|into)\s+((?:(?!(?:from|to|into|on|at|by|for|via|through)\b)[^\s\d,;:]+\s+){0,5}?)$ACCOUNT""")
+
+    private val TRANSFERRED_FROM = Regex("""(?i)\btransferred\s+from\b""")
+    private val TRANSFERRED_TO = Regex("""(?i)\btransfer(?:red)?\b(?=[^\n]{0,60}?\bto\b(?!\s(?:your|ur)\b))""")
+    private val YOURS = Regex("""(?i)\byour\b""")
+    private val YOUR_BEFORE = Regex("""(?i)\b(from|of|with|to|into|in)\s+your\s+(?:own\s+)?$""")
+
+    /**
+     * Which bank and which of the accounts a message names are its own: money
+     * goes out from there ("debited from your City Bank A/C ***4567", when only
+     * the message says whose it is) and comes in to it.
+     */
+    private fun withSides(read: ParsedSms, text: String): ParsedSms {
+        val named = read.otherProvider?.takeIf { read.provider == null }
+        val role = named?.pattern?.find(text)?.let { YOUR_BEFORE.find(text.substring(0, it.range.first)) }?.groupValues?.get(1)?.lowercase()
+        val isOwn = role != null && read.direction != null && (role == "to" || role == "in" || role == "into") == (read.direction == Direction.CREDIT)
+        val parsed = if (isOwn) read.copy(provider = named, otherProvider = null) else read
+        var own: String? = null
+        var other: String? = null
+        for (match in FROM_OR_TO.findAll(text)) {
+            val (from, words, digits) = match.groupValues.drop(1)
+            val theirs = when {
+                parsed.provider != null && parsed.otherProvider?.pattern?.containsMatchIn(words) == true -> true
+                parsed.direction == null || YOURS.containsMatchIn(words) -> false
+                else -> from.equals("from", ignoreCase = true) == (parsed.direction == Direction.CREDIT)
+            }
+            if (theirs) other = other ?: digits else own = own ?: digits
+        }
+        if (other == null) return parsed
+        return parsed.copy(accountDigits = own ?: parsed.accountDigits.takeIf { it != other }, counterpartyDigits = other)
+    }
+
     // ---- Neither spent nor earned ---------------------------------------------------
 
     /** Money put into savings or coming back from them, borrowed, paid to a card, or the person's own cash brought to the bank. */
@@ -326,7 +366,7 @@ object SmsCheck {
     private val LOAN = bangla("""(?i)\bloan\b|লোন|ঋণ""")
 
     /** "4***1234", "ending 1234", "A/C no. 1234": the last digits of a card or an account. */
-    private const val NUMBER = """(?:(?:a/c|acc(?:oun)?t|no\.?|number|ending|with|in)\s*:?\s*){0,3}(?:[\dxX]*\*[\dxX*-]*|[xX]{2,})?(\d{4})(?![\d,]|\.\d)"""
+    private const val NUMBER = """(?:(?:a/c|acc(?:oun)?t|no\.?|number|ending|with|in)\s*:?\s*){0,3}(?:\d{4}[ -]?(?:[xX*]{2,8}[ -]?){1,3}|[\dxX]*\*[\dxX*-]*|[xX]{2,})?(\d{4})(?![\d,]|\.\d)"""
     private val CARD_BILL = Regex(
         """(?i)\bcredit\s*card\s+(?:$NUMBER\s+)?(?:bill|payment|dues?)\b|\b(?:card|visa|amex)\s+(?:$NUMBER\s+)?bill\b""" +
             """|\b(?:bill|payment|paid)\s+(?:of|for|to|against)\s+(?:your\s+)?(?:\S+\s+){0,4}?credit\s*card\b""",
@@ -348,6 +388,7 @@ object SmsCheck {
     }
 
     private val NUMBERED = Regex("""(?i)\b(?:dps|fdr|deposit|scheme|savings?|loan|card|visa|amex)\s*:?\s*$NUMBER""")
+    private val HIDDEN_NUMBER = Regex("""(?<![\dxX*])\d{4,6}[ -]?(?:[xX*]{2,8}[ -]?){1,3}(\d{4})(?!\d)""")
 
     /** What the next one like it is known by: with its number, where the message says one. */
     private fun nameOf(kind: Kind, parsed: ParsedSms, told: String): String {
@@ -358,7 +399,9 @@ object SmsCheck {
             Kind.CARD_BILL -> "Credit card bill"
             Kind.CASH -> return "Cash deposit"
         }
-        return listOfNotNull(name, NUMBERED.find(told)?.groupValues?.get(1)).joinToString(" ")
+        // "Card bill payment to 4321 XXXX XXXX 5678": the number of the card that was paid can stand anywhere.
+        val number = NUMBERED.find(told) ?: if (kind == Kind.CARD_BILL) HIDDEN_NUMBER.find(told) else null
+        return listOfNotNull(name, number?.groupValues?.get(1)).joinToString(" ")
     }
 
     /**
@@ -401,6 +444,27 @@ object SmsCheck {
         return if (credit) "It doesn't say where the money came from. Last time it was $last." else "It doesn't say where the money went. Last time it was $last."
     }
 
+    // ---- The other side ------------------------------------------------------------
+
+    /** A wallet's number (Rocket's have a digit more), perhaps with its middle hidden: "01711***222". */
+    private val WALLET_NUMBER = Regex("""(?<![\dxX*])(?:\+?88)?(01[3-9](?:\d{8,9}|\d{0,4}[xX*]{2,8}\d{3,4}))(?!\d)""")
+
+    /** The account the money went to or came from: its last digits, or a wallet's number, where the message says them. */
+    fun otherNumber(parsed: ParsedSms): String? {
+        val there = parsed.otherProvider ?: return parsed.counterpartyDigits
+        val told = told(plain(parsed.text))
+        // "To your bKash": whose it is, is said.
+        if (there.pattern.findAll(told).any { YOUR_BEFORE.containsMatchIn(told.substring(0, it.range.first)) }) return null
+        val phone = if (there.kind == AccountType.MOBILE_WALLET) WALLET_NUMBER.find(told)?.groupValues?.get(1)?.takeLastWhile { it.isDigit() } else null
+        return phone ?: parsed.counterpartyDigits
+    }
+
+    /** Hisab has seen nothing yet from the account on the other side, only that it is at a bank or wallet where the person has one too. */
+    fun strange(number: String, account: Account, credit: Boolean): String {
+        val which = if (number.length > 4) number else "an account ending $number"
+        return if (credit) "It came from $which. If that isn't your ${account.name}, make it income." else "It went to $which. If that isn't your ${account.name}, make it an expense."
+    }
+
     // ---- Doubts ------------------------------------------------------------------
 
     private val UNSURE = Regex("""(?i)\b(?:pending|processing|scheduled|cancell?ed|expired|up\s*to|will\s+be|shall\s+be)\b""")
@@ -435,7 +499,7 @@ object SmsCheck {
             val settled = SmsSuggest.digitsMatch(own, digits) || SmsSuggest.rememberKey(parsed)?.let { remembered[it] } == own.id
             val namesAnother = own.name.split(Regex("\\D+")).any { it.length >= 3 }
             // The messages recorded on it so far were about another number.
-            val knownByAnother = remembered.any { (key, id) -> id == own.id && key.substringAfter(':').let { it.isNotEmpty() && !it.endsWith(digits) && !digits.endsWith(it) } }
+            val knownByAnother = remembered.any { (key, id) -> id == own.id && !key.startsWith(SmsImport.OTHER_SIDE) && key.substringAfter(':').let { it.isNotEmpty() && !it.endsWith(digits) && !digits.endsWith(it) } }
             if (!settled && (!matched || namesAnother || knownByAnother || parsed.isCard != (own.type == AccountType.CARD))) add("It is about ${if (parsed.isCard) "a card" else "an account"} ending $digits. Is that ${own.name}?")
             return@buildList
         }

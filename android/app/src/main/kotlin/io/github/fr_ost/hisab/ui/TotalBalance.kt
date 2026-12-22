@@ -64,7 +64,12 @@ fun TotalBalance(modifier: Modifier = Modifier, month: String = LocalBook.curren
         ) {
             Text("Total balance", style = Hisab.type.label, color = c.textTertiary)
             FitText(book.money(totals.total), Hisab.type.hero, color = c.balance(totals.total))
-            Text("Across ${Words.count(book.activeAccounts.size, "account")}${if (month != book.month) ", today" else ""}", style = Hisab.type.small, color = c.textTertiary)
+            // An inactive account counts too, for as long as it holds something.
+            val inactive = book.summaries.count { !it.account.isActive && it.balance != 0L }
+            Text(
+                "Across ${Words.count(book.activeAccounts.size + inactive, "account")}${if (inactive > 0) " ($inactive inactive)" else ""}${if (month != book.month) ", today" else ""}",
+                style = Hisab.type.small, color = c.textTertiary,
+            )
         }
         if (held.size > 1) {
             FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {

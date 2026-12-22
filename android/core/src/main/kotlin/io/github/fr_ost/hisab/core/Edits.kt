@@ -154,20 +154,22 @@ object Edits {
     /**
      * Change a transaction (`updateTransaction`), and the balance its message
      * reported with it: that is the balance of the account the message is
-     * about. On another account now, it goes there too, at the moment the
-     * message was sent; or goes for good where it can't be that one's (a card,
-     * another currency).
+     * about. With another account in its place, it goes there too, at the
+     * moment the message was sent; or goes for good where it can't be that
+     * one's (a card, another currency). It stays where the entry merely
+     * leaves the account out: a withdrawal that is cash spent now.
      */
     fun changeTransaction(data: LedgerData, id: String, input: EntryInput, clock: Clock): List<Synced> {
         val live = data.live()
-        val before = live.transactions.firstOrNull { it.id == id }
         val changed = updateTransaction(live, id, input, clock)
         val key = changed.smsKey?.takeIf { it.endsWith(":0") }?.let { it.dropLast(1) + "b" }
         val reported = live.checkpoints.firstOrNull { it.smsKey != null && it.smsKey == key }
         if (reported == null || reported.accountId == changed.accountId || reported.accountId == changed.toAccountId) return listOf(changed)
-        val from = live.accounts.firstOrNull { it.id == reported.accountId }
-        val to = live.accounts.first { it.id == (changed.toAccountId?.takeIf { before?.toAccountId == reported.accountId } ?: changed.accountId) }
-        if (to.type == AccountType.CARD || to.currency != from?.currency) return listOf(changed, reported.copy(deleted = true))
+        val before = live.transactions.first { it.id == id }
+        val received = before.type == EntryType.INCOME || before.toAccountId == reported.accountId
+        val to = live.accounts.first { it.id == if (received && changed.type == EntryType.TRANSFER) changed.toAccountId else changed.accountId }
+        if (to.id == before.accountId || to.id == before.toAccountId) return listOf(changed)
+        if (to.type == AccountType.CARD || to.currency != live.accounts.firstOrNull { it.id == reported.accountId }?.currency) return listOf(changed, reported.copy(deleted = true))
         val sent = reported.messageDate ?: reported.date
         return listOf(changed, reported.copy(accountId = to.id, date = sent, time = reported.messageTime, loggedTime = reported.loggedTime.takeIf { reported.messageTime == null && sent == reported.date }))
     }

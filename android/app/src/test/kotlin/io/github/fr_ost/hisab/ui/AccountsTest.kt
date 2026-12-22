@@ -178,7 +178,7 @@ class AccountsTest : LedgerFormsTest() {
         tap("US dollar")
         recreate()
         find("Violet").assertIsSelected()
-        assertTrue(shows("USD · US dollar", exact = false))
+        assertTrue(shows("USD US dollar", exact = false))
         // Closing asks first.
         tap("Close")
         assertTrue(shows("Discard what you typed?"))
@@ -355,6 +355,7 @@ class AccountsTest : LedgerFormsTest() {
         val totals = BalanceTotals.of(book.summaries, book.fx)
         assertEquals(6_040_00L, totals.total)
         assertTrue(shows("৳6,040"))
+        assertTrue(shows("Across 4 accounts (1 inactive)"))
         assertTrue(shows("€250 in EUR (not counted)", exact = false))
         tap("Add EUR rate")
         type("1 EUR is worth", "133.5")

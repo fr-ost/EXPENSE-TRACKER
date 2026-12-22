@@ -71,7 +71,6 @@ internal const val BY_HAND = "backup.byHand"
 fun BackupScreen() {
     val app = LocalApp.current
     val book = LocalBook.current
-    val context = app.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val notices = LocalNotices.current
     val state by app.backups.state.collectAsStateWithLifecycle()

@@ -90,6 +90,8 @@ private fun Choose(app: HisabApplication, entry: PinEntry, onSet: () -> Unit) {
     val scope = rememberCoroutineScope()
     var differed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    // As ForgottenPin has it: a PIN doesn't keep out who can open the phone.
+    val replaceable = remember { app.lock.deviceLockAvailable() }
     val again = entry.first != null
     val wrong = differed && !again && entry.digits.isEmpty()
 
@@ -134,7 +136,8 @@ private fun Choose(app: HisabApplication, entry: PinEntry, onSet: () -> Unit) {
         if (again) {
             TextLink("Start again", { entry.first = null; entry.clear() })
         } else {
-            Text("It's only for Hisab on this phone.", style = Hisab.type.small, color = Hisab.colors.textTertiary, textAlign = TextAlign.Center)
+            val said = if (replaceable) "Whoever can open this phone's screen lock can replace your PIN, in case you forget it." else "It's only for Hisab on this phone."
+            Text(said, style = Hisab.type.small, color = Hisab.colors.textTertiary, textAlign = TextAlign.Center)
         }
     }
 }

@@ -128,12 +128,12 @@ fun EntryFields(
         Box(Modifier.at(places.of("amount"))) {
             AmountField(draft.amount, { onChange(draft.copy(amount = it)) }, book.account(draft.accountId)?.currency ?: book.base, draft.type, problems["amount"])
         }
-        if (!transfer) CategoryPart(form, if (draft.type == EntryType.INCOME) "Source" else "Category")
+        if (!transfer) CategoryPart(form, if (draft.type == EntryType.INCOME) "Source" else "Category", existing)
         AccountsPart(form, existing)
         DatePart(form, use)
         if (use == EntryUse.ENTRY) BalancePart(form, existing)
         if (draft.type == EntryType.EXPENSE) ScopePart(form)
-        if (transfer) CountedPart(form)
+        if (transfer) CountedPart(form, existing)
         DescriptionPart(form, suggests = use != EntryUse.SMS && existing == null)
         NotePart(form)
         if (transfer) TransferLine(draft)
@@ -240,13 +240,13 @@ internal fun OnMade(key: String, isThere: (String) -> Boolean, onMade: (String) 
 // ---- Category ----------------------------------------------------------------------
 
 @Composable
-private fun CategoryPart(form: Form, label: String) {
+private fun CategoryPart(form: Form, label: String, existing: Transaction?) {
     val book = LocalBook.current
     val nav = LocalNav.current
     val draft = form.draft
     val key = rememberSaveable { Ids.new() }
     Box(Modifier.at(form.places.of("categoryId"))) {
-        CategoryChips(label, draft.categoryKind, draft.categoryId, { form.choose(draft.withCategory(it)) }, { form.leaveField(); nav.open(Sheet.NewCategory(draft.categoryKind, key)) }, form.problems["categoryId"])
+        CategoryChips(label, draft.categoryKind, draft.categoryId, { form.choose(draft.withCategory(it)) }, { form.leaveField(); nav.open(Sheet.NewCategory(draft.categoryKind, key)) }, form.problems["categoryId"], kept = existing?.categoryId)
     }
     OnMade(key, { book.category(it) != null }) { id -> book.category(id)?.let { form.onChange(draft.withCategory(it)) } }
 }
@@ -414,7 +414,7 @@ private fun ScopePart(form: Form) {
 
 /** A transfer that is spending too, and what for. */
 @Composable
-private fun CountedPart(form: Form) {
+private fun CountedPart(form: Form, existing: Transaction?) {
     val draft = form.draft
     HCard(padding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
         ToggleRow(
@@ -424,7 +424,7 @@ private fun CountedPart(form: Form) {
         AnimatedVisibility(draft.countAsExpense) {
             Column(Modifier.padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Hairline(Modifier.padding(top = 6.dp))
-                CategoryPart(form, "Expense category")
+                CategoryPart(form, "Expense category", existing)
                 ScopePart(form)
             }
         }

@@ -25,6 +25,8 @@ import io.github.fr_ost.hisab.SmsReceiver
 import io.github.fr_ost.hisab.core.Pin
 import io.github.fr_ost.hisab.phone.HomeWidget
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -460,6 +462,16 @@ class LockTest : ScreenTest() {
         assertTrue("There when Hisab was last opened: it helps from now on", shows("Use the phone's screen lock"))
     }
 
+    /** Someone who wants a PIN because others know the phone's own has to hear that it doesn't keep those out. */
+    @Test
+    fun whoeverCanOpenThePhoneIsSaidToGetPastAPin() {
+        phoneHasScreenLock(true)
+        lockPage()
+        tap("A PIN")
+        shoot("lock-set-said")
+        assertTrue(shows("Whoever can open this phone's screen lock can replace your PIN, in case you forget it."))
+    }
+
     @Test
     fun aPinInPlaceOfTheScreenLockIsOnlyForWhoeverHasJustShownIt() {
         phoneHasScreenLock(true)
@@ -479,6 +491,31 @@ class LockTest : ScreenTest() {
         assertTrue("The screen lock is asked for again", phoneAsks)
         screenLockSays(true)
         assertTrue(shows("Choose a PIN of 4 to 8 digits."))
+    }
+
+    /** Looking at a PIN is slow on purpose: here it takes until Hisab is out of sight. */
+    @Test
+    fun aPinThatTurnsOutRightAfterHisabWasLeftShowsNothing() {
+        phoneHasScreenLock(true)
+        app.lock.setPin("2580")
+        app.lock.delay.value = 5
+        lockPage()
+        tap("Change PIN")
+        type("2580")
+        val held = CountDownLatch(1)
+        val gone = CountDownLatch(1)
+        thread { synchronized(app.lock) { held.countDown(); gone.await() } }
+        held.await()
+        tap("Continue")
+        away {
+            gone.countDown()
+            repeat(40) {
+                Thread.sleep(25)
+                rule.mainClock.advanceTimeBy(25)
+            }
+        }
+        assertFalse(app.lock.locked.value)
+        assertTrue("Whoever has the phone now could choose their own", shows("Enter your PIN first."))
     }
 
     /** Hisab isn't opened in between, but it runs: for a message, whoever it is from. */

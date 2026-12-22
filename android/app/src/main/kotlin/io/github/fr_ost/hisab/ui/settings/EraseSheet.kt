@@ -49,16 +49,12 @@ import io.github.fr_ost.hisab.ui.theme.Hisab
 import io.github.fr_ost.hisab.ui.welcome.inWords
 import io.github.fr_ost.hisab.ui.welcome.moment
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** What has to be typed before everything is erased, as on the website. */
 private const val WORD = "DELETE"
-
-/** The erasing under way. It outlives the screen, which a rotation makes anew. */
-private var erasing by mutableStateOf<Job?>(null)
 
 /** The end of everything recorded here: what goes and what stays, a backup first, and a word to type so it can't happen by a slip. */
 @Composable
@@ -69,6 +65,7 @@ fun EraseSheet(onClose: () -> Unit) {
     val notices = LocalNotices.current
     val waiting by app.repository.waiting.collectAsStateWithLifecycle()
     val keeping by app.backups.state.collectAsStateWithLifecycle()
+    val erasing by app.erasing.collectAsStateWithLifecycle()
     var typed by rememberSaveable { mutableStateOf("") }
     var saved by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -102,10 +99,10 @@ fun EraseSheet(onClose: () -> Unit) {
     HSheet(
         "Erase everything",
         // Closed while the backup is still being written: then nothing is erased.
-        onClose = { erasing?.cancel(); onClose() },
+        onClose = { app.erasing.value?.cancel(); onClose() },
         footer = {
             HButton("Erase everything", {
-                erasing = app.scope.launch(Dispatchers.Main) {
+                if (app.erasing.value == null) app.erasing.value = app.scope.launch(Dispatchers.Main) {
                     try {
                         // The backup that stays has to be whole before the rest goes. With a file saved just now nothing depends on it.
                         if (saved || withTimeoutOrNull(20_000) { app.backups.saveSoon().join() } != null) {
@@ -116,7 +113,7 @@ fun EraseSheet(onClose: () -> Unit) {
                     } catch (e: SQLiteException) {
                         notices.problem("Couldn't erase it: this phone's storage may be full. Nothing was changed.", e.message)
                     } finally {
-                        erasing = null
+                        app.erasing.value = null
                     }
                 }
             }, Modifier.weight(1f), kind = ButtonKind.DANGER, icon = Lucide.Trash2, enabled = typed.trim() == WORD && !saving, busy = erasing != null)

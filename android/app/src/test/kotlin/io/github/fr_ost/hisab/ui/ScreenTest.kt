@@ -27,6 +27,7 @@ import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.Demo
 import io.github.fr_ost.hisab.core.LedgerData
 import java.io.File
+import kotlinx.coroutines.cancel
 import org.junit.Rule
 import org.junit.rules.TestRule
 import org.junit.runner.RunWith
@@ -56,6 +57,8 @@ abstract class ScreenTest {
                 throw e
             } finally {
                 close()
+                // What it still does in the background would reach into the next test.
+                app.scope.cancel()
             }
         }
     }

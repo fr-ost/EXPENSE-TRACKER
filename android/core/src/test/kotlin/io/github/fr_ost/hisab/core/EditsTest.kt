@@ -144,6 +144,25 @@ class EditsTest {
         )
         val after = Ledger(f.data.withRecords(Edits.changeTransaction(f.data, "m", EntryInput(EntryType.TRANSFER, tk("1000"), TODAY, "09:00", accountId = cash, toAccountId = right), clock)))
         assertEquals(listOf(tk("8000"), tk("300"), tk("1200")), listOf(cash, wrong, right).map { after.balance(it, TODAY) })
+        // Recorded as income on the wrong one, and really a transfer to the right one: still what the receiving account holds.
+        val income = f.data.copy(transactions = f.data.transactions.map { it.copy(type = EntryType.INCOME, accountId = wrong, toAccountId = null, categoryId = f.salary) })
+        val moved = Edits.changeTransaction(income, "m", EntryInput(EntryType.TRANSFER, tk("1000"), TODAY, "09:00", accountId = cash, toAccountId = right), clock)
+        assertEquals(right, moved.filterIsInstance<Checkpoint>().single().accountId)
+    }
+
+    @Test
+    fun aBankBalanceIsNeverTakenForTheCashFromIt() {
+        val f = Fixture()
+        val bank = f.account("City Bank", tk("80000"))
+        val cash = f.account("Cash", tk("500"))
+        // "Withdrawn Tk 5,000 … Balance Tk 75,000", at a cash machine.
+        f.add(Transaction("m", EntryType.TRANSFER, tk("5000"), TODAY, "12:00", accountId = bank, toAccountId = cash, smsKey = "sms:abc:0", createdAt = 1))
+        f.data = f.data.copy(
+            checkpoints = listOf(Checkpoint("b", bank, TODAY, loggedTime = "12:01:00", balance = tk("75000"), source = CheckpointSource.SMS, smsKey = "sms:abc:b", messageDate = TODAY, messageTime = "12:00", createdAt = 1)),
+        )
+        // Spent at once, says the person, and in cash.
+        val spent = f.data.withRecords(Edits.changeTransaction(f.data, "m", EntryInput(EntryType.EXPENSE, tk("400"), TODAY, "12:00", accountId = cash, categoryId = f.food), clock))
+        assertEquals(listOf(tk("75000"), tk("100")), listOf(bank, cash).map { Ledger(spent).balance(it, TODAY) })
     }
 
     @Test

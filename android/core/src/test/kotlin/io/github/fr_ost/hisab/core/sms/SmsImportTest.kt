@@ -271,6 +271,55 @@ class SmsImportTest {
         assertEquals(listOf(typed.id), book.add(item, clock).ids)
     }
 
+    /** "DPS", ৳350 from bKash each month, added by Hisab on its day. */
+    private fun planned(due: String): Transaction {
+        val rule = RecurringInput(EntryType.EXPENSE, 35_000, bkash, categoryId = shopping, scope = ExpenseScope.PERSONAL, description = "DPS", frequency = Frequency.MONTHLY, startDate = due)
+        book.save(Recurrings.create(book.data, rule, "2026-09-01", backfill = false))
+        book.save(Recurrings.postAllDue(book.data, TODAY, book.now()))
+        return book.transactions().single()
+    }
+
+    @Test
+    fun aRecurringPaymentIsKnownAgainWhenTheBankTakesItDaysLater() {
+        // Due on a Friday; the bank takes it on the Monday after, and says so.
+        val dps = planned("2026-09-25")
+        val flagged = book.add(payment())
+        assertEquals(SmsStatus.DUPLICATE to dps.id, flagged.status to flagged.similar?.id)
+        book.add(payment(), sameAs = dps.id)
+        val linked = book.transactions().single()
+        assertEquals(listOf(TODAY, "2026-09-25", dps.recurringId), listOf(linked.date, linked.occurrenceDate, linked.recurringId))
+        assertEquals(15_000, book.balance(bkash))
+        // It has had its message: a payment like it later on is another one.
+        val later = Clock("2026-10-02", "18:00:00")
+        val another = book.item(PAYMENT.replace("BIU1EF7G8H", "BJ21EF7G8K"), draft(EntryType.EXPENSE, 35_000, bkash, "2026-10-02", "12:00", categoryId = shopping, description = "Daraz"))
+        assertEquals(SmsStatus.ADDED, book.add(another, later).status)
+    }
+
+    @Test
+    fun whatWasRecordedAheadIsKnownAgainToo() {
+        val ahead = book.spend(EntryInput(EntryType.EXPENSE, 35_000, "2026-10-01", accountId = bkash, categoryId = shopping, scope = ExpenseScope.PERSONAL, description = "Eid gift"), Clock("2026-09-20", "21:00:00"))
+        assertEquals(ahead.id, book.add(payment()).similar?.id)
+        // What was typed in on its own day happened then: days away from it, this is another one.
+        book.save(Edits.deleteTransaction(book.data, ahead.id))
+        book.spend(EntryInput(EntryType.EXPENSE, 35_000, "2026-09-25", accountId = bkash, categoryId = shopping, scope = ExpenseScope.PERSONAL, description = "Daraz"), Clock("2026-09-25", "21:00:00"))
+        assertEquals(SmsStatus.ADDED, book.add(payment()).status)
+    }
+
+    @Test
+    fun aRecurringEntryThatBecomesATransferIsStillTheRules() {
+        // Kept as spending every month; its message says the money went to the person's own bKash.
+        val bank = book.account("City Bank", AccountType.BANK, opening = 5_000_000)
+        val rule = RecurringInput(EntryType.EXPENSE, 250_000, bank, categoryId = other, scope = ExpenseScope.PERSONAL, description = "bKash", frequency = Frequency.MONTHLY, startDate = TODAY)
+        book.save(Recurrings.create(book.data, rule, "2026-09-01", backfill = false))
+        book.save(Recurrings.postAllDue(book.data, TODAY, book.now()))
+        val posted = book.transactions().single()
+        val text = "Tk 2,500.00 transferred from your A/C **4567 to bKash"
+        book.add(book.item(text, draft(EntryType.TRANSFER, 250_000, bank, toAccountId = bkash, description = "Add money")), sameAs = posted.id)
+        val now = book.transactions().single()
+        assertEquals(EntryType.TRANSFER, now.type)
+        assertEquals(posted.recurringId to TODAY, now.recurringId to now.occurrenceDate)
+    }
+
     @Test
     fun suggestsAnAccountForAMessageWithNowhereToGo() {
         val nagad = "Money Received.\nAmount: Tk 1,000.00\nSender: 01712345678\nRef: lunch\nTxnID: 7A1B2C3D\nBalance: Tk 1,500.00\n28/09/2026 09:15"

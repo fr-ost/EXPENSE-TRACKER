@@ -1,9 +1,10 @@
 package io.github.fr_ost.hisab.ui
 
+import android.Manifest
 import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.Demo
-import io.github.fr_ost.hisab.core.ExpenseScope
 import io.github.fr_ost.hisab.core.EntryType
+import io.github.fr_ost.hisab.core.ExpenseScope
 import io.github.fr_ost.hisab.core.Frequency
 import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.RecurringInput
@@ -13,6 +14,7 @@ import io.github.fr_ost.hisab.ui.backup.Made
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 
 /** The More page: what stands under each name is how things are. */
 class MoreTest : ScreenTest() {
@@ -51,5 +53,18 @@ class MoreTest : ScreenTest() {
         assertFalse(shows("Everything is only on this phone so far"))
         assertTrue(shows("Backed up by hand: today"))
         shoot("more-by-hand")
+    }
+
+    /** Android takes the permission back from an app that isn't opened for some months, or the person did in its settings. */
+    @Test
+    fun saysThatMessagesAreNoLongerRead() {
+        app.preferences.readsSms.value = true
+        start()
+        tap("More")
+        shoot("more-sms-stopped")
+        assertFalse("Nothing is added any more", shows("SMS are added as they arrive"))
+        assertTrue(shows("Automatic reading has stopped"))
+        away { shadowOf(app).grantPermissions(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS) }
+        assertTrue(shows("Bank and wallet SMS are added as they arrive"))
     }
 }

@@ -2,10 +2,13 @@ package io.github.fr_ost.hisab.phone
 
 import android.app.AlarmManager
 import android.appwidget.AppWidgetManager
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -124,6 +127,19 @@ class HomeWidgetTest : PhoneTest() {
             assertEquals("৳2,46,91,34,280.50", line.text.toString())
             assertEquals("All of it, $width dp wide", line.text.length to 0, line.layout.getLineEnd(0) to line.layout.getEllipsisCount(0))
         }
+    }
+
+    /** Hisab's words and amounts run from left to right also where a home screen doesn't, and the list of widgets shows it as it will be. */
+    @Test
+    fun aHomeScreenInArabicDoesntTurnItAround() {
+        val home = object : ContextWrapper(app) {
+            override fun getApplicationInfo() = ApplicationInfo(super.getApplicationInfo()).apply { flags = flags or ApplicationInfo.FLAG_SUPPORTS_RTL }
+        }
+        val screen = FrameLayout(home).apply { layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        for (layout in listOf(R.layout.widget, R.layout.widget_preview)) screen.addView(LayoutInflater.from(app).cloneInContext(home).inflate(layout, screen, false))
+        screen.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        assertEquals(View.LAYOUT_DIRECTION_RTL, screen.layoutDirection)
+        for (index in 0..1) assertEquals("Layout $index", View.LAYOUT_DIRECTION_LTR, screen.getChildAt(index).layoutDirection)
     }
 
     /** The phone asks for the widget just as something is recorded: what was before must not be painted over it. */

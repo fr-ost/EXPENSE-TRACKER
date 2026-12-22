@@ -61,7 +61,7 @@ class OverviewTest : ScreenTest() {
     fun everyFigureIsTheLedgers() {
         open(mixed().data())
         // Cash 1000+500+1000-300-200-400 = 1600 and old 500+400 = 900; dollars 100+10-2 = 108, at 122.50 13,230.
-        assertShows("৳15,730", "Across 3 accounts", "৳2,500 in BDT", "$108 in USD", "€43 in EUR (not counted)", "$1 = ৳122.5 · Change", "€43 isn't in this total")
+        assertShows("৳15,730", "Across 4 accounts (1 inactive)", "৳2,500 in BDT", "$108 in USD", "€43 in EUR (not counted)", "$1 = ৳122.5 · Change", "€43 isn't in this total")
         val then = Before.Span.of(ReportPeriod.Month(month), today)
         assertShows("৳2,225", "345%", "vs ${then.name}".unbroken(), "incl. $10", "৳1,145", "Nothing ${then.without}", "incl. ৳400 transfers", "incl. $2", "without €7: no rate", "৳1,080", "48.5%")
         assertShows("Personal · 48%", "৳545", "Family · 52%", "৳600", "Without a category", "35%")

@@ -121,6 +121,21 @@ class BackupTest {
         assertEquals(emptyList(), read.differences)
     }
 
+    /** What is due is worked out at every start: a count that leads to no date would stop Hisab each time. */
+    @Test
+    fun aRuleThatCameRoundMoreOftenThanAnyDateAllowsIsRefused() {
+        fun file(times: Int, frequency: String) = websiteFile.replace(
+            "\"recurring\":[]",
+            """"recurring":[{"id":"rent","type":"EXPENSE","amount":"100.00","accountId":"cash1","toAccountId":null,"toAmount":null,"categoryId":"food","countAsExpense":false,"scope":"PERSONAL","description":"Rent","notes":null,"frequency":"$frequency","startDate":"2026-01-05","endDate":null,"occurrenceIndex":$times,"nextOccurrence":"2026-08-05","isActive":true,"createdAt":"2026-01-01T00:00:00.000Z"}]""",
+        )
+        for (frequency in listOf("YEARLY", "MONTHLY", "WEEKLY")) {
+            val read = Backup.read(file(2_000_000_000, frequency))
+            if (read is Backup.Read.Ok) Recurrings.due(read.data, "2026-09-28")
+            assertTrue((read as Backup.Read.Bad).message.contains("recurring transaction 1: "), read.message)
+        }
+        assertEquals(Recurrings.Due(2, "2026-08-05"), Recurrings.due(ok(file(7, "MONTHLY")).data, "2026-09-28"))
+    }
+
     @Test
     fun whatIsLostTwiceIsRecoveredUnderTwoNames() {
         // A category was lost, and its entries came back from a backup as "Recovered 1"; now another one is.

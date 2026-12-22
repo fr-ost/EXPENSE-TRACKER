@@ -77,7 +77,7 @@ object Policy {
         ),
         Section(
             "How long it is kept, and deleting it",
-            "What you record stays until you delete it. What you delete is really erased; only a number that stood for it is left, so that the same SMS or recurring transaction isn't added again. The copies Hisab keeps by itself still have it until others take their place: those of the last 10 days, and what was here before you restored a backup.",
+            "What you record stays until you delete it. What you delete is really erased; only a number that stood for it is left, so that the same SMS or recurring transaction isn't added again. The copies Hisab keeps by itself still have it until others take their place: those of the last 10 days on which something changed, and what was here before you restored a backup.",
             "**Erase everything** in Hisab's settings deletes all of it at once, the copies and the messages that wait included; only the random number that stands for this installation stays. Uninstalling Hisab, or clearing its storage in Android's settings, deletes everything Hisab has on this phone.",
             "Files you have saved or shared are yours to delete, wherever you put them.",
         ),

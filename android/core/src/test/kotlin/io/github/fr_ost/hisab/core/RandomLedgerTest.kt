@@ -170,7 +170,16 @@ class RandomLedgerTest {
                 6 -> form.copy(type = EntryType.TRANSFER, toAccountId = pick(live.accounts).id, countAsExpense = chance(50), toAmount = Money.editable(amount()), expenseCategoryId = pick(live.categories).id)
                 else -> form.withCategory(pick(live.categories)).copy(type = pick(listOf(EntryType.INCOME, EntryType.EXPENSE)))
             }
+            // What its message reported: the balance of the account it is about, or of the one put in its place; never of the other side of a transfer.
+            fun reported() = live.checkpoints.firstOrNull { it.smsKey != null && it.smsKey == t.smsKey?.let { key -> key.dropLast(1) + "b" } }
+            val said = reported()
             save(Edits.changeTransaction(data, t.id, changed.toInput(live), clock()))
+            val now = live.transactions.first { it.id == t.id }
+            val had = setOf(t.accountId, t.toAccountId)
+            reported()?.let { c ->
+                val its = c.accountId == now.accountId || c.accountId == now.toAccountId
+                assertTrue(if (c.accountId == said?.accountId) its || now.accountId in had || now.toAccountId in had else its && c.accountId !in had, "$c of $t, now $now")
+            }
             return "changed $t to $changed"
         }
 
@@ -258,7 +267,7 @@ class RandomLedgerTest {
             val saved = live.checkpoints.firstOrNull { it.smsKey == SmsImport.key(text, "b") }
             val newest = saved != null && before.none { it.accountId == saved.accountId && ((it.messageDate ?: it.date) > date || ((it.messageDate ?: it.date) == date && (it.messageTime ?: it.time ?: it.loggedTime ?: "24:00") >= time)) } &&
                 live.accounts.first { it.id == saved.accountId }.openingDate <= date
-            if (newest && !laterToday(saved!!.accountId)) assertEquals(balance, Ledger(data).balance(saved.accountId, today), "The account shows what its newest message says: $text")
+            if (newest && !laterToday(saved.accountId)) assertEquals(balance, Ledger(data).balance(saved.accountId, today), "The account shows what its newest message says: $text")
             return "$what: $text"
         }
 
@@ -360,11 +369,7 @@ class RandomLedgerTest {
             // Opened and saved without a change, it is as it was.
             assertEquals(t.copy(updatedAt = 0, device = ""), Edits.changeTransaction(data, t.id, EntryDraft.of(t).toInput(live), life.clock()).single(), "Saved as it is")
         }
-        for (c in live.checkpoints) {
-            assertTrue(c.accountId in plain.accounts, "$c")
-            // What a message reported is the balance of an account its entry is about.
-            live.transactions.firstOrNull { c.smsKey != null && it.smsKey == c.smsKey.dropLast(1) + "0" }?.let { assertTrue(c.accountId == it.accountId || c.accountId == it.toAccountId, "$c of $it") }
-        }
+        for (c in live.checkpoints) assertTrue(c.accountId in plain.accounts, "$c")
         for (r in live.recurring) assertTrue(r.accountId in plain.accounts && (r.toAccountId == null || r.toAccountId in plain.accounts) && (r.categoryId == null || r.categoryId in categories), "$r")
 
         // What each account holds, any day and any moment.

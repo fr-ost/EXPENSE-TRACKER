@@ -60,7 +60,7 @@ Hisab isn't connected to any bank or mobile wallet. Their names only say whose m
 ## What's new (the first release)
 
 ```text
-The first version. Tell us which bank messages it doesn't understand yet.
+The first version. Tell us which bank's messages it doesn't understand yet. The bank's name is enough: please don't post the message itself, a review is there for everyone to read.
 ```
 
 ## Screenshots

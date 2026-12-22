@@ -380,7 +380,7 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
             val parsed = item.parsed
             return Rests(
                 version = version,
-                usual = listOf(SmsSuggest.rememberKey(parsed)?.let(remembered::get), parsed.provider?.let { remembered["${it.id}:"] }),
+                usual = SmsImport.recalled(parsed, remembered),
                 learned = lastByDescription[parsed.description.lowercase()]?.let { LearnedEntry(it.type, it.accountId, it.toAccountId, it.categoryId, it.scope, it.countAsExpense) },
                 recorded = listOf(fromSms["sms:${source.key}:0"]?.id, fromSms["sms:${source.key}:1"]?.id, balances["sms:${source.key}:b"]?.id),
                 trusted = source.from?.let { preferences.trustedFor(it.sender) },
@@ -388,7 +388,7 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
             )
         }
 
-        /** A recorded movement of the same amount, the same way, on the same account within a day. */
+        /** A recorded movement of the same amount, the same way, on the same account at about the same time (`SmsImport.findSimilar`). */
         fun similarTo(item: SmsItem): SimilarTransaction? {
             val draft = item.draft
             val amount = draft.amount?.takeIf { it > 0 && Dates.isValid(draft.date) } ?: return null
@@ -722,7 +722,7 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
     suspend fun read(text: String, auto: Boolean): Told? = oneReading.withLock {
         withContext(work) {
             repository.loaded()
-            val all = SmsParser.splitMessages(text.take(MAX_TEXT), MAX_MESSAGES + 1)
+            val all = messagesIn(text)
             val messages = all.take(MAX_MESSAGES).map { Source(SmsImport.fingerprint(it), it) }.distinctBy { it.key }
             if (messages.isEmpty()) return@withContext Told("Paste a message first.", kind = NoticeKind.INFO)
             val listed = desk.value.let { it.pasted.keys + it.done.keys + it.busy }
@@ -739,6 +739,18 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
                 desk.update { it.copy(reading = false) }
             }
         }
+    }
+
+    /**
+     * The messages in a text, as far as it is read at once. Where a longer one
+     * is cut off, the last message may be too, and what is left of it can still
+     * read as a whole one ("Balance Tk 12,3"): it goes.
+     */
+    private fun messagesIn(text: String): List<String> {
+        if (text.length <= MAX_TEXT) return SmsParser.splitMessages(text, MAX_MESSAGES + 1)
+        // Without the line that was cut: messages of a line each are only told apart when every line is one.
+        val all = SmsParser.splitMessages(text.take(MAX_TEXT).substringBeforeLast('\n'), MAX_MESSAGES + 1)
+        return if (all.size in 2..MAX_MESSAGES) all.dropLast(1) else all
     }
 
     private suspend fun takeIn(messages: List<Source>, auto: Boolean, known: Int, cut: Boolean): Told? {

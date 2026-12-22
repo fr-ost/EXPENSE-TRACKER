@@ -56,18 +56,17 @@ class SpeedTest : PhoneTest() {
     @Test
     fun readingManyMessagesIntoALargeLedgerLeavesItUsable() {
         begin(LedgerData().withRecords(small().records() + bigLedger().records()))
-        var longest = 0L
-        var changes = 0
+        val waits = mutableListOf<Long>()
         val reading = thread { within(60_000, "100 messages") { app.repository.receive(messages(100)) } }
         // The person goes on using Hisab meanwhile.
         while (reading.isAlive) {
             val began = System.nanoTime()
-            app.repository.edit { listOf(entry("Tea ${changes++}")) }
-            longest = maxOf(longest, (System.nanoTime() - began) / 1_000_000)
+            app.repository.edit { listOf(entry("Tea ${waits.size}")) }
+            waits += (System.nanoTime() - began) / 1_000_000
             Thread.sleep(20)
         }
-        println("the longest wait of a tap: $longest ms, of $changes")
-        assertTrue("A tap waited $longest ms", longest < 1_500)
-        assertTrue("$changes changes went through", changes >= 10)
+        println("the longest wait of a tap: ${waits.max()} ms, of ${waits.size}")
+        assertTrue("A tap waited ${waits.max()} ms: $waits", waits.max() < 1_500)
+        assertTrue("${waits.size} changes went through", waits.size >= 10)
     }
 }

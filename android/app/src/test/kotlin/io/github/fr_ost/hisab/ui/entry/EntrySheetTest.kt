@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
@@ -340,6 +341,23 @@ class EntrySheetTest : ScreenTest() {
         rule.waitUntil(20_000) { shows("Paste it instead") }
         press("Paid from", exact = false)
         assertFalse(shows("City Bank", exact = true))
+    }
+
+    @Test
+    fun theCategoryItHadStaysOnOfferWhenThatIsArchived() {
+        val ledger = entryLedger(recorded("old", amount = 100_00, daysAgo = 3, category = "rent")).let { l -> l.copy(categories = l.categories.map { if (it.id == "rent") it.copy(isArchived = true) else it }) }
+        open(ledger, entry = "old")
+        press("Food")
+        // Not Food after all.
+        press("House rent")
+        type("Amount", "120")
+        press("Save changes")
+        closed()
+        assertEquals("rent" to 120_00L, transactions.single().let { it.categoryId to it.amount })
+        // A new one can't have it.
+        go("new")
+        rule.waitUntil(20_000) { shows("Paste it instead") }
+        assertEquals(listOf(1, 0), listOf("Food", "House rent").map { rule.onAllNodes(hasText(it) and isSelectable()).fetchSemanticsNodes().size })
     }
 
     @Test

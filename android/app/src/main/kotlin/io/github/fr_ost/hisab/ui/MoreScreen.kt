@@ -22,6 +22,7 @@ import io.github.fr_ost.hisab.ui.kit.GroupTitle
 import io.github.fr_ost.hisab.ui.kit.ListCard
 import io.github.fr_ost.hisab.ui.kit.NavRow
 import io.github.fr_ost.hisab.ui.kit.NoteTone
+import io.github.fr_ost.hisab.ui.sms.SmsAccess
 import io.github.fr_ost.hisab.ui.theme.Hisab
 
 /** Everything that isn't on a tab of its own. */
@@ -32,6 +33,8 @@ fun MoreScreen() {
     val book = LocalBook.current
     val waiting by app.repository.waiting.collectAsStateWithLifecycle()
     val readsSms by app.preferences.readsSms.flow.collectAsStateWithLifecycle()
+    // Turned on, but Android can have taken the permission back.
+    val sms = rememberAccess(SmsAccess.PERMISSIONS) {}
     val lock by app.lock.methods.collectAsStateWithLifecycle()
     val backup by app.backups.state.collectAsStateWithLifecycle()
     // Saved or sent once, by hand: a copy too, though nothing keeps it up to date.
@@ -42,7 +45,11 @@ fun MoreScreen() {
             Group("Money") {
                 NavRow(
                     "Import SMS", Lucide.MessageSquareText, { nav.open(Screen.Sms) },
-                    subtitle = if (readsSms) "Bank and wallet SMS are added as they arrive" else "Paste a bank, bKash or Nagad SMS, or let Hisab read them",
+                    subtitle = when {
+                        !readsSms -> "Paste a bank, bKash or Nagad SMS, or let Hisab read them"
+                        sms.allowed -> "Bank and wallet SMS are added as they arrive"
+                        else -> "Automatic reading has stopped"
+                    },
                     badge = waiting.size.takeIf { it > 0 }?.let { "$it waiting" },
                 )
                 NavRow("Budgets", Lucide.Gauge, { nav.open(Screen.Budgets()) }, subtitle = "A monthly limit for Personal and for Family")

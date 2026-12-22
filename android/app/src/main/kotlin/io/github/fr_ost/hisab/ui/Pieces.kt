@@ -151,9 +151,11 @@ fun CategoryBadge(category: Category?, modifier: Modifier = Modifier, size: Dp =
     IconBadge(Lucide.ledger(category?.icon ?: "circle-dashed"), Hisab.colors.palette(category?.color ?: "gray"), modifier, size)
 
 @Composable
-fun CategoryPicker(kind: CategoryKind, selected: String?, onPick: (String) -> Unit, onClose: () -> Unit, title: String = "Category", onNew: (() -> Unit)? = null, archived: Boolean = false) {
+fun CategoryPicker(
+    kind: CategoryKind, selected: String?, onPick: (String) -> Unit, onClose: () -> Unit, title: String = "Category", onNew: (() -> Unit)? = null, archived: Boolean = false, kept: String? = null,
+) {
     val book = LocalBook.current
-    val shown = book.categories.filter { it.kind == kind && (archived || !it.isArchived || it.id == selected) }
+    val shown = book.categories.filter { it.kind == kind && (archived || !it.isArchived || it.id == selected || it.id == kept) }
     PickSheet(
         title,
         shown.map { Pick(it.id, it.name, subtitle = "Archived".takeIf { _ -> it.isArchived }, leading = { CategoryBadge(it, size = 36.dp) }) },

@@ -334,7 +334,8 @@ class Phone:
         self.shell("settings put global auto_time 0")
         self.shell(f"cmd alarm set-time {int(to * 1000)}", check=False)
         if abs(int(self.shell("date +%s")) - to) > 60:
-            self.shell(f"date @{int(to)}", check=False)
+            # Android 8's takes the seconds for a time of the phone's own zone, unless it is told that they aren't.
+            self.shell(f"date -u @{int(to)}", check=False)
         if abs(int(self.shell("date +%s")) - to) > 60:
             raise Problem(f"The phone's clock can't be set. It says {self.shell('date')}")
         return self.shell("date")
@@ -456,6 +457,13 @@ class Phone:
         while self.running() and time.time() < until:
             self.shell(f"am kill {PACKAGE}")
             time.sleep(1)
+        if self.running():
+            # Android holds on to it, and says why. Taken as when the phone runs out of memory, then.
+            held = self.shell(f"dumpsys activity processes {PACKAGE}", check=False)
+            print("    (Android kept Hisab: " + " ".join(re.findall(r"(?:oom: |curProcState=|adjType=|adjSource=|executingServices|foregroundActivities=|ActivityRecord)[^\n]*", held))[:900] + ")", flush=True)
+            self.root()
+            self.shell(f"kill -9 $(pidof {PACKAGE})", check=False)
+            time.sleep(2)
 
     def running(self) -> bool:
         return bool(self.shell(f"pidof {PACKAGE}", check=False))

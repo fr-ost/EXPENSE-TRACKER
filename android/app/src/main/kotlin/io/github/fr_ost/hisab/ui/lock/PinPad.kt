@@ -199,8 +199,11 @@ fun rememberPinCheck(entry: PinEntry, check: (String) -> Pin.Check, onRight: () 
                 state.busy = false
                 state.left = (result as? Pin.Check.Incorrect)?.remaining
                 if (result == Pin.Check.Correct) {
+                    val left = entry.digits.isEmpty()
                     entry.clear()
                     right()
+                    // It has shown who was there then, not who comes back.
+                    if (left) entry.forget()
                 } else {
                     entry.refuse()
                 }

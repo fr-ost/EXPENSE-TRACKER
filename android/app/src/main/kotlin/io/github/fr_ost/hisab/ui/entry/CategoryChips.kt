@@ -58,14 +58,14 @@ private const val LATEST = 200
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun CategoryChips(label: String, kind: CategoryKind, selected: String?, onPick: (Category) -> Unit, onNew: () -> Unit, error: String?) {
+internal fun CategoryChips(label: String, kind: CategoryKind, selected: String?, onPick: (Category) -> Unit, onNew: () -> Unit, error: String?, kept: String? = null) {
     val c = Hisab.colors
     val book = LocalBook.current
     var browsing by rememberSaveable { mutableStateOf(false) }
-    // One archived since stays on its own transaction.
-    val all = book.categories.filter { it.kind == kind && (!it.isArchived || it.id == selected) }
+    // One archived since stays on its own transaction (`kept`), also while another is tried.
+    val all = book.categories.filter { it.kind == kind && (!it.isArchived || it.id == selected || it.id == kept) }
     val usual = remember(book, kind) { book.usual(kind) }
-    val shown = if (all.size > FOLDS_ABOVE) all.filter { it.id in usual || it.id == selected } else all
+    val shown = if (all.size > FOLDS_ABOVE) all.filter { it.id in usual || it.id == selected || it.id == kept } else all
 
     Column(Modifier.semantics { if (error != null) error(error) }) {
         Text(label, style = Hisab.type.label, color = c.text)
@@ -76,7 +76,7 @@ internal fun CategoryChips(label: String, kind: CategoryKind, selected: String?,
         }
         if (error != null) Text(error, style = Hisab.type.small, color = c.negativeText, modifier = Modifier.announced())
     }
-    if (browsing) CategoryPicker(kind, selected, { id -> book.category(id)?.let(onPick) }, { browsing = false }, title = label, onNew = onNew)
+    if (browsing) CategoryPicker(kind, selected, { id -> book.category(id)?.let(onPick) }, { browsing = false }, title = label, onNew = onNew, kept = kept)
 }
 
 /** The categories used most in the latest transactions; while there are few of those, the first ones of the list. */

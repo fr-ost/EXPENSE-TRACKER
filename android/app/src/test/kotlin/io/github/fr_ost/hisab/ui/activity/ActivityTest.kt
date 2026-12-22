@@ -134,6 +134,17 @@ class ActivityTest : ScreenTest() {
         waitFor("6 transactions")
     }
 
+    /** The filters opened before the search has run: it is part of them all the same. */
+    @Test
+    fun whatWasJustTypedIsSearchedToo() {
+        open()
+        search("city")
+        tap("Filters")
+        waitFor("Show 4 transactions")
+        press("Show 4 transactions")
+        waitForOnly("bazaar", "pay", "atm", "home")
+    }
+
     @Test
     fun narrowsByKind() {
         open()

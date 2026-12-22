@@ -1,6 +1,7 @@
 package io.github.fr_ost.hisab.phone
 
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -21,6 +22,7 @@ import io.github.fr_ost.hisab.core.Transaction
 import java.util.TimeZone
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Future
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -45,11 +47,14 @@ abstract class PhoneTest {
     @Before
     fun quiet() {
         SmsReading.told()
+        // All tests have one list of notifications here: the Hisab of the last one may have said something after its end.
+        app.getSystemService(NotificationManager::class.java).cancelAll()
     }
 
     @After
-    fun zoneAsItWas() {
+    fun over() {
         TimeZone.setDefault(zone)
+        app.scope.cancel()
     }
 
     /** Wait for something Hisab does in the background. */

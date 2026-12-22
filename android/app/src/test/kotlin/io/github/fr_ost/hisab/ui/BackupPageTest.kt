@@ -333,6 +333,7 @@ class BackupPageTest : ScreenTest() {
         recreate()
         soon("once damaged")
         look(website)
+        soon("Restore this backup?")
         press("Replace everything")
         press("Replace everything")
         soon("Backup restored")

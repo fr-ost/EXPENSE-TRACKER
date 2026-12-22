@@ -63,6 +63,7 @@ class RobustTest : LedgerFormsTest() {
     @Test
     fun aBudgetSavedWithTwoTapsIsTakenBackWithOne() {
         start(small, open = "budgets")
+        waitFor("Set a budget")
         rule.onAllNodes(hasText("Set a budget") and hasClickAction()).onFirst().performClick()
         rule.waitForIdle()
         rule.onAllNodes(hasSetTextAction()).onLast().performTextInput("9000")
@@ -419,6 +420,7 @@ class RobustTest : LedgerFormsTest() {
         val entries = (1..40).map { spent("e$it", 100_00, daysAgo(it.toLong())) }
         app.preferences.remember("overview.backupLater", Dates.addDays(today, 379))
         start(small.copy(transactions = entries))
-        assertTrue("Said, although it was put off while the phone's date was a year ahead", shows("Nothing is backed up yet"))
+        // Said, although it was put off while the phone's date was a year ahead.
+        waitFor("Nothing is backed up yet")
     }
 }

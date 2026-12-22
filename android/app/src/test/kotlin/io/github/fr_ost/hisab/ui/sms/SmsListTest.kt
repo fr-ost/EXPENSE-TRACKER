@@ -766,6 +766,25 @@ class SmsListTest {
 
     // ---- Many -------------------------------------------------------------------------------------------------------
 
+    /** A text longer than Hisab reads at once is cut off somewhere, and what is left of a message there can still read as a whole one: "Balance Tk 12,3". */
+    @Test
+    fun aTextThatIsTooLongDoesntEndWithHalfAMessage() = runBlocking<Unit> {
+        fun message(id: Int, line: String) =
+            listOf("Payment Tk 350.00 to Daraz (01712345678) successful at ${day(yesterday)} 12:00.", "TrxID BIU1EF${1000 + id}. Ref ${"lunch ".repeat(300)}.", "Balance Tk 12,345.00").joinToString(line)
+
+        // A line for each message, and messages of several lines.
+        for ((first, line, between) in listOf(Triple(1, " ", "\n"), Triple(101, "\n", "\n\n"))) {
+            val messages = (first until first + 60).map { message(it, line) }
+            val fit = (SmsList.MAX_TEXT + between.length) / (messages[0].length + between.length)
+            assertTrue("$fit of 60", fit in 40..59)
+            val earlier = list.state.value.messages.map { it.key }
+            list.read(messages.joinToString(between), auto = false)
+            val listed = shown { it.messages.size >= earlier.size + fit - 1 && it.result != null }.messages.map { it.key } - earlier.toSet()
+            assertTrue("${listed.size} of the $fit that fit", listed.size in fit - 1..fit)
+            assertEquals(messages.take(listed.size).map(::keyOf), listed)
+        }
+    }
+
     @Test
     fun aLongListAppearsAsItIsRead() = runBlocking<Unit> {
         page.cancel()

@@ -148,7 +148,8 @@ private fun Chart(
     val axisStyle = Hisab.type.axis.copy(color = c.textTertiary)
     val ticks = remember(low, high) { axisTicks(low, high) }
     val own = remember(slots, low, high) { mutableStateOf<Int?>(null) }
-    var picked by touched ?: own
+    val pickedIn = touched ?: own
+    var picked by pickedIn
     val haptic = LocalHapticFeedback.current
     val grow = remember { Animatable(0f) }
     LaunchedEffect(Unit) { grow.animateTo(1f, tween(500, easing = FastOutSlowInEasing)) }
@@ -172,11 +173,12 @@ private fun Chart(
             picked = index
         }
 
+        // Also when only the figures changed and the axis is the same: a touch must reach what is picked now, not before.
         Canvas(
             Modifier
                 .fillMaxSize()
-                .pointerInput(plot) { detectTapGestures { at -> slotAt(at.x).let { pick(if (it == picked) null else it) } } }
-                .pointerInput(plot) { detectHorizontalDragGestures(onDragStart = { pick(slotAt(it.x)) }) { change, _ -> pick(slotAt(change.position.x)); change.consume() } },
+                .pointerInput(plot, pickedIn) { detectTapGestures { at -> slotAt(at.x).let { pick(if (it == picked) null else it) } } }
+                .pointerInput(plot, pickedIn) { detectHorizontalDragGestures(onDragStart = { pick(slotAt(it.x)) }) { change, _ -> pick(slotAt(change.position.x)); change.consume() } },
         ) {
             ticks.forEachIndexed { i, tick ->
                 val y = plot.y(tick)
