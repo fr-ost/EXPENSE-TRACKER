@@ -231,7 +231,13 @@ export function formatMoney(value: Money | bigint, options: FormatMoneyOptions =
   return `${prefix}${plain ? "" : currencySymbol(currency)}${whole}${fraction}`;
 }
 
-/** Compact axis labels: 12.5K / 3.2L / 1.1Cr (South Asian) or K / M / B. */
+/**
+ * Compact axis labels: 12.5K / 3.2L / 1.1Cr (South Asian) or K / M / B.
+ *
+ * A label says exactly where its line is ("1.25L", not "1.3L"). An axis with zero
+ * on it has its lines at round numbers, and three decimals of a K, L or Cr write
+ * any of those in full.
+ */
 export function formatCompactNumber(value: number, grouping: GroupingStyle = "SOUTH_ASIAN"): string {
   const abs = Math.abs(value);
   const sign = value < 0 ? "−" : "";
@@ -248,11 +254,9 @@ export function formatCompactNumber(value: number, grouping: GroupingStyle = "SO
           [1e3, "K"],
         ];
   for (const [size, suffix] of units) {
-    if (abs >= size) {
-      const scaled = abs / size;
-      const text = scaled >= 100 ? scaled.toFixed(0) : scaled.toFixed(1).replace(/\.0$/, "");
-      return `${sign}${text}${suffix}`;
-    }
+    // Number() drops the zeros toFixed() ends with.
+    if (abs >= size) return `${sign}${Number((abs / size).toFixed(3))}${suffix}`;
   }
-  return `${sign}${Math.round(abs)}`;
+  // A chart of a paisa or two has lines at fractions of one: 0.0025.
+  return `${sign}${Number(abs.toFixed(4))}`;
 }

@@ -5,7 +5,7 @@ import { useFormatMoney } from "@/components/app-data";
 import { formatMonth, monthStart, formatDate, type MonthKey } from "@/lib/dates";
 import { toChartNumber } from "@/lib/money";
 import type { MonthPoint } from "@/lib/types";
-import { axisProps, gridProps, Legend, TooltipCard, useAxisFormatter } from "./chart-parts";
+import { amountAxisProps, axisProps, gridProps, Legend, TooltipCard, useAxisFormatter } from "./chart-parts";
 
 const INCOME = "var(--chart-income)";
 const SPENDING = "var(--chart-expense)";
@@ -51,7 +51,7 @@ export function CashflowChart({ months, highlight }: { months: MonthPoint[]; hig
                 );
               }}
             />
-            <YAxis {...axisProps} tickFormatter={axis} width={44} />
+            <YAxis {...amountAxisProps} tickFormatter={axis} />
             <Tooltip
               cursor={{ fill: "var(--surface-muted)", radius: 6 }}
               content={({ active, payload }) => {

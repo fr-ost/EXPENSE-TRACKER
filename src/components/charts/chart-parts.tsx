@@ -17,6 +17,18 @@ export const axisProps = {
   tick: { fill: "var(--chart-axis)", fontSize: 11 },
 } as const;
 
+/** The axis with the amounts: as wide as its longest label, so none is ever cut off. */
+export const amountAxisProps = { ...axisProps, width: "auto" } as const;
+
+/**
+ * Keeps zero on the axis when every amount is below it. Recharts leaves it off
+ * then, and draws its lines wherever the amounts happen to be instead of at
+ * round numbers: ৳1 apart around a debt that hasn't changed.
+ */
+export function domainWithZero(amounts: number[]): [number | "auto", number | "auto"] {
+  return amounts.every((amount) => amount < 0) ? ["auto", 0] : [0, "auto"];
+}
+
 export const gridProps = {
   stroke: "var(--chart-grid)",
   strokeWidth: 1,

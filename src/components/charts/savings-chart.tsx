@@ -5,7 +5,7 @@ import { useFormatMoney } from "@/components/app-data";
 import { formatDate, formatMonth, monthStart } from "@/lib/dates";
 import { toChartNumber } from "@/lib/money";
 import type { MonthPoint } from "@/lib/types";
-import { axisProps, gridProps, Legend, TooltipCard, useAxisFormatter } from "./chart-parts";
+import { amountAxisProps, axisProps, domainWithZero, gridProps, Legend, TooltipCard, useAxisFormatter } from "./chart-parts";
 
 const SAVED = "var(--positive)";
 const SHORT = "var(--negative)";
@@ -31,7 +31,7 @@ export function SavingsChart({ months, height = 220 }: { months: MonthPoint[]; h
           <BarChart data={data} margin={{ top: 8, right: 0, bottom: 0, left: 0 }} barCategoryGap="30%">
             <CartesianGrid {...gridProps} />
             <XAxis dataKey="label" {...axisProps} tickMargin={8} />
-            <YAxis {...axisProps} tickFormatter={axis} width={44} />
+            <YAxis {...amountAxisProps} domain={domainWithZero(data.map((d) => d.value))} tickFormatter={axis} />
             <ReferenceLine y={0} stroke="var(--border-strong)" />
             <Tooltip
               cursor={{ fill: "var(--surface-muted)", radius: 4 }}

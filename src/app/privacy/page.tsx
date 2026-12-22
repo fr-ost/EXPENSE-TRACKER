@@ -1,18 +1,22 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BrandMark } from "@/components/brand";
+import { ANDROID_PRIVACY_POLICY } from "@/lib/android";
 import { APP_NAME } from "@/lib/domain";
 
 export const metadata: Metadata = { title: "Privacy policy" };
 
 /** When this policy last changed. Change it with the policy. */
-const UPDATED = "17 November 2026";
+const UPDATED = "22 December 2026";
+
+/** Where questions go on a server without a CONTACT_EMAIL. */
+const ISSUES = "https://github.com/fr-ost/EXPENSE-TRACKER/issues";
 
 /**
- * The privacy policy, for the website and the Android app. Public, so it can
- * be linked from the Google Play listing and read without signing in. Say
- * here exactly what the code does: a change to what is kept or sent changes
- * this page in the same commit.
+ * The website's privacy policy. The Android app keeps everything on the phone
+ * and has its own (docs/privacy-android.md). Public, so it can be read without
+ * signing in. Say here exactly what the code does: a change to what is kept or
+ * sent changes this page in the same commit.
  */
 export default function PrivacyPage() {
   const contact = process.env.CONTACT_EMAIL?.trim();
@@ -27,8 +31,13 @@ export default function PrivacyPage() {
 
       <div className="mt-8 flex flex-col gap-8 text-body leading-relaxed text-text-secondary [&_h2]:mb-2 [&_h2]:text-heading [&_h2]:font-semibold [&_h2]:text-text [&_li]:mt-1.5 [&_strong]:font-medium [&_strong]:text-text [&_ul]:list-disc [&_ul]:pl-5">
         <p>
-          {APP_NAME} is a personal finance ledger: the website, and the Android app that opens it. This page says what {APP_NAME} keeps
-          about you, what it does with it, and what it never does. Your ledger is yours: nobody else using {APP_NAME} can see it.
+          {APP_NAME} is a personal finance ledger. This page is about its website: what {APP_NAME} keeps about you here, what it does
+          with it, and what it never does. Your ledger is yours: nobody else using {APP_NAME} can see it. The Android app is separate:
+          it keeps everything on the phone, and has{" "}
+          <a href={ANDROID_PRIVACY_POLICY} className="font-medium text-text underline underline-offset-2">
+            its own privacy policy
+          </a>
+          .
         </p>
 
         <section>
@@ -43,42 +52,50 @@ export default function PrivacyPage() {
               transactions, exchange rates and preferences.
             </li>
             <li>
-              <strong>Sign-ins:</strong> when you signed in and from which browser, so Settings can list your signed-in devices.
+              <strong>Sign-ins:</strong> when you signed in, when you last used {APP_NAME} there and from which browser, so Settings
+              can list your signed-in devices.
+            </li>
+            <li>
+              <strong>Where a sign-in came from:</strong> its network (IP) address, to slow down anyone who keeps failing. The address
+              isn&apos;t tied to your account, and is deleted after a day, the next time anyone signs in. Connecting Google Drive and
+              linking a phone count as sign-ins here.
             </li>
             <li>
               <strong>Your app lock PIN</strong>, if you set one: only a scrambled form of it, from which the PIN can&apos;t be read.
             </li>
             <li>
-              <strong>Phones linked for SMS import:</strong> the phone&apos;s name, the app&apos;s version, and when it last sent a
-              message.
+              <strong>Phones linked for SMS import</strong>, if you have any: the phone&apos;s name, when it was linked, the version of
+              the software on it that sends the messages, and when it last sent any.
             </li>
           </ul>
         </section>
 
         <section id="sms" className="scroll-mt-8">
-          <h2>Text messages (SMS), in the Android app</h2>
-          <p>Only when you turn on automatic SMS import on your phone, and allow it to read SMS:</p>
+          <h2>Text messages (SMS)</h2>
+          <p>
+            The website can&apos;t read the messages on your phone. It only gets the ones you paste or share to the Import SMS page
+            yourself and, while a phone is linked to your account (Settings lists it), the ones that phone sends.
+          </p>
           <ul>
             <li>
-              The app reads the text messages your phone receives — and, only if you ask it to, the ones from the last 30 days.
+              A message you paste or share is read in your browser. The server checks whether it was added before, and keeps it only
+              when it is added.
             </li>
             <li>
-              On the phone, it picks out messages from banks and mobile wallets that are about money. <strong>Messages from people
-              and verification codes are not read any further and never leave your phone.</strong>
+              A message a linked phone sends is read on the server as it arrives. One that turns out not to be a transaction or a
+              balance, such as a verification code or an advert, is <strong>thrown away, not stored</strong>. One {APP_NAME}{" "}
+              can&apos;t add on its own waits for you on the Import SMS page, with who sent it and when, until you add it or remove it
+              (at most the newest 500 wait).
             </li>
             <li>
-              The messages it picks out are sent to your {APP_NAME} account over an encrypted connection. Each is used to add its
-              transaction, its fee and your account balance to your ledger, and is kept as that transaction&apos;s note so you can
-              see where it came from.
-            </li>
-            <li>
-              A message that turns out not to be a transaction is thrown away, not stored. One {APP_NAME} can&apos;t add on its own
-              waits for you on the Import SMS page until you add it or remove it.
+              A message that is added gives your ledger its transaction, its fee and your account balance, and is kept as that
+              transaction&apos;s note so you can see where it came from. Of one that only reports a balance, the balance and its date
+              are kept, not the text.
             </li>
             <li>Messages are never used for advertising, never sold, never shared, and never used for anything else.</li>
             <li>
-              You can turn it off at any time: in Settings in {APP_NAME} (remove the phone), in the app, or by taking away the
-              app&apos;s SMS permission in your phone&apos;s settings.
+              You can remove a linked phone in Settings at any time. From then on nothing is taken from it; what it sent before stays
+              until you delete it.
             </li>
           </ul>
         </section>
@@ -121,8 +138,9 @@ export default function PrivacyPage() {
             <Link href="/delete-account" className="font-medium text-text underline underline-offset-2">
               delete your account
             </Link>
-            : everything in it — your ledger, linked phones, waiting messages, sign-ins and {APP_NAME}&apos;s Drive backups — is
-            removed straight away, and nothing is kept.
+            : everything in it — your ledger, linked phones, waiting messages and sign-ins — is removed straight away, and nothing of
+            it is kept. If Google Drive is connected, {APP_NAME}&apos;s backups there are removed too; should any remain, that page
+            says how to delete them.
           </p>
         </section>
 
@@ -144,7 +162,13 @@ export default function PrivacyPage() {
                 .
               </>
             ) : (
-              <>Questions can be sent through the contact address on {APP_NAME}&apos;s Google Play listing.</>
+              <>
+                Questions can be asked on{" "}
+                <a href={ISSUES} className="font-medium text-text underline underline-offset-2">
+                  {APP_NAME}&apos;s GitHub page
+                </a>
+                , where anyone can read them.
+              </>
             )}
           </p>
         </section>

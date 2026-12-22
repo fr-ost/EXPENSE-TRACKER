@@ -165,7 +165,7 @@ Copy [`.env.example`](.env.example) to `.env` for local development. On Railway,
 | `GOOGLE_CLIENT_SECRET` | Required to sign in | That client's secret. It also seals stored Drive permissions: changing it means everyone connects Drive again |
 | `OWNER_EMAIL` | Upgrade only | The Google address that should take over the ledger from the old password version. Remove it afterwards. See [Upgrading](#upgrading-from-the-password-version) |
 | `APP_URL` | Optional | The app's public address (`https://YOUR-DOMAIN`), when it isn't the one requests arrive at |
-| `CONTACT_EMAIL` | Optional | An address for questions, shown on the privacy policy (`/privacy`). Without it, the policy points at the contact on the Google Play listing |
+| `CONTACT_EMAIL` | Optional | An address for questions, shown on the privacy policy (`/privacy`). Without it, the policy points to this repository's issues, which anyone can read |
 | `ANDROID_CERT_SHA256` | Optional | SHA-256 fingerprints of the certificates a genuine Android copy is signed with, separated by commas (Play Console → Test and release → App integrity). With them the site vouches for the app (`/.well-known/assetlinks.json`). The Android app in this repository works on its own |
 | `DATABASE_POOL_SIZE` | Optional | Postgres connections per server process. Default `10` |
 | `PORT` | Optional | Port for `npm start`. Default `3000` |
@@ -318,7 +318,7 @@ Open **Import SMS**, paste one message or several (blank lines or one per line s
 
 With **Add automatically when certain** on, messages that clearly match one of your accounts are added as soon as you paste them (with Undo). Anything uncertain waits for a quick review with the normal transaction fields.
 
-The same message is never added twice (on any device), and a message that looks like something already recorded — typed in by hand, or the other side of a transfer imported from the other bank's SMS — is flagged instead of added. OTPs, adverts, failed transactions and reminders are skipped.
+The same message is never added twice (on any device), and a message that looks like something already recorded — typed in by hand, or the other side of a transfer imported from the other bank's SMS — is flagged instead of added. OTPs, adverts, failed transactions and reminders are skipped; a safety note under an alert ("Never share your OTP or PIN") changes nothing about it.
 
 ### Balances from SMS
 
@@ -326,7 +326,7 @@ bKash, Nagad and most bank alerts end with the balance after the transaction. Ad
 
 - A message added before (even before balances were read) records its balance when pasted again.
 - A message flagged as already recorded — typed in by hand earlier — offers **It's the same one**: the SMS is linked to that transaction (which takes the SMS's date and time) and sets the balance, without counting it twice.
-- A card's available limit is never taken as a balance, a balance in another currency is ignored, and a message older than the account's latest balance only fills in history. Undo removes the balance a message set.
+- A card's available limit is never taken as a balance, and neither is a minimum, loan, bonus or previous balance. A balance in another currency is ignored, and a message older than the account's latest balance only fills in history. Undo removes the balance a message set.
 
 Works with bKash, Nagad, Rocket, Upay and alerts from Bangladeshi banks and cards (DBBL, City, BRAC, EBL, Islami Bank, Standard Chartered and about 40 more), in English or Bengali. The original message is kept in the transaction's notes.
 

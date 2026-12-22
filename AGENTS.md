@@ -109,7 +109,13 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   transaction and deleted with it (`deleteTransaction`): on add, on a repeat
   of a message added earlier ("exists", or `saveSmsBalances`), or when a
   flagged duplicate is confirmed with `sameAs` (the recorded transaction takes
-  the message's key, date and time). Card limits are never balances.
+  the message's key, date and time). Card limits are never balances, nor is a
+  minimum, loan, bonus or previous balance (`other_balance`).
+  A message is a verification code only when it hands one over (`givesCode`):
+  the number is right beside the code's name, or a one-time code is spoken of,
+  no money has moved yet and there is a number that is nothing else. Safety
+  warnings ("Never share your OTP") are left out of the reading, and a message
+  that speaks of a one-time code in any other way is never certain.
   Add new message formats as parser tests first (`tests/unit/sms-parse.test.ts`).
 - Automatic SMS import from a linked phone (server side): a `Device` hands
   bank and wallet messages to `POST /api/devices/inbox` (`deviceAuthed()`:
@@ -117,6 +123,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   code (`startDeviceLink`, 10 minutes, once), the phone exchanges it for a
   token (`completeDeviceLink`, limited like failed sign-ins). Tokens and codes
   are stored only as SHA-256; a token can hand messages in and nothing else.
+  The website itself offers no linking: Settings lists the phones only while
+  one is linked, to remove it, and `/privacy` (about the website alone) says
+  what is kept of them.
   `receiveSms` (`services/sms-inbox.ts`) reads each message with the browser
   importer's own code (`buildItem` / `itemPayload` from
   `components/sms/sms-model.ts`, so keep those free of browser-only work at
@@ -141,8 +150,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   `hisab-backup` v1, read as untrusted), and the SMS reader, suggestions and
   import rules. When a website rule changes, change the port and its tests;
   the SMS fixtures (`android/core/src/test/resources/sms-*.json`) are made by
-  running the website's own reader over its test messages: regenerate them,
-  never edit them by hand.
+  running the website's own reader over its test messages: regenerate them
+  (`npx vitest run tests/unit/sms-fixtures.test.ts -u`), never edit them by
+  hand. That test fails while they are out of date.
   Different from the website on purpose: a month or year that isn't over is
   compared with the same days of the one before (`Before.of`, on the overview
   and in reports); an account's money in and out leaves its balance
@@ -153,17 +163,15 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   (`Ledger.START_OF_DAY`), so a balance checked or reported that day has it in
   it; a recurring payment whose SMS came in the week before its date is that
   entry and isn't added again (`Recurrings.paidEarly`); the balance an SMS
-  reported goes along when its entry gets another account; the amounts along a
-  chart's axis are exact ("1.25L", which the website rounds to "1.3L" and then
-  may say twice).
+  reported goes along when its entry gets another account.
 - On top of the website's SMS rules the phone has its own, because nobody
   looks on while it adds (`SmsCheck.kt`): a doubt (a sender it hasn't added
   from before, an unclear or called-off message, an offer) keeps a message
-  waiting; a "minimum balance" is no balance; the two halves of a transfer
-  between own accounts become one transfer when linked, and a message linked
-  to a recorded entry brings its fee; what the person deleted is not brought
-  back by the same message. `SmsFilter.kt` decides which messages are read at
-  all (a business sender, about money, never a code).
+  waiting; the two halves of a transfer between own accounts become one
+  transfer when linked, and a message linked to a recorded entry brings its
+  fee; what the person deleted is not brought back by the same message.
+  `SmsFilter.kt` decides which messages are read at all (a business sender,
+  about money, never a code).
 - `SmsParser` stays the website's reader, word for word. What it can't read
   is put into words it knows first (`SmsCheck.WORDS`: "C/B", "AC ***9876",
   the wallets' Bangla), and it only gets the sentences about the transaction,
