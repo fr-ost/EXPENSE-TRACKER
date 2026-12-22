@@ -5,7 +5,7 @@ import { useFormatMoney } from "@/components/app-data";
 import { formatMonth, type MonthKey } from "@/lib/dates";
 import { toChartNumber, type Money } from "@/lib/money";
 import type { DayPoint } from "@/lib/types";
-import { axisProps, gridProps, Legend, TooltipCard, useAxisFormatter } from "./chart-parts";
+import { amountAxisProps, axisProps, gridProps, Legend, TooltipCard, useAxisFormatter } from "./chart-parts";
 
 const CURRENT = "var(--chart-expense)";
 const PREVIOUS = "var(--chart-muted)";
@@ -51,7 +51,7 @@ export function PaceChart({
           <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid {...gridProps} />
             <XAxis dataKey="day" {...axisProps} tickMargin={8} ticks={[1, 8, 15, 22, days]} />
-            <YAxis {...axisProps} tickFormatter={axis} width={44} />
+            <YAxis {...amountAxisProps} tickFormatter={axis} />
             <Tooltip
               cursor={{ stroke: "var(--border-strong)", strokeWidth: 1 }}
               content={({ active, payload }) => {

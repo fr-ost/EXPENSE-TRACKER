@@ -1,3 +1,4 @@
+import { getNiceTickValues } from "recharts";
 import { describe, expect, it } from "vitest";
 import { addMonths, describeSchedule, formatDate, isValidISODate, timeInTimeZone, todayInTimeZone } from "@/lib/dates";
 import {
@@ -14,6 +15,7 @@ import {
   sanitizeAmountInput,
   subtractMoney,
   toMinor,
+  type GroupingStyle,
 } from "@/lib/money";
 import { parseTransactionFilters, positiveAmount, transactionInput } from "@/lib/validation";
 
@@ -49,10 +51,51 @@ describe("money", () => {
     expect(formatMoney("0.00")).toBe("৳0");
   });
 
-  it("formats compact axis labels", () => {
-    expect(formatCompactNumber(125000, "SOUTH_ASIAN")).toBe("1.3L");
-    expect(formatCompactNumber(12_000_000, "SOUTH_ASIAN")).toBe("1.2Cr");
-    expect(formatCompactNumber(1_500_000, "INTERNATIONAL")).toBe("1.5M");
+  it("writes axis labels in full, not rounded to one decimal", () => {
+    expect([125_000, 130_000, 1_250, 1_300].map((value) => formatCompactNumber(value))).toEqual(["1.25L", "1.3L", "1.25K", "1.3K"]);
+    expect([0, 0.5, 1, 1.5, 2].map((value) => formatCompactNumber(value))).toEqual(["0", "0.5", "1", "1.5", "2"]);
+  });
+
+  it("shortens axis labels with South Asian or international units", () => {
+    const labels = (grouping: GroupingStyle, values: number[]) => values.map((value) => formatCompactNumber(value, grouping));
+    expect(labels("SOUTH_ASIAN", [950, 1_000, 22_500, 100_000, 1_050_000, 10_000_000, 12_000_000, 13_500_000, 1_125_000_000])).toEqual([
+      "950", "1K", "22.5K", "1L", "10.5L", "1Cr", "1.2Cr", "1.35Cr", "112.5Cr",
+    ]);
+    expect(labels("INTERNATIONAL", [950, 1_000, 112_500, 1_000_000, 1_250_000, 1_500_000, 22_500_000, 1_000_000_000, 1_350_000_000])).toEqual([
+      "950", "1K", "112.5K", "1M", "1.25M", "1.5M", "22.5M", "1B", "1.35B",
+    ]);
+  });
+
+  it("writes axis labels below zero with a minus sign", () => {
+    expect([-1_250, -125_000, -13_500_000, -0.5].map((value) => formatCompactNumber(value))).toEqual(["−1.25K", "−1.25L", "−1.35Cr", "−0.5"]);
+    expect([-112_500, -1_250_000, -1_350_000_000].map((value) => formatCompactNumber(value, "INTERNATIONAL"))).toEqual(["−112.5K", "−1.25M", "−1.35B"]);
+    expect(formatCompactNumber(-0)).toBe("0");
+  });
+
+  it("gives every line of an axis its own value as label", () => {
+    const zeros: Record<string, number> = { K: 3, L: 5, Cr: 7, M: 6, B: 9 };
+    /** What a label says: "−1.25L" is -125000. */
+    const read = (label: string) => {
+      const [, minus, digits, unit] = /^(−)?(\d+(?:\.\d+)?)(K|L|Cr|M|B)?$/.exec(label) ?? [];
+      return Number(`${minus ? "-" : ""}${digits}e${unit ? zeros[unit] : 0}`);
+    };
+    // The highest amount of a chart: every paisa up to ৳1, then every first two digits up to the largest amount Hisab keeps.
+    const highest = Array.from({ length: 100 }, (_, i) => (i + 1) / 100);
+    for (let size = 1; size < 1e12; size *= 10) for (let digits = 10; digits < 100; digits++) highest.push((digits * size) / 10);
+
+    for (const high of highest) {
+      // Zero is on every axis: spending goes up from it, overspent months go down, or some of each.
+      const ranges: Array<[number, number]> = [[0, high], [-high, 0], [-high / 3, high]];
+      for (const [low, top] of ranges) {
+        // The lines the charts draw: Recharts' own, five to an axis.
+        const lines = getNiceTickValues([low, top], 5);
+        for (const grouping of ["SOUTH_ASIAN", "INTERNATIONAL"] as const) {
+          const labels = lines.map((line) => formatCompactNumber(line, grouping));
+          expect(labels.map(read), `${low} to ${top}: ${labels.join(" ")}`).toEqual(lines);
+          expect(new Set(labels).size, `${low} to ${top}: ${labels.join(" ")}`).toBe(lines.length);
+        }
+      }
+    }
   });
 
   it("sanitises amount keystrokes", () => {

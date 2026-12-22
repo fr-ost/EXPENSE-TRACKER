@@ -5,7 +5,7 @@ import { useFormatMoney } from "@/components/app-data";
 import { formatDate } from "@/lib/dates";
 import { toChartNumber } from "@/lib/money";
 import type { DayPoint } from "@/lib/types";
-import { axisProps, gridProps, TooltipCard, useAxisFormatter } from "./chart-parts";
+import { amountAxisProps, axisProps, gridProps, TooltipCard, useAxisFormatter } from "./chart-parts";
 
 /** Spending per day of a month — one series, so no legend; the heading names it. */
 export function DailyChart({ days, height = 220 }: { days: DayPoint[]; height?: number }) {
@@ -18,7 +18,7 @@ export function DailyChart({ days, height = 220 }: { days: DayPoint[]; height?: 
         <BarChart data={data} margin={{ top: 8, right: 0, bottom: 0, left: 0 }} barCategoryGap={2}>
           <CartesianGrid {...gridProps} />
           <XAxis dataKey="day" {...axisProps} tickMargin={8} interval="preserveStartEnd" minTickGap={16} />
-          <YAxis {...axisProps} tickFormatter={axis} width={44} />
+          <YAxis {...amountAxisProps} tickFormatter={axis} />
           <Tooltip
             cursor={{ fill: "var(--surface-muted)", radius: 4 }}
             content={({ active, payload }) => {

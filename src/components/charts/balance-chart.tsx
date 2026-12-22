@@ -5,7 +5,7 @@ import { useFormatMoney } from "@/components/app-data";
 import { paletteVar } from "@/components/icon";
 import { formatDate, type ISODate } from "@/lib/dates";
 import { toChartNumber, type Money } from "@/lib/money";
-import { axisProps, gridProps, TooltipCard, useAxisFormatter } from "./chart-parts";
+import { amountAxisProps, axisProps, domainWithZero, gridProps, TooltipCard, useAxisFormatter } from "./chart-parts";
 
 /** Running balance as an exact step chart (balances change on days with activity). */
 export function BalanceChart({
@@ -34,7 +34,7 @@ export function BalanceChart({
             minTickGap={40}
             tickMargin={8}
           />
-          <YAxis {...axisProps} tickFormatter={axis} width={48} />
+          <YAxis {...amountAxisProps} domain={domainWithZero(data.map((d) => d.value))} tickFormatter={axis} />
           <Tooltip
             cursor={{ stroke: "var(--border-strong)", strokeWidth: 1 }}
             content={({ active, payload }) => {
