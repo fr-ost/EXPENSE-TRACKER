@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -170,7 +171,7 @@ internal fun StepPage(title: String, text: String, buttons: @Composable ColumnSc
     val c = Hisab.colors
     StepBody(buttons, Modifier.semantics { paneTitle = title }) {
         Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 20.dp).padding(top = 10.dp, bottom = 24.dp)) {
-            Text(title, style = Hisab.type.title.copy(lineBreak = LineBreak.Heading), color = c.text, modifier = Modifier.semantics { heading() })
+            Text(title, style = Hisab.type.title.copy(lineBreak = LineBreak.Heading, hyphens = Hyphens.None), color = c.text, modifier = Modifier.semantics { heading() })
             Gap(6)
             Text(text, style = Hisab.type.body, color = c.textSecondary)
             Gap(22)

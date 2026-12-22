@@ -60,7 +60,8 @@ class HomeWidgetTest : PhoneTest() {
 
     private fun place() {
         id = widgets.createWidget(HomeWidget::class.java, R.layout.widget)
-        until("the widget") { total.isNotEmpty() }
+        // Its lines are filled one after the other, on another thread: the month is the last.
+        until("the widget") { total.isNotEmpty() && month.isNotEmpty() }
     }
 
     @Test
@@ -75,19 +76,25 @@ class HomeWidgetTest : PhoneTest() {
         until("the change") { total == "৳4,450" && month == "৳1,550 spent in $name" }
     }
 
+    private fun pixels(dp: Int) = (dp * app.resources.displayMetrics.density).toInt()
+
+    /** The home screen gives the widget in it this much room. */
+    private fun size(home: View, width: Int, height: Int) {
+        home.measure(View.MeasureSpec.makeMeasureSpec(pixels(width + 16), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(pixels(height + 16), View.MeasureSpec.EXACTLY))
+        home.layout(0, 0, home.measuredWidth, home.measuredHeight)
+    }
+
     /** The widget as a home screen of this phone draws it, so many dp wide and high; its picture goes where `HISAB_SHOTS` says. */
     private fun drawn(name: String, width: Int, height: Int): View {
         place()
-        fun pixels(dp: Int) = (dp * app.resources.displayMetrics.density).toInt()
         val view = widgets.getViewFor(id)
         (view.parent as? ViewGroup)?.removeView(view)
         val home = FrameLayout(app).apply {
             setBackgroundColor(Color.rgb(107, 127, 160))
             setPadding(pixels(8), pixels(8), pixels(8), pixels(8))
             addView(view, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            measure(View.MeasureSpec.makeMeasureSpec(pixels(width + 16), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(pixels(height + 16), View.MeasureSpec.EXACTLY))
-            layout(0, 0, measuredWidth, measuredHeight)
         }
+        size(home, width, height)
         System.getenv("HISAB_SHOTS")?.let { folder ->
             val picture = Bitmap.createBitmap(home.width, home.height, Bitmap.Config.ARGB_8888)
             home.draw(Canvas(picture))
@@ -117,6 +124,33 @@ class HomeWidgetTest : PhoneTest() {
         app.preferences.hideAmounts.value = true
         until("the dots") { app.repository.bookNow().hidden && total == "৳••••" }
         drawn("hidden", 328, 84)
+    }
+
+    /** The total is what the widget is for: with large letters it isn't what gives way first. */
+    @Test
+    fun inHugeLettersTheTotalIsStillTheLargest() {
+        begin(ledger())
+        for (letters in listOf(1.3f, 2f)) for (height in listOf(64, 72, 84, 100)) {
+            RuntimeEnvironment.setFontScale(letters)
+            val view = drawn("huge-$height-$letters", 328, height)
+            val total = view.findViewById<TextView>(R.id.widget_total)
+            val spent = view.findViewById<TextView>(R.id.widget_month)
+            val said = "in $height dp with letters at $letters"
+            assertTrue("$said: ${total.height} of ${total.layout.height}", total.height > 0 && total.height >= total.layout.height)
+            assertTrue("$said: ${total.textSize} beside ${spent.textSize}", total.textSize >= spent.textSize)
+        }
+    }
+
+    /** The home screen keeps the widget's views when the person makes it wider: a total made smaller, to fit, must not stay so. */
+    @Test
+    fun aTotalGrowsWithItsWidget() {
+        begin(ledger().let { ledger -> ledger.copy(accounts = ledger.accounts.map { it.copy(openingBalance = 1_23_45_67_890_25L) }) })
+        val placedWide = drawn("wide", 328, 84).findViewById<TextView>(R.id.widget_total).textSize
+        val view = drawn("narrow", 180, 84)
+        val total = view.findViewById<TextView>(R.id.widget_total)
+        assertTrue("${total.textSize} on 180 dp, $placedWide on 328", total.textSize < placedWide)
+        size(view.parent as View, 328, 84)
+        assertEquals(placedWide, total.textSize)
     }
 
     @Test

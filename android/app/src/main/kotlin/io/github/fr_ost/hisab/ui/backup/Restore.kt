@@ -61,6 +61,7 @@ import io.github.fr_ost.hisab.ui.kit.Note
 import io.github.fr_ost.hisab.ui.kit.NoteTone
 import io.github.fr_ost.hisab.ui.kit.NoticeKind
 import io.github.fr_ost.hisab.ui.kit.Notices
+import io.github.fr_ost.hisab.ui.kit.Prose
 import io.github.fr_ost.hisab.ui.kit.TextLink
 import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
 import io.github.fr_ost.hisab.ui.kit.alreadySaid
@@ -448,7 +449,7 @@ private fun Balances(contents: Contents) {
                 words = {
                     Column {
                         Text(row.account.name, style = Hisab.type.body, color = if (row.account.isActive) c.text else c.textTertiary)
-                        if (difference != null) Text("The backup says ${book.money(difference.inBackup, currency)}", style = Hisab.type.small, color = c.warningText)
+                        if (difference != null) Prose("The backup says ${book.money(difference.inBackup, currency)}", Hisab.type.small, color = c.warningText)
                     }
                 },
                 amount = { Text(book.money(row.balance, currency), style = Hisab.type.amount, color = c.balance(row.balance), maxLines = 1, softWrap = false) },
@@ -472,7 +473,7 @@ private fun Differences(backup: Backup.Read.Ok) {
             Text("These balances differ from the ones written in the backup", style = Hisab.type.smallStrong, color = c.warningText, modifier = Modifier.padding(start = 8.dp))
         }
         backup.differences.forEach {
-            Text("${it.account}: ${book.money(it.restored, it.currency)}, was ${book.money(it.inBackup, it.currency)} in the backup", style = Hisab.type.small, color = c.text)
+            Prose("${it.account}: ${book.money(it.restored, it.currency)}, was ${book.money(it.inBackup, it.currency)} in the backup", Hisab.type.small)
         }
         Text("Check them against your bank or wallet.", style = Hisab.type.small, color = c.textTertiary)
     }

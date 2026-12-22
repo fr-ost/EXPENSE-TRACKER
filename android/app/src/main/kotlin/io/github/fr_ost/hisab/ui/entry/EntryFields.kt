@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -78,6 +77,7 @@ import io.github.fr_ost.hisab.ui.kit.TextInput
 import io.github.fr_ost.hisab.ui.kit.TimeInput
 import io.github.fr_ost.hisab.ui.kit.TimePick
 import io.github.fr_ost.hisab.ui.kit.ToggleRow
+import io.github.fr_ost.hisab.ui.kit.onFirstLine
 import io.github.fr_ost.hisab.ui.scopeColor
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import java.math.BigDecimal
@@ -389,7 +389,7 @@ private fun BalancePart(form: Form, existing: Transaction?) {
         }
         if (settled.isNotEmpty()) {
             Row(Modifier.padding(horizontal = 4.dp)) {
-                Icon(Lucide.History, contentDescription = null, tint = c.textTertiary, modifier = Modifier.padding(top = 2.dp).size(14.dp))
+                Icon(Lucide.History, contentDescription = null, tint = c.textTertiary, modifier = Modifier.onFirstLine(Hisab.type.small, 14.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     settled.joinToString(" and ") { (account, known) -> "${account.name}'s ${if (known.opening) "opening balance" else "latest balance update"} (${Words.within(known.date, book.today)})" } +

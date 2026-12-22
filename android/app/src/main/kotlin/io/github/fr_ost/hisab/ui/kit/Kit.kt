@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -63,12 +64,18 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.theme.Hisab
@@ -164,11 +171,11 @@ fun Note(text: String, tone: NoteTone = NoteTone.PLAIN, icon: ImageVector? = nul
     val said = if (tone == NoteTone.NEGATIVE) Modifier.announced() else Modifier
     Row(modifier.fillMaxWidth().clip(Hisab.control).background(soft).padding(horizontal = 14.dp, vertical = 11.dp).then(said), verticalAlignment = Alignment.Top) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = strong, modifier = Modifier.padding(top = 2.dp).size(16.dp))
+            Icon(icon, contentDescription = null, tint = strong, modifier = Modifier.onFirstLine(Hisab.type.small, 16.dp))
             Spacer(Modifier.width(10.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(text, style = Hisab.type.small, color = strong)
+            Prose(text, Hisab.type.small, color = strong)
             action?.invoke()
         }
     }
@@ -187,6 +194,17 @@ fun IconBadge(icon: ImageVector, color: Color, modifier: Modifier = Modifier, si
         Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(size * 0.47f))
     }
 }
+
+/** How high a line of `style` is in pixels. It grows as its letters do, and Android lets large letters grow less than small ones: `lineHeight.toPx()` would be too little. */
+fun Density.lineOf(style: TextStyle): Float = style.fontSize.toPx() * style.lineHeight.value / style.fontSize.value
+
+/** For a small picture beside words: `wide` wide and as high as a line of `style`, so it stands in the middle of the first one, however large the letters are. */
+@Composable
+fun Modifier.onFirstLine(style: TextStyle, wide: Dp): Modifier = size(wide, with(LocalDensity.current) { lineOf(style).toDp() })
+
+/** As many lines as hold what `usual` ones do of the phone's usual letters: larger ones are wider too, and so is what stands beside them. */
+@Composable
+fun linesFor(usual: Int): Int = LocalDensity.current.fontScale.let { usual * it * it }.roundToInt().coerceAtLeast(usual)
 
 @Composable
 fun ColorDot(color: Color, modifier: Modifier = Modifier, size: Dp = 8.dp) {
@@ -393,7 +411,7 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifie
             Icon(icon, contentDescription = null, tint = tint ?: if (selected) c.onInk else c.textSecondary, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(7.dp))
         }
-        Text(text, style = Hisab.type.label, color = if (!selected) c.textSecondary else if (tint != null) c.text else c.onInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = Hisab.type.label, color = if (!selected) c.textSecondary else if (tint != null) c.text else c.onInk, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -438,9 +456,9 @@ fun HRow(
             Spacer(Modifier.width(13.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, style = Hisab.type.bodyStrong, color = titleColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, style = Hisab.type.bodyStrong, color = titleColor)
             if (!subtitle.isNullOrEmpty()) {
-                Text(subtitle, style = Hisab.type.small, color = Hisab.colors.textTertiary, maxLines = subtitleLines, overflow = TextOverflow.Ellipsis)
+                Prose(subtitle, Hisab.type.small, color = Hisab.colors.textTertiary, maxLines = subtitleLines)
             }
         }
         if (trailing != null) {
@@ -486,7 +504,7 @@ fun FigureLine(label: String, value: String, modifier: Modifier = Modifier, stro
                 if (note != null) Text(note, style = Hisab.type.small, color = Hisab.colors.textTertiary)
             }
         },
-        amount = { Text(value, style = Hisab.type.amount, color = valueColor, maxLines = 1, softWrap = false) },
+        amount = { FitText(value, Hisab.type.amount, color = valueColor) },
     )
 }
 
@@ -595,4 +613,42 @@ fun FitText(text: String, style: TextStyle, modifier: Modifier = Modifier, color
         softWrap = false,
         autoSize = TextAutoSize.StepBased(minFontSize = least, maxFontSize = style.fontSize, stepSize = 0.5.sp),
     )
+}
+
+/**
+ * Words with amounts among them. A line may break after a minus sign, which leaves "−" at the end of one and "৳350" on
+ * the next: here the two stay together. Only as it is drawn: a screen reader gets the words as they are.
+ */
+@Composable
+fun Prose(text: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = Hisab.colors.text, maxLines: Int = Int.MAX_VALUE) {
+    Text(
+        text.replace("−", "−\u2060"),
+        if ('−' in text) modifier.semantics { this.text = AnnotatedString(text) } else modifier,
+        color = color,
+        style = style,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** Quiet words with amounts among them, in as many lines as they need. An amount wider than the room isn't broken in two: the letters get as much smaller as it takes. */
+@Composable
+fun QuietNote(text: String, modifier: Modifier = Modifier) {
+    BasicText(text, modifier, style = Hisab.type.small.copy(color = Hisab.colors.textTertiary), autoSize = WholeWords)
+}
+
+private object WholeWords : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
+        var size = 1f
+        while (size > 0.5f && performLayout(constraints, text, size.em).breaksAWord()) size -= 0.05f
+        return size.em
+    }
+
+    private fun TextLayoutResult.breaksAWord() = (0 until lineCount - 1).any { line ->
+        val end = getLineEnd(line)
+        layoutInput.text[end - 1].isLetterOrDigit() && layoutInput.text.getOrNull(end)?.isLetterOrDigit() == true
+    }
+
+    override fun equals(other: Any?) = this === other
+    override fun hashCode() = 1
 }

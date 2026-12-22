@@ -19,6 +19,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -188,6 +189,8 @@ private fun style(size: Int, line: Int, weight: FontWeight = FontWeight.Normal, 
     fontFeatureSettings = if (tabular) null else "pnum",
     platformStyle = PlatformTextStyle(includeFontPadding = false),
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+    // Only a word too long for a line of its own is broken by it, and then where a person would: "Dutch-|Bangla", not "Dutch-Bangl|a".
+    hyphens = Hyphens.Auto,
 )
 
 @Immutable

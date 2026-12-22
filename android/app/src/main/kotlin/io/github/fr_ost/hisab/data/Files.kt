@@ -92,9 +92,11 @@ object Files {
     }
 
     /** The text of a file the person picked; a file too large to be a backup is refused. */
-    fun read(context: Context, uri: Uri, most: Int = 64 * 1024 * 1024): String {
+    fun read(context: Context, uri: Uri): String = bytes(context, uri).toString(Charsets.UTF_8)
+
+    fun bytes(context: Context, uri: Uri, most: Int = 64 * 1024 * 1024): ByteArray {
         val input = context.contentResolver.openInputStream(uri) ?: throw IOException("The file can't be opened.")
-        val bytes = input.use { stream ->
+        return input.use { stream ->
             val out = ByteArrayOutputStream()
             val buffer = ByteArray(64 * 1024)
             while (true) {
@@ -105,7 +107,6 @@ object Files {
             }
             out.toByteArray()
         }
-        return bytes.toString(Charsets.UTF_8)
     }
 
     private fun uri(context: Context, file: File): Uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)

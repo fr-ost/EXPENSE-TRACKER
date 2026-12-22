@@ -130,8 +130,8 @@ private fun NoticeCard(notice: Notice, onDismiss: () -> Unit) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
         Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f).padding(vertical = 5.dp)) {
-            Text(notice.text, style = Hisab.type.bodyStrong, color = Color.White, maxLines = 4, overflow = TextOverflow.Ellipsis)
-            if (notice.detail != null) Text(notice.detail, style = Hisab.type.small, color = Color.White.copy(alpha = 0.72f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(notice.text, style = Hisab.type.bodyStrong, color = Color.White, maxLines = linesFor(4), overflow = TextOverflow.Ellipsis)
+            if (notice.detail != null) Prose(notice.detail, Hisab.type.small, color = Color.White.copy(alpha = 0.72f), maxLines = linesFor(3))
         }
         if (notice.action != null) {
             Spacer(Modifier.width(6.dp))

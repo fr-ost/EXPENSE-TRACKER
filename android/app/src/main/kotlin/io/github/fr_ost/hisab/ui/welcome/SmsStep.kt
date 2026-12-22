@@ -46,6 +46,7 @@ import io.github.fr_ost.hisab.ui.kit.Hairline
 import io.github.fr_ost.hisab.ui.kit.IconBadge
 import io.github.fr_ost.hisab.ui.kit.LocalNotices
 import io.github.fr_ost.hisab.ui.kit.Meter
+import io.github.fr_ost.hisab.ui.kit.onFirstLine
 import io.github.fr_ost.hisab.ui.sms.rememberSmsAccess
 import io.github.fr_ost.hisab.ui.theme.Hisab
 
@@ -116,7 +117,7 @@ internal fun SmsStep(welcome: Welcoming, onDone: () -> Unit) {
 @Composable
 private fun Fact(icon: ImageVector, text: String) {
     Row(verticalAlignment = Alignment.Top) {
-        Icon(icon, contentDescription = null, tint = Hisab.colors.textTertiary, modifier = Modifier.padding(top = 1.dp).size(18.dp))
+        Icon(icon, contentDescription = null, tint = Hisab.colors.textTertiary, modifier = Modifier.onFirstLine(Hisab.type.body, 18.dp))
         Spacer(Modifier.width(12.dp))
         Text(text, style = Hisab.type.body, color = Hisab.colors.textSecondary, modifier = Modifier.weight(1f))
     }

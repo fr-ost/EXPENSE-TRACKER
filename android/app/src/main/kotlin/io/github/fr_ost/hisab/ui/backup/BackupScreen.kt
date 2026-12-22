@@ -5,7 +5,6 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -58,6 +57,7 @@ import io.github.fr_ost.hisab.ui.kit.IconBadge
 import io.github.fr_ost.hisab.ui.kit.LocalNotices
 import io.github.fr_ost.hisab.ui.kit.Note
 import io.github.fr_ost.hisab.ui.kit.NoteTone
+import io.github.fr_ost.hisab.ui.kit.onFirstLine
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -424,7 +424,7 @@ private fun InIt() {
                 Lucide.ArrowLeftRight to "Backups made on Hisab's website can be restored here, and the ones from here there.",
             ).forEach { (icon, text) ->
                 Row {
-                    Box(Modifier.padding(top = 2.dp)) { Icon(icon, contentDescription = null, tint = c.textTertiary, modifier = Modifier.size(16.dp)) }
+                    Icon(icon, contentDescription = null, tint = c.textTertiary, modifier = Modifier.onFirstLine(Hisab.type.small, 16.dp))
                     Text(text, style = Hisab.type.small, color = c.textSecondary, modifier = Modifier.padding(start = 11.dp))
                 }
             }

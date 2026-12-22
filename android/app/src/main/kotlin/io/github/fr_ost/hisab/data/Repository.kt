@@ -12,6 +12,7 @@ import io.github.fr_ost.hisab.core.Clock
 import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.EditError
 import io.github.fr_ost.hisab.core.Edits
+import io.github.fr_ost.hisab.core.EntryType
 import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.Recurrings
 import io.github.fr_ost.hisab.core.SyncClock
@@ -26,7 +27,9 @@ import io.github.fr_ost.hisab.core.sms.SmsItem
 import io.github.fr_ost.hisab.core.sms.SmsResult
 import io.github.fr_ost.hisab.core.sms.SmsSender
 import io.github.fr_ost.hisab.core.sms.SmsStatus
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.OutputStream
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -348,7 +351,11 @@ class Repository(context: Context, val preferences: Preferences, private val sto
     }
 
     fun backupText(appVersion: String, exportedAt: Long = System.currentTimeMillis(), data: LedgerData = current): String =
-        Backup.write(data.copy(settings = data.settings.copy(timezone = ZoneId.systemDefault().id)), Dates.today(), exportedAt, appVersion)
+        ByteArrayOutputStream().also { backup(it, appVersion, exportedAt, data) }.toByteArray().toString(Charsets.UTF_8)
+
+    /** The backup file, written as it is made. */
+    fun backup(to: OutputStream, appVersion: String, exportedAt: Long = System.currentTimeMillis(), data: LedgerData = current) =
+        Backup.write(data.copy(settings = data.settings.copy(timezone = ZoneId.systemDefault().id)), Dates.today(), exportedAt, appVersion, to)
 
     /** Everything recorded on this phone, gone for good. `then` is done before anyone sees that it is; not at all when the phone's storage refuses. */
     @Synchronized
@@ -382,6 +389,7 @@ class Repository(context: Context, val preferences: Preferences, private val sto
      */
     fun receive(messages: List<IncomingSms>, progress: (Int) -> Unit = {}): List<Received> {
         val outcomes = arrayOfNulls<Received>(messages.size)
+        val kept = mutableMapOf<String, Int>()
         var remembered: Map<String, String>? = null
         var accounts: List<Account>? = null
         var sorted = false
@@ -427,13 +435,21 @@ class Repository(context: Context, val preferences: Preferences, private val sto
                     try {
                         if (outcome == Received.Review) {
                             store.keep(WaitingSms(fingerprint, message.body, message.sender.take(40), receivedAt))
+                            kept[fingerprint] = index
                             sorted = true
-                        } else if (inbox.value.any { it.fingerprint == fingerprint }) {
+                        } else if (inbox.value.any { it.fingerprint == fingerprint } && !(outcome is Received.Exists && outcome.deleted)) {
+                            // One that was added and taken back waits for the person again, and goes on waiting.
                             store.forget(listOf(fingerprint))
                             sorted = true
                         }
                     } catch (e: SQLiteException) {
                         if (outcome == Received.Review) throw IOException("This phone's storage may be full: not every message could be saved.", e)
+                    }
+                    if (outcome.records.any { it is Transaction && it.type == EntryType.TRANSFER }) {
+                        for ((its, settled) in settle(outcome.records, receivedAt, remembered.orEmpty(), ++now)) {
+                            kept.remove(its)?.let { outcomes[it] = settled }
+                            sorted = true
+                        }
                     }
                     outcome
                 }
@@ -445,6 +461,26 @@ class Repository(context: Context, val preferences: Preferences, private val sto
             if (sorted) showWaiting()
         }
         return outcomes.map { it ?: Received.Review }
+    }
+
+    /**
+     * Money was moved between two of the person's accounts. The message of
+     * the other side may have come before, and wait because it didn't say
+     * enough: now Hisab knows. It is that transfer, and its balance counts.
+     */
+    private fun settle(transfer: List<Synced>, receivedAt: Long, known: Map<String, String>, now: Long): Map<String, Received> = try {
+        val ids = transfer.mapTo(HashSet()) { it.id }
+        store.waiting().filter { kotlin.math.abs(it.receivedAt - receivedAt) <= 3_600_000L }.mapNotNull { message ->
+            val (date, time) = Dates.local(message.receivedAt)
+            val outcome = SmsImport.receive(current, message.text, ReceivedAt(date, time), Clock.at(message.receivedAt), known, now, senderOf(message.sender))
+            if (outcome !is Received.Exists || outcome.records.none { it.id in ids }) return@mapNotNull null
+            commit(outcome.records)
+            store.forget(listOf(message.fingerprint))
+            message.fingerprint to outcome
+        }.toMap()
+    } catch (e: Exception) {
+        Log.e("Hisab", "The other half of a transfer still waits", e)
+        emptyMap()
     }
 
     private fun waitingFor(text: String): WaitingSms? {

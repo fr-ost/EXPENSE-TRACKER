@@ -2,13 +2,16 @@ package io.github.fr_ost.hisab.core.sms
 
 import io.github.fr_ost.hisab.core.Account
 import io.github.fr_ost.hisab.core.AccountType
+import io.github.fr_ost.hisab.core.CategoryKind
 import io.github.fr_ost.hisab.core.Clock
 import io.github.fr_ost.hisab.core.Edits
 import io.github.fr_ost.hisab.core.EntryType
+import io.github.fr_ost.hisab.core.ExpenseScope
 import io.github.fr_ost.hisab.core.Ids
 import io.github.fr_ost.hisab.core.Ledger
 import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.Synced
+import io.github.fr_ost.hisab.core.Transaction
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -485,6 +488,17 @@ class SmsEverydayTest {
         assertEquals("Moved ৳700 · Fund transfer | City Bank 4567 · balance ৳2,90,000", outcome("CITYBANK", "BDT 700.00 has been transferred from your A/C ***4567 to your bKash account 01822223333 on 22-DEC-26. Avl Bal BDT 2,90,000.00"))
     }
 
+    /** The account it went to last time was put away since: the new one there takes its place. */
+    @Test
+    fun anAccountThatWasPutAwayIsntWaitedFor() {
+        val text = "BDT 3,000.00 has been debited from your A/C ***4567 for bKash 01711112222 on 22-DEC-26 14:00. Avl Bal BDT 2,97,000.00"
+        add("CITYBANK", text)
+        data = data.copy(accounts = data.accounts.map { if (it.id == bkash) it.copy(isActive = false, name = "Old bKash") else it })
+        val new = account("bKash", AccountType.MOBILE_WALLET, 0)
+        val next = item("CITYBANK", text.replace("3,000", "2,000"))
+        assertEquals(EntryType.TRANSFER to new, next.draft.type to next.draft.toAccountId)
+    }
+
     /** "City Bank debit" and "Fund transfer" don't say who: what the last one was says nothing about this one. */
     @Test
     fun whoWasPaidLastSaysNothingAboutTheNextTransfer() {
@@ -502,6 +516,142 @@ class SmsEverydayTest {
         add("CITYBANK", others) { copy(type = EntryType.TRANSFER, toAccountId = prime, categoryId = null) }
         assertIs<Received.Added>(receive("CITYBANK", others.replace("2,000.00", "2,500.00"), "15:30"))
         assertEquals(450_000L, balance(prime))
+    }
+
+    // ---- Twice the same, or two of a kind -------------------------------------------------
+
+    /** Its own number, or the balance after it, says that it is another one. */
+    @Test
+    fun aSecondPaymentOfTheSameAmountIsNoDuplicate() {
+        fun recharge(id: String, balance: String, time: String) = "Mobile Recharge of Tk 50.00 to 01711112222 is successful. Fee Tk 0.00. Balance Tk $balance. TrxID $id at 22/12/2026 $time"
+        assertIs<Received.Added>(receive("bKash", recharge("CLM1RA2CZ1", "19,950.00", "10:00"), "10:00"))
+        assertIs<Received.Added>(receive("bKash", recharge("CLM1RA2CZ2", "19,900.00", "18:00"), "18:00"))
+        assertEquals(1_990_000L, balance(bkash))
+
+        // Cash from the machine, and as much from an agent.
+        assertIs<Received.Added>(receive("CITYBANK", "BDT 5,000.00 withdrawn from your A/C ***4567 at ATM DHANMONDI on 22-DEC-26 11:00. Avl Bal BDT 2,95,000.00", "11:00"))
+        assertIs<Received.Added>(receive("bKash", "Cash Out Tk 5,000.00 to 01911112222 successful. Fee Tk 92.50. Balance Tk 14,807.50. TrxID CLM1RA2CZ3 at 22/12/2026 19:00", "19:00"))
+        assertEquals(2_000_000L, balance(cash))
+    }
+
+    /** One purchase that the card's message and the account's both tell of, and one typed in by hand. */
+    @Test
+    fun onePaymentToldTwiceStillWaits() {
+        assertIs<Received.Added>(receive("CITYBANK", "BDT 950.00 has been debited from your A/C ***4567 at SHWAPNO on 22-DEC-26. Avl Bal BDT 2,99,050.00", "13:00"))
+        assertEquals(Received.Review, read("CITYBANK", "Your A/C ***4567 debited by BDT 950.00 on 22-DEC-26 13:00 for POS purchase. Avl Bal BDT 2,99,050.00", "13:01"))
+
+        save(listOf(Transaction("typed", EntryType.EXPENSE, 120_000, TODAY, accountId = bkash, categoryId = data.categories.first { it.kind == CategoryKind.EXPENSE }.id, scope = ExpenseScope.PERSONAL, description = "Shoes", createdAt = moment++)))
+        assertEquals(Received.Review, read("bKash", "Payment of Tk 1,200.00 to BATA is successful. Balance Tk 18,800.00. TrxID CLM1RA2CZ4 at 22/12/2026 15:00", "15:00"))
+    }
+
+    // ---- Both sides of a transfer -----------------------------------------------------------
+
+    private val cityFromBkash = "BDT 500.00 credited to your A/C ***4567 from bKash on 22-DEC-26 14:01. Avl Bal BDT 3,00,500.00"
+    private fun bkashToCity(balance: String = "19,495.00", id: String = "CLM1TA2CZ1", time: String = "14:00") = "Bank transfer Tk 500.00 to City Bank A/C 4567 successful. Fee Tk 5.00. Balance Tk $balance. TrxID $id at 22/12/2026 $time"
+
+    private fun moves() = data.live().transactions.filter { it.type == EntryType.TRANSFER }
+
+    /** The bank only says "from bKash". That can be anybody's, until bKash tells of it too. */
+    @Test
+    fun theBanksWordOfATransferBecomesOneWithTheWallets() {
+        receive("bKash", "Your bKash account balance is Tk 20,000.00.", "09:00")
+        receive("CITYBANK", "Your City Bank A/C ***4567 balance is BDT 3,00,000.00", "09:00")
+        val start = data
+        for (messages in listOf(listOf("CITYBANK" to cityFromBkash, "bKash" to bkashToCity()), listOf("bKash" to bkashToCity(), "CITYBANK" to cityFromBkash))) {
+            data = start
+            val outcomes = messages.mapIndexed { index, (sender, text) -> receive(sender, text, "14:0$index") }
+            assertIs<Received.Added>(outcomes[0], messages[0].second)
+            assertIs<Received.Exists>(outcomes[1], messages[1].second)
+            assertEquals(listOf(Triple(bkash, city, 50_000L)), moves().map { Triple(it.accountId, it.toAccountId!!, it.amount) })
+            assertEquals(1_949_500L to 30_050_000L, balance(bkash) to balance(city))
+            assertEquals(listOf(500L), data.live().transactions.filter { it.type != EntryType.TRANSFER }.map { it.amount }, "Only what it cost was spent")
+        }
+    }
+
+    /** As much from somebody else's bKash the same hour is income all the same. */
+    @Test
+    fun aSecondTransferIsntTakenForTheOtherSideOfTheFirst() {
+        receive("bKash", bkashToCity(), "14:00")
+        assertIs<Received.Exists>(receive("CITYBANK", cityFromBkash, "14:01"))
+        val another = cityFromBkash.replace("14:01", "14:20").replace("3,00,500.00", "3,01,000.00")
+        val outcome = receive("CITYBANK", another, "14:20")
+        assertTrue(outcome is Received.Added || outcome == Received.Review, "$outcome")
+        assertEquals(1, moves().size)
+        // The person's own second transfer: both of its messages are about that one.
+        data = data.copy(transactions = data.transactions.filterNot { it.smsKey == SmsImport.key(another, "0") }, checkpoints = data.checkpoints.filterNot { it.smsKey == SmsImport.key(another, "b") })
+        assertIs<Received.Added>(receive("bKash", bkashToCity("18,990.00", "CLM1TA2CZ2", "14:19"), "14:19"))
+        assertIs<Received.Exists>(receive("CITYBANK", another, "14:20"))
+        assertEquals(1_899_000L to 30_100_000L, balance(bkash) to balance(city))
+    }
+
+    /** Tk 5 for sending money, and Tk 5 for the transfer an hour later, whose other side was told first. */
+    @Test
+    fun eachMessageBringsItsOwnFee() {
+        receive("bKash", "Send Money Tk 1,000.00 to 01811112222 successful. Ref 1. Fee Tk 5.00. Balance Tk 18,995.00. TrxID CLM1TA2CZ3 at 22/12/2026 13:30", "13:30")
+        assertIs<Received.Added>(receive("CITYBANK", cityFromBkash, "14:01"))
+        assertIs<Received.Exists>(receive("bKash", bkashToCity("18,490.00"), "14:02"))
+        assertEquals(listOf(500L, 500L), data.live().transactions.filter { it.smsKey!!.endsWith(":1") }.map { it.amount })
+        assertEquals(1_849_000L, balance(bkash))
+    }
+
+    /** The bank names another bank, and nobody's number: it can be the person's own account there, or somebody else's. */
+    @Test
+    fun moneyFromABankWhereThePersonIsTooIsAskedAboutOnce() {
+        fun text(amount: String, balance: String) = "BDT $amount is credited to your A/C 1501***3001 on 22/12/26 02:00 PM by NPSB transfer from City Bank. Avl. balance BDT $balance"
+        assertEquals("waits: It came from City Bank. If not from your own account there, make it income.", outcome("BRACBANK", text("2,000.00", "52,000.00")))
+        add("BRACBANK", text("2,000.00", "52,000.00")) { copy(type = EntryType.INCOME, accountId = brac, toAccountId = null, categoryId = data.categories.first { it.kind == CategoryKind.INCOME }.id) }
+        assertTrue(outcome("BRACBANK", text("3,000.00", "55,000.00")).startsWith("Received ৳3,000"), outcome("BRACBANK", text("3,000.00", "55,000.00")))
+    }
+
+    // ---- An account and its cards ---------------------------------------------------------------
+
+    /** "Withdrawn from A/C ***4567 with Card ***1234": the balance is the account's, and so is the message. */
+    @Test
+    fun aCardInAMessageAboutAnAccountIsNoCreditCard() {
+        val texts = listOf(
+            "BDT 5,000.00 withdrawn from your A/C ***4567 with Card ***1234 at CITY ATM on 22-DEC-26. Avl Bal BDT 95,000.00",
+            "Your Debit Card ***1234 of A/C ***4567 was used for BDT 500.00 at SHWAPNO on 22-DEC-26. Avl Bal BDT 94,500.00",
+            "BDT 1,600.00 debited from your A/C ***4567 for Credit Card 4***1234 bill payment on 22-Dec-26 11:45. Avl Bal BDT 3,05,650.00",
+            "BDT 575.00 is debited from your A/C 1501***4567 on 22/12/26 as Debit Card annual fee. Avl. balance BDT 45,000.00",
+        )
+        for (text in texts) {
+            val read = item("CITYBANK", text)
+            assertEquals(false to "4567", read.parsed.isCard to read.parsed.accountDigits, text)
+            val offered = SmsImport.suggestAccount(SmsImport.build(text, LedgerData(categories = data.categories), TODAY, emptyMap(), sender = SmsSender("CITYBANK")), "BDT")
+            assertEquals(AccountType.BANK to "City Bank 4567", offered?.let { it.type to it.name }, text)
+        }
+        for (text in listOf(
+            "Your City Bank Credit Card 4***1234 was used for BDT 500.00 at AARONG on 22-DEC-26. Available limit BDT 1,20,000.00",
+            "BDT 500.00 has been charged to your credit card ending 1234 at DARAZ on 22-DEC-26.",
+            "BDT 900.00 paid to DESCO A/C 12345678 by your City Bank Credit Card ending 1234 on 22-DEC-26.",
+        )) assertEquals(true to "1234", item("CITYBANK", text).parsed.let { it.isCard to it.accountDigits }, text)
+    }
+
+    /** One bank, an account and a card there: which of the two the last message was about says nothing about the next. */
+    @Test
+    fun theCardsMessageDoesntTakeTheAccountsWithIt() {
+        data = LedgerData(categories = data.categories)
+        val account = account("City Bank", AccountType.BANK, 30_000_000)
+        val card = account("City Bank Card", AccountType.CARD, 0)
+        val purchase = "Your City Bank Credit Card 4***1234 was used for BDT 500.00 at AARONG on 22-DEC-26. Available limit BDT 1,20,000.00"
+        fun debit(amount: String, balance: String) = "BDT $amount has been debited from your A/C ***4567 at SHWAPNO on 22-DEC-26. Avl Bal BDT $balance"
+        assertIs<Received.Added>(receive("CITYBANK", debit("700.00", "2,99,300.00"), "10:00"))
+        assertEquals("waits: It is about a card ending 1234. Is that City Bank Card?", outcome("CITYBANK", purchase))
+        add("CITYBANK", purchase)
+        assertIs<Received.Added>(receive("CITYBANK", debit("900.00", "2,98,400.00"), "16:00"))
+        assertEquals(29_840_000L to -50_000L, balance(account) to balance(card))
+        assertIs<Received.Added>(receive("CITYBANK", purchase.replace("500.00", "650.00"), "17:00"))
+        assertEquals(-115_000L, balance(card))
+    }
+
+    /** "Payment of BDT 1,600.00 received": it came in, whatever "payment" says. */
+    @Test
+    fun aCardsThanksForItsBillSaysWhichWay() {
+        for (text in listOf("Payment of BDT 1,600.00 received for your City Bank Credit Card 4***1234 on 22-DEC-26 11:45. Thank you.", "Payment of BDT 1,600.00 has been received against your City Bank card ending 1234 on 22-DEC-26.")) {
+            val item = item("CITYBANK", text)
+            assertEquals(Direction.CREDIT to Confidence.HIGH, item.parsed.direction to item.parsed.confidence, text)
+            assertEquals(listOf("Paying a card is no income. Make it a transfer from the account that paid."), item.doubts, text)
+        }
     }
 
     // ---- What a correction says -----------------------------------------------------------

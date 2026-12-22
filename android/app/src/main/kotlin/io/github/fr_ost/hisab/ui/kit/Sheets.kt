@@ -233,7 +233,7 @@ fun PickRow(title: String, selected: Boolean, onClick: () -> Unit, modifier: Mod
             Modifier.weight(1f),
             words = {
                 Column {
-                    Text(title, style = Hisab.type.bodyStrong, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(title, style = Hisab.type.bodyStrong, color = c.text)
                     if (subtitle != null) Text(subtitle, style = Hisab.type.small, color = c.textTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             },
@@ -270,7 +270,7 @@ fun ConfirmDialog(
             FieldsLeftAlone()
             // Long words at a large text size scroll; the buttons stay.
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(text, style = Hisab.type.body, color = c.textSecondary)
+                Prose(text, Hisab.type.body, color = c.textSecondary)
                 if (extra != null) {
                     Gap(14)
                     extra()

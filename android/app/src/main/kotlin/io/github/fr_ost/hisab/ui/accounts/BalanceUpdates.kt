@@ -37,12 +37,14 @@ import io.github.fr_ost.hisab.ui.Sheet
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.CardTitle
 import io.github.fr_ost.hisab.ui.kit.ConfirmDialog
+import io.github.fr_ost.hisab.ui.kit.FitText
 import io.github.fr_ost.hisab.ui.kit.HCard
 import io.github.fr_ost.hisab.ui.kit.HIconButton
 import io.github.fr_ost.hisab.ui.kit.HSheet
 import io.github.fr_ost.hisab.ui.kit.IconBadge
 import io.github.fr_ost.hisab.ui.kit.TextLink
 import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
+import io.github.fr_ost.hisab.ui.kit.linesFor
 import io.github.fr_ost.hisab.ui.overview.TitleLink
 import io.github.fr_ost.hisab.ui.theme.Hisab
 
@@ -94,9 +96,9 @@ private fun UpdateRow(update: BalanceUpdate, currency: String, onRemove: () -> U
             Modifier.weight(1f),
             words = {
                 Column {
-                    Text(book.money(update.checkpoint.balance, currency), style = Hisab.type.amount, color = c.balance(update.checkpoint.balance), maxLines = 1, softWrap = false)
+                    FitText(book.money(update.checkpoint.balance, currency), Hisab.type.amount, color = c.balance(update.checkpoint.balance))
                     Text(update.moment(book.today), style = Hisab.type.small, color = c.textTertiary)
-                    (update.checkpoint.note ?: "From an SMS".takeIf { sms })?.let { Text(it, style = Hisab.type.small, color = c.textTertiary, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+                    (update.checkpoint.note ?: "From an SMS".takeIf { sms })?.let { Text(it, style = Hisab.type.small, color = c.textTertiary, maxLines = linesFor(3), overflow = TextOverflow.Ellipsis) }
                 }
             },
             amount = {
@@ -108,8 +110,8 @@ private fun UpdateRow(update: BalanceUpdate, currency: String, onRemove: () -> U
                         Text("Matched", style = Hisab.type.small, color = c.positiveText)
                     }
                     else -> {
-                        Text(book.money(update.correction, currency, Money.Sign.ALWAYS), style = Hisab.type.smallAmount, color = c.signed(update.correction), maxLines = 1, softWrap = false)
-                        Text("was ${book.money(update.previous, currency)}", style = Hisab.type.small, color = c.textTertiary, maxLines = 1, softWrap = false)
+                        FitText(book.money(update.correction, currency, Money.Sign.ALWAYS), Hisab.type.smallAmount, color = c.signed(update.correction))
+                        FitText("was ${book.money(update.previous, currency)}", Hisab.type.small, color = c.textTertiary)
                     }
                 }
             },

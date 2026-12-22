@@ -94,6 +94,15 @@ class SmsParserTest {
     }
 
     @Test
+    fun aTimeStuckToItsDateIsNotAYear() {
+        // "26" and "20:15" without a space. The website finds no date in it and goes by when the message came.
+        val message = "BDT 1,299.00 debited from your A/C ***4567 at SHWAPNO on 28/09/2620:15. Avl Bal BDT 8,701.00"
+        assertEquals(null, SmsParser.parse(message, "2026-09-28").date)
+        val received = SmsParser.parse(message, "2026-09-28", ReceivedAt("2026-09-28", "20:16"))
+        assertEquals("2026-09-28" to "20:16", received.date to received.time)
+    }
+
+    @Test
     fun splitsPastedTextIntoMessagesAsTheWebsiteDoes() {
         val split = corpus["split"]!!.jsonObject
         val want = split["expected"]!!.jsonArray.map { it.jsonPrimitive.content }

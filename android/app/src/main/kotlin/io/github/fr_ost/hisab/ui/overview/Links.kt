@@ -8,8 +8,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import io.github.fr_ost.hisab.ui.kit.TextLink
+import io.github.fr_ost.hisab.ui.kit.lineOf
 import io.github.fr_ost.hisab.ui.kit.outset
 import io.github.fr_ost.hisab.ui.theme.Hisab
+import kotlin.math.roundToInt
 
 // What keeps the parts of a card in line at every size of letters; links need more room for a finger than their words take.
 
@@ -30,7 +32,7 @@ internal fun TitleLink(text: String, onClick: () -> Unit) = TextLink(
     onClick,
     Modifier.layout { measurable, constraints ->
         val link = measurable.measure(constraints)
-        val line = Hisab.type.section.lineHeight.roundToPx()
+        val line = lineOf(Hisab.type.section).roundToInt()
         layout(link.width - 4.dp.roundToPx(), line) { link.place(0, (line - link.height) / 2) }
     },
 )

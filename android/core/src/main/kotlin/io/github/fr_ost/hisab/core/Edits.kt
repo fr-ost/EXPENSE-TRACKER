@@ -185,9 +185,15 @@ object Edits {
     /** Delete several transactions, each as `deleteTransaction` does. */
     fun deleteTransactions(data: LedgerData, ids: Set<String>): List<Synced> {
         val live = data.live()
-        val gone = live.transactions.filter { it.id in ids }
-        val balances = gone.mapNotNullTo(HashSet()) { t -> t.smsKey?.takeIf { it.endsWith(":0") }?.let { it.dropLast(1) + "b" } }
-        return gone.map { it.copy(deleted = true) } + live.checkpoints.filter { it.smsKey in balances }.map { it.copy(deleted = true) }
+        val (gone, left) = live.transactions.partition { it.id in ids }
+        fun balances(of: List<Transaction>) = of.mapNotNullTo(HashSet()) { t -> t.smsKey?.takeIf { it.endsWith(":0") }?.let { it.dropLast(1) + "b" } }
+        val own = balances(gone)
+        // A transfer can have a message from each side. The second has no entry of its own (`SmsImport.linkToRecorded`),
+        // and what it reported is known by the entry's accounts and moment.
+        val second = balances(data.transactions.filter { it.deleted })
+        fun Checkpoint.isFor(t: Transaction) = t.smsKey?.endsWith(":0") == true && messageDate == t.date && messageTime == t.time && (accountId == t.accountId || accountId == t.toAccountId)
+        return gone.map { it.copy(deleted = true) } +
+            live.checkpoints.filter { c -> c.smsKey in own || (c.smsKey in second && gone.any(c::isFor) && left.none(c::isFor)) }.map { it.copy(deleted = true) }
     }
 
     /**

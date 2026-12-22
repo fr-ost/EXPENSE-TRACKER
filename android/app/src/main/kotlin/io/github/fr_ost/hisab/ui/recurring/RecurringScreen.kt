@@ -84,6 +84,7 @@ import io.github.fr_ost.hisab.ui.kit.NoteTone
 import io.github.fr_ost.hisab.ui.kit.NoticeKind
 import io.github.fr_ost.hisab.ui.kit.TextLink
 import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
+import io.github.fr_ost.hisab.ui.kit.onFirstLine
 import io.github.fr_ost.hisab.ui.theme.Hisab
 
 /** How many of the coming payments show before the rest is unfolded. */
@@ -224,7 +225,7 @@ private fun RuleRow(rule: Recurring, added: Int, menuOpen: Boolean, onMenu: (Boo
         Column(Modifier.weight(1f)) {
             WordsAndAmount(
                 Modifier.padding(end = 12.dp),
-                words = { Text(name, style = Hisab.type.bodyStrong, color = c.text, maxLines = 4, overflow = TextOverflow.Ellipsis) },
+                words = { Text(name, style = Hisab.type.bodyStrong, color = c.text, maxLines = 6, overflow = TextOverflow.Ellipsis) },
                 amount = { RuleAmount(rule) },
             )
             FlowRow(Modifier.padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
@@ -262,7 +263,7 @@ private fun RuleRow(rule: Recurring, added: Int, menuOpen: Boolean, onMenu: (Boo
             // Why it can't add anything as things are; the form, one tap away, puts it right.
             if (stuck != null) {
                 Row(Modifier.padding(end = 12.dp, bottom = 7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Icon(Lucide.TriangleAlert, contentDescription = null, tint = c.warningText, modifier = Modifier.padding(top = 2.dp).size(14.dp))
+                    Icon(Lucide.TriangleAlert, contentDescription = null, tint = c.warningText, modifier = Modifier.onFirstLine(Hisab.type.small, 14.dp))
                     Text("It can't be added: $stuck", style = Hisab.type.small, color = c.warningText)
                 }
             }
@@ -375,7 +376,7 @@ private fun Coming(coming: List<Pair<Recurring, String>>, unfolded: Boolean, onF
                     words = {
                         Column {
                             if (stacked) day(Modifier)
-                            Text(book.title(rule), style = Hisab.type.body, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(book.title(rule), style = Hisab.type.body, color = c.text, maxLines = 6, overflow = TextOverflow.Ellipsis)
                             if (rule.type == EntryType.TRANSFER) Text(book.route(rule), style = Hisab.type.small, color = c.textTertiary)
                         }
                     },
@@ -386,7 +387,7 @@ private fun Coming(coming: List<Pair<Recurring, String>>, unfolded: Boolean, onF
         if (coming.size > SHOWN + 1) TextLink(if (unfolded) "Show fewer" else "Show all ${coming.size}", onFold, Modifier.padding(start = 14.dp))
         for (currency in totals.uncounted) {
             Row(Modifier.padding(start = 18.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("$currency isn't in the totals: it has no exchange rate.", style = Hisab.type.small, color = c.textTertiary, modifier = Modifier.weight(1f))
+                Text("$currency isn't in the totals: it has no exchange rate.", style = Hisab.type.small, color = c.textTertiary, modifier = Modifier.weight(1f).padding(end = 10.dp))
                 TextLink("Add rate", { nav.open(Sheet.EditRate(currency)) })
             }
         }
@@ -447,7 +448,7 @@ private fun Examples(onPick: (Example) -> Unit) {
                     example.title,
                     subtitle = "Every month · you fill in the amount", subtitleLines = 3,
                     leading = { CategoryBadge(book.categories(example.kind).firstOrNull { it.name == example.category }) },
-                    trailing = { Icon(Lucide.Plus, contentDescription = null, tint = Hisab.colors.textQuaternary, modifier = Modifier.size(18.dp)) },
+                    trailing = { Icon(Lucide.Plus, contentDescription = null, tint = Hisab.colors.textTertiary, modifier = Modifier.size(18.dp)) },
                     onClick = { onPick(example) },
                 )
             }

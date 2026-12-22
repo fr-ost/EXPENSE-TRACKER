@@ -293,6 +293,27 @@ class KeptBackupTest : ScreenTest() {
         goOn.countDown()
     }
 
+    /** Pressed while it says "once it is up to date": when that fails, it is for the person to decide again. */
+    @Test
+    fun whenTheBackupFailsWhileItWaitsNothingIsErasedUnasked() {
+        val goOn = CountDownLatch(1)
+        start(ledger("Cash", "bKash"))
+        keep(slowPlace(goOn) { throw IOException("Gone") })
+        rule.waitUntil(20_000) { app.backups.state.value.saving }
+        toErase()
+        typeTheWord()
+        tap("Erase everything")
+        waitFor("once it is up to date")
+        goOn.countDown()
+        waitFor("nothing was erased")
+        assertEquals(2, app.repository.data.value!!.accounts.size)
+        assertTrue(shows("nothing could be written there"))
+        shoot("settings-erase-failed")
+        // Now it is known.
+        tap("Erase everything")
+        waitFor("Your money, on this phone.")
+    }
+
     @Test
     fun erasedRightAsItIsWrittenItKeepsWhatWasThere() {
         start(ledger("Cash", "bKash"))

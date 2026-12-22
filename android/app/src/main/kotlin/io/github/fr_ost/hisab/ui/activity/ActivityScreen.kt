@@ -483,7 +483,7 @@ private fun Totals(shown: Listing, onSelect: (() -> Unit)?, onNarrow: ((EntryFil
 
 private val INSET = 14.dp
 
-/** The figures side by side, all in the one size at which the longest fits; when that is too small to read, one under the other. */
+/** The figures side by side, all in the one size at which the longest fits; when that is too small to read, or a label's word doesn't fit, one under the other. */
 @Composable
 private fun Figures(figures: List<Figure>, onNarrow: ((EntryFilter) -> EntryFilter) -> Unit) {
     val c = Hisab.colors
@@ -498,7 +498,8 @@ private fun Figures(figures: List<Figure>, onNarrow: ((EntryFilter) -> EntryFilt
         val room = constraints.maxWidth / figures.size - with(density) { (INSET * 2 + 1.dp).roundToPx() }
         val widest = figures.maxOf { measurer.measure(it.value, style, maxLines = 1, softWrap = false).size.width }
         val size = if (widest <= room) 1f else room.toFloat() / widest
-        if (size >= 0.72f) {
+        val word = figures.flatMap { it.label.split(' ') }.maxOf { measurer.measure(it, Hisab.type.small).size.width }
+        if (size >= 0.72f && word <= room) {
             // Of the size in pixels: with the phone's larger letters, small text grows more than large text.
             val fitting = style.copy(fontSize = with(density) { (style.fontSize.toPx() * size).toSp() })
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {

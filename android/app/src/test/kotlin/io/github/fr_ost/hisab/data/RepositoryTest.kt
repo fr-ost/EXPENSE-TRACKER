@@ -14,7 +14,9 @@ import io.github.fr_ost.hisab.core.Ledger
 import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.Recurring
 import io.github.fr_ost.hisab.core.sms.Received
+import io.github.fr_ost.hisab.core.sms.ReceivedAt
 import io.github.fr_ost.hisab.core.sms.SmsImport
+import io.github.fr_ost.hisab.core.sms.SmsStatus
 import io.github.fr_ost.hisab.phone.PhoneTest
 import java.util.TimeZone
 import kotlin.concurrent.thread
@@ -318,6 +320,57 @@ class RepositoryTest : PhoneTest() {
         repository.bringBack(waiting)
         assertEquals(waiting, repository.waiting.value)
         assertEquals(listOf(Received.Review), repository.receive(listOf(sms(text))))
+    }
+
+    /** Money moved from the bank to bKash, and both wrote of it. Undone on the notification, it stays undone when Hisab is opened and reads them again. */
+    @Test
+    fun aTransferUndoneIsBroughtBackByNeitherOfItsMessages() {
+        begin(small().let { it.copy(accounts = it.accounts + it.accounts.last().copy(id = "bank", name = "City Bank 4567", type = AccountType.BANK)) })
+        val at = "${today.substring(8)}/${today.substring(5, 7)}/${today.take(4)} 00:01"
+        val messages = listOf(
+            IncomingSms("CityBank", "BDT 2,000.00 debited from your City Bank A/C ***4567 to bKash on $at. Avl Bal BDT 8,000.00", System.currentTimeMillis() - 2_000),
+            sms("Add Money Tk 2,000.00 from City Bank successful. Fee Tk 0.00. Balance Tk 7,000.00. TrxID BIU1EF7G8H at $at", 1_000),
+        )
+        val (bank, wallet) = repository.receive(messages)
+        assertTrue("$bank, $wallet", bank is Received.Added && wallet is Received.Exists)
+        assertEquals(4, live.transactions.size)
+        assertTrue(repository.removeEntries((bank as Received.Added).ids) is Outcome.Done)
+        repository.receive(messages)
+        assertEquals(setOf("lunch", "rice", "move"), live.transactions.map { it.id }.toSet())
+        assertEquals(0, repository.waiting.value.size)
+    }
+
+    /** Added on Import SMS and undone, a message is on the list again; opening Hisab reads the last minutes once more, and it stays there. */
+    @Test
+    fun aMessageTakenBackStaysOnTheListWhenItIsReadAgain() {
+        begin()
+        val shop = sms("Pay Tk 700 at City Bank")
+        repository.receive(listOf(shop))
+        val waiting = repository.waiting.value
+        assertEquals(listOf(shop.body), waiting.map { it.text })
+        val read = SmsImport.build(shop.body, live, today, emptyMap())
+        val category = live.categories.first { it.kind == CategoryKind.EXPENSE }.id
+        val item = read.copy(draft = read.draft.copy(type = EntryType.EXPENSE, amount = 700_00L, accountId = "bkash", toAccountId = null, categoryId = category, description = "City Bank"))
+        val (added, undo) = repository.addSms(item)
+        assertEquals(SmsStatus.ADDED, added.status)
+        assertEquals(0, repository.waiting.value.size)
+        assertTrue(repository.undo(undo) is Outcome.Done)
+        repository.bringBack(waiting)
+
+        repository.receive(listOf(shop))
+        assertEquals("The person took it back, so it is theirs to decide", waiting, repository.waiting.value)
+        assertEquals(setOf("lunch", "rice", "move"), live.transactions.map { it.id }.toSet())
+
+        // A message that only says a balance, the same way.
+        val balance = sms("Your current balance is Tk 1,500.00.")
+        val said = WaitingSms(SmsImport.fingerprint(balance.body), balance.body, "bKash", balance.receivedAt)
+        repository.bringBack(listOf(said))
+        val saved = repository.saveSmsBalance(balance.body, "bkash", 1_500_00L, ReceivedAt(today, null)).undo()
+        assertEquals(waiting, repository.waiting.value)
+        assertTrue(repository.undo(saved) is Outcome.Done)
+        repository.bringBack(listOf(said))
+        repository.receive(listOf(balance))
+        assertEquals(setOf(shop.body, balance.body), repository.waiting.value.map { it.text }.toSet())
     }
 
     @Test

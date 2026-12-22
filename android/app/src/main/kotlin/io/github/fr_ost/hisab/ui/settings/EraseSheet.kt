@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
@@ -45,9 +43,11 @@ import io.github.fr_ost.hisab.ui.kit.LocalNotices
 import io.github.fr_ost.hisab.ui.kit.Note
 import io.github.fr_ost.hisab.ui.kit.NoteTone
 import io.github.fr_ost.hisab.ui.kit.TextInput
+import io.github.fr_ost.hisab.ui.kit.onFirstLine
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import io.github.fr_ost.hisab.ui.welcome.inWords
 import io.github.fr_ost.hisab.ui.welcome.moment
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -85,7 +85,7 @@ fun EraseSheet(onClose: () -> Unit) {
             saving = true
             app.scope.launch(Dispatchers.Main) {
                 try {
-                    withContext(Dispatchers.IO) { Files.saveNew(app, uri, app.repository.backupText(BuildConfig.VERSION_NAME).toByteArray(Charsets.UTF_8)) }
+                    withContext(Dispatchers.IO) { Files.saveNew(app, uri, ByteArrayOutputStream().also { app.repository.backup(it, BuildConfig.VERSION_NAME) }.toByteArray()) }
                     saved = true
                 } catch (e: Exception) {
                     notices.problem("The backup couldn't be saved. Nothing has been erased.", e.message)
@@ -102,13 +102,17 @@ fun EraseSheet(onClose: () -> Unit) {
         onClose = { app.erasing.value?.cancel(); onClose() },
         footer = {
             HButton("Erase everything", {
+                // What the sheet has said by now, the person knows.
+                val known = keeping.problem != null
                 if (app.erasing.value == null) app.erasing.value = app.scope.launch(Dispatchers.Main) {
                     try {
                         // The backup that stays has to be whole before the rest goes. With a file saved just now nothing depends on it.
-                        if (saved || withTimeoutOrNull(20_000) { app.backups.saveSoon().join() } != null) {
-                            app.startOver()
-                        } else {
+                        if (!saved && withTimeoutOrNull(20_000) { app.backups.saveSoon().join() } == null) {
                             notices.problem("Your backup is still being written, so nothing was erased.", "Try again in a while, or save a backup file here first.")
+                        } else if (!saved && !known && app.backups.state.value.problem != null) {
+                            notices.problem("Your backup couldn't be written, so nothing was erased.", "Save a backup file here first, or erase everything all the same.")
+                        } else {
+                            app.startOver()
                         }
                     } catch (e: SQLiteException) {
                         notices.problem("Couldn't erase it: this phone's storage may be full. Nothing was changed.", e.message)
@@ -184,7 +188,7 @@ fun EraseSheet(onClose: () -> Unit) {
 @Composable
 private fun Line(icon: ImageVector, tint: Color, text: String) {
     Row(verticalAlignment = Alignment.Top) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.padding(top = 2.dp).size(16.dp))
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.onFirstLine(Hisab.type.body, 16.dp))
         Spacer(Modifier.width(10.dp))
         Text(text, style = Hisab.type.body, color = Hisab.colors.textSecondary, modifier = Modifier.weight(1f))
     }

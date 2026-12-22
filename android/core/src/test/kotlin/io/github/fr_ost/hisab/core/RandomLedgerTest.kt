@@ -49,6 +49,15 @@ class RandomLedgerTest {
         /** The last changes, for a failure to tell. */
         val done = ArrayDeque<String>()
 
+        /** Messages that were dealt with. The phone reads them again whenever Hisab is opened soon after, or reads the last 30 days. */
+        private class Seen(val text: String, val at: ReceivedAt, val clock: Clock, val sender: SmsSender, val leftOut: Boolean)
+
+        private val seen = mutableListOf<Seen>()
+
+        private class Moved(val wallet: Boolean, val amount: Long, val date: String, val time: String)
+
+        private var waitsForItsOtherSide: Moved? = null
+
         init {
             save(Edits.addAccount(data, AccountInput("Cash", AccountType.CASH, "BDT", 5_000_00, today), clock(), holdsNow = false, createdAt = now()))
             save(Edits.addAccount(data, AccountInput("bKash", AccountType.MOBILE_WALLET, "BDT", 2_537_00, today), clock(), holdsNow = true, createdAt = now()))
@@ -92,6 +101,21 @@ class RandomLedgerTest {
             }
             done += "${clock()} $what"
             if (done.size > 14) done.removeFirst()
+            if (chance(25)) readAgain()
+        }
+
+        /** Nothing is added twice, nothing deleted comes back, nothing the person changed is undone. */
+        private fun readAgain() {
+            for (m in seen) if (m.at.date >= Dates.addDays(today, -30)) {
+                val before = live.records()
+                val key = SmsImport.key(m.text, "b")
+                // The balance of a message recorded on a card, say, is only set once its entry is on an account that can have it.
+                val open = !m.leftOut && data.checkpoints.none { it.smsKey == key }
+                save(SmsImport.receive(data, m.text, m.at, m.clock, now = now(), sender = m.sender).records)
+                val added = live.records() - before.toSet()
+                assertEquals(emptyList(), added.filterNot { open && it is Checkpoint && it.smsKey == key }, "Read again: ${m.text}")
+                assertEquals(before.size + added.size, live.records().size, "Read again: ${m.text}")
+            }
         }
 
         private fun act(): String = when (random.nextInt(100)) {
@@ -228,18 +252,25 @@ class RandomLedgerTest {
         }
 
         private fun message(): String {
-            val wallet = chance(60)
+            // Money moved between the person's own accounts: the other side writes too.
+            val other = waitsForItsOtherSide?.takeIf { chance(80) }
+            waitsForItsOtherSide = null
+            val wallet = if (other != null) !other.wallet else chance(60)
             val name = if (wallet) "bKash" else "City Bank"
-            val (date, time) = if (chance(75)) today to clock().time!!.take(5) else day(-6, 0) to minute()
-            val (amount, balance) = random.nextLong(1, 5_000_000) to random.nextLong(0, 50_000_000)
+            val (date, time) = if (other != null) other.date to other.time else if (chance(75)) today to clock().time!!.take(5) else day(-6, 0) to minute()
+            val (amount, balance) = (other?.amount ?: random.nextLong(1, 5_000_000)) to random.nextLong(0, 50_000_000)
             fun tk(minor: Long) = Money.format(minor, "BDT", alwaysDecimals = true, plain = true)
             val on = date.split("-").reversed().joinToString("/")
             val id = "TX" + (++names).toString().padStart(8, '0')
-            val text = when (if (wallet) random.nextInt(3) else 3 + random.nextInt(2)) {
+            val moved = other != null || chance(30)
+            if (moved && other == null) waitsForItsOtherSide = Moved(wallet, amount, date, time)
+            val text = when (if (moved) if (wallet) 5 else 6 else if (wallet) random.nextInt(3) else 3 + random.nextInt(2)) {
                 0 -> "Payment Tk ${tk(amount)} to Daraz (01712345678) successful. Balance Tk ${tk(balance)}. TrxID $id at $on $time"
                 1 -> "You have received Tk ${tk(amount)} from 01812345678. Fee Tk 0.00. Balance Tk ${tk(balance)}. TrxID $id at $on $time"
                 2 -> "Cash Out Tk ${tk(amount)} to 01912345678 successful. Fee Tk 37.00. Balance Tk ${tk(balance)}. TrxID $id at $on $time"
                 3 -> "BDT ${tk(amount)} has been debited from your City Bank A/C ***4567 on $on $time. Available balance BDT ${tk(balance)}"
+                5 -> "Add Money Tk ${tk(amount)} from City Bank successful. Fee Tk 0.00. Balance Tk ${tk(balance)}. TrxID $id at $on $time"
+                6 -> "BDT ${tk(amount)} debited from your City Bank A/C ***4567 to bKash on $on at $time. Avl Bal BDT ${tk(balance)}"
                 else -> "BDT ${tk(amount)} has been credited to your City Bank A/C ***4567 on $on $time. Available balance BDT ${tk(balance)}"
             }
             val before = live.checkpoints
@@ -247,6 +278,7 @@ class RandomLedgerTest {
             val what = if (chance(50)) {
                 val received = SmsImport.receive(data, text, ReceivedAt(date, time), clock(), now = now(), sender = SmsSender(name))
                 save(received.records)
+                if (received is Received.Added || received is Received.Exists) seen += Seen(text, ReceivedAt(date, time), clock(), SmsSender(name), leftOut = false)
                 if (received is Received.Added) assertEquals(text, live.transactions.first { it.id == received.ids.first() }.notes)
                 received::class.simpleName
             } else {
@@ -255,13 +287,14 @@ class RandomLedgerTest {
                 val account = own ?: pick(live.accounts)
                 val draft = if (item.draft.type == EntryType.TRANSFER) item.draft.copy(toAccountId = item.draft.toAccountId ?: live.accounts.firstOrNull { it.name == "Cash" }?.id) else item.draft
                 val kind = if (draft.type == EntryType.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE
-                val ready = item.copy(draft = draft.copy(accountId = draft.accountId ?: account.id, categoryId = draft.categoryId ?: live.categories.firstOrNull { it.kind == kind && !it.isArchived }?.id))
+                val ready = item.copy(includeFee = chance(80), includeBalance = chance(80), draft = draft.copy(accountId = draft.accountId ?: account.id, categoryId = draft.categoryId ?: live.categories.firstOrNull { it.kind == kind && !it.isArchived }?.id))
                 var result = SmsImport.add(data, ready, clock(), now = now())
                 if (result.status == SmsStatus.DUPLICATE) {
                     result = if (chance(50)) SmsImport.add(data, ready, clock(), allowDuplicate = true, now = now()) else SmsImport.add(data, ready, clock(), sameAs = result.similar!!.id, now = now())
                 }
                 save(result.records)
                 agrees(result, text)
+                if (result.status == SmsStatus.ADDED || result.status == SmsStatus.EXISTS) seen += Seen(text, ReceivedAt(date, time), clock(), SmsSender(name), leftOut = !ready.includeBalance)
                 result.status.name
             }
             val saved = live.checkpoints.firstOrNull { it.smsKey == SmsImport.key(text, "b") }
@@ -283,6 +316,7 @@ class RandomLedgerTest {
             val (then, now) = Ledger(data) to Ledger(restored)
             assertEquals(live.accounts.associate { it.name to then.dailyBalances(it.id, Dates.addDays(today, -40), today) }, restored.accounts.associate { it.name to now.dailyBalances(it.id, Dates.addDays(today, -40), today) })
             data = LedgerData()
+            seen.clear()
             save(restored.records())
             return "restored a backup"
         }
@@ -390,7 +424,11 @@ class RandomLedgerTest {
             assertEquals(moved.filter { it > 0 }.sum() to -moved.filter { it < 0 }.sum(), summary.inflow to summary.outflow, name)
             assertEquals(summary.balance, account.openingBalance + summary.inflow - summary.outflow + summary.corrections, name)
             assertEquals(plain.holds(account.id, "2099-01-01") - summary.balance, summary.scheduledNet, "$name later")
-            for (update in ledger.balanceUpdates(account.id)) assertEquals(update.checkpoint.balance, ledger.balanceAt(account.id, update.checkpoint.date, update.checkpoint.time ?: update.checkpoint.loggedTime ?: "24:00"), "$update holds")
+            // Of two for the same moment the last one holds.
+            for ((at, updates) in ledger.balanceUpdates(account.id).map { it.checkpoint }.groupBy { it.date to (it.time ?: it.loggedTime ?: "24:00") }) {
+                val last = updates.maxWith(compareBy({ it.createdAt }, { it.id }))
+                assertEquals(last.balance, ledger.balanceAt(account.id, at.first, at.second), "$last holds")
+            }
         }
         assertEquals(plain.together(live.accounts, today), BalanceTotals.of(summaries.values.toList(), fx).total, "everything you have")
 

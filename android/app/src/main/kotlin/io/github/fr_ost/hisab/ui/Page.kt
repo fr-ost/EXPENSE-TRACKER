@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.HIconButton
 import io.github.fr_ost.hisab.ui.kit.Hairline
+import io.github.fr_ost.hisab.ui.kit.lineOf
 import io.github.fr_ost.hisab.ui.theme.Emerald
 import io.github.fr_ost.hisab.ui.theme.Hisab
 
@@ -110,7 +111,7 @@ fun Page(
     val c = Hisab.colors
     val nav = LocalNav.current
     // Its first line, on any screen and at any size of letters.
-    val height = with(LocalDensity.current) { Hisab.type.title.lineHeight.toPx() }
+    val height = with(LocalDensity.current) { lineOf(Hisab.type.title) }
     val titleGone by remember(list, height) { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > height } }
     val scrolled by remember(list) { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 8 } }
 

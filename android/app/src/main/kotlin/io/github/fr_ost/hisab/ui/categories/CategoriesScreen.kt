@@ -138,7 +138,7 @@ private fun CategoryRow(category: Category, uses: Int, onClick: () -> Unit) {
         CategoryBadge(category, Modifier.alpha(if (category.isArchived) 0.55f else 1f))
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
-            Text(category.name, style = Hisab.type.bodyStrong, color = if (category.isArchived) c.textSecondary else c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(category.name, style = Hisab.type.bodyStrong, color = if (category.isArchived) c.textSecondary else c.text, maxLines = 4, overflow = TextOverflow.Ellipsis)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 category.defaultScope?.let { ScopeMark(it) }
                 Text(if (uses == 0) "Not used yet" else Words.count(uses, "transaction"), style = Hisab.type.small, color = c.textTertiary)

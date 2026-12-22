@@ -568,6 +568,21 @@ class BackupsTest : PhoneTest() {
         assertTrue(documents.names().any { name -> "Coffee" in entries(documents.text(name)) })
     }
 
+    /** Years of messages on a small phone: nobody looks on, and Hisab would be stopped again at every change. */
+    @Test
+    fun aPhoneWithoutEnoughMemoryForItSaysSo() {
+        begin()
+        chooseFile()
+        assertNull(save())
+        add("Tea")
+        documents.beforeWriting = { throw OutOfMemoryError() }
+        assertTrue("memory" in save().orEmpty())
+        assertFalse(backups.state.value.saving)
+        documents.beforeWriting = {}
+        assertNull(save())
+        assertEquals(first + "Tea", entries(documents.text(Backups.FILE_NAME)))
+    }
+
     // ---- After the phone's storage damaged the records ---------------------------------
 
     @Test

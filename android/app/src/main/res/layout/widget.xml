@@ -14,21 +14,31 @@
     android:paddingBottom="6dp"
     tools:targetApi="28">
 
-    <!-- One row of a home screen is as low as 64dp on some phones: the total gives way, the small lines keep their room. -->
+    <!--
+      One row of a home screen is as low as 64dp on some phones, and the phone's letters may be large. The lines share what
+      there is, the total as much as the other two together. Each asks for its usual height (minHeight): the phone keeps
+      these views, and a line once made smaller would ask for no more than that ever after.
+    -->
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        tools:ignore="NestedWeights">
 
         <TextView
             android:id="@+id/widget_label"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:autoSizeMaxTextSize="12sp"
+            android:autoSizeMinTextSize="11dp"
+            android:autoSizeTextType="uniform"
             android:ellipsize="end"
             android:fallbackLineSpacing="false"
             android:includeFontPadding="false"
             android:maxLines="1"
+            android:minHeight="14.5sp"
             android:text="@string/total_balance"
             android:textColor="@color/widget_quiet"
             android:textSize="12sp" />
@@ -37,7 +47,7 @@
             android:id="@+id/widget_total"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1"
+            android:layout_weight="2"
             android:autoSizeMaxTextSize="24sp"
             android:autoSizeMinTextSize="9sp"
             android:autoSizeTextType="uniform"
@@ -47,19 +57,24 @@
             android:gravity="center_vertical"
             android:includeFontPadding="false"
             android:maxLines="1"
+            android:minHeight="29sp"
             android:textColor="@color/widget_text"
             android:textSize="24sp"
-            tools:ignore="NestedWeights"
             tools:text="৳1,23,456" />
 
         <TextView
             android:id="@+id/widget_month"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:autoSizeMaxTextSize="12sp"
+            android:autoSizeMinTextSize="11dp"
+            android:autoSizeTextType="uniform"
             android:ellipsize="end"
             android:fallbackLineSpacing="false"
             android:includeFontPadding="false"
             android:maxLines="1"
+            android:minHeight="14.5sp"
             android:textColor="@color/widget_quiet"
             android:textSize="12sp"
             tools:text="৳18,240 spent in December" />

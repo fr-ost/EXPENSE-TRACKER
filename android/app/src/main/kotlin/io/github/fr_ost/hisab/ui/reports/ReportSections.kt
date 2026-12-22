@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,18 +47,20 @@ import io.github.fr_ost.hisab.ui.LocalNav
 import io.github.fr_ost.hisab.ui.Screen
 import io.github.fr_ost.hisab.ui.Sheet
 import io.github.fr_ost.hisab.ui.icons.Lucide
+import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.CardTitle
 import io.github.fr_ost.hisab.ui.kit.ColorDot
 import io.github.fr_ost.hisab.ui.kit.FigureGrid
 import io.github.fr_ost.hisab.ui.kit.FitText
+import io.github.fr_ost.hisab.ui.kit.HButton
 import io.github.fr_ost.hisab.ui.kit.HCard
 import io.github.fr_ost.hisab.ui.kit.Hairline
 import io.github.fr_ost.hisab.ui.kit.IconBadge
 import io.github.fr_ost.hisab.ui.kit.Meter
 import io.github.fr_ost.hisab.ui.kit.Note
 import io.github.fr_ost.hisab.ui.kit.NoteTone
+import io.github.fr_ost.hisab.ui.kit.QuietNote
 import io.github.fr_ost.hisab.ui.kit.StackedBar
-import io.github.fr_ost.hisab.ui.kit.TextLink
 import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
 import io.github.fr_ost.hisab.ui.scopeColor
 import io.github.fr_ost.hisab.ui.theme.Hisab
@@ -159,9 +160,9 @@ private fun Phrases(note: String) {
         val phrases = line.split(" · ")
         FlowRow {
             phrases.forEachIndexed { index, phrase ->
-                // A line may break after a minus sign, unless it is tied to its amount.
+                // A line may break after a minus sign, unless it is tied to its amount; the dot never has a line of its own.
                 val words = phrase.replace("−", "−\u2060")
-                Text(if (index < phrases.lastIndex) "$words · " else words, style = Hisab.type.small, color = Hisab.colors.textTertiary)
+                Text(if (index < phrases.lastIndex) "$words\u00A0· " else words, style = Hisab.type.small, color = Hisab.colors.textTertiary)
             }
         }
     }
@@ -262,7 +263,7 @@ private fun Figure(label: String, value: String, change: Change?, upIsGood: Bool
             FitText(value, Hisab.type.figure, color = color)
         }
         if (change != null) ChangeText(change, upIsGood)
-        if (note != null) Text(note, style = Hisab.type.small, color = c.textTertiary)
+        if (note != null) QuietNote(note)
     }
 }
 
@@ -274,7 +275,7 @@ private fun LeftOut(currencies: List<Statement.LeftOut>) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         currencies.forEach { left ->
             Note("${left.currency} has no exchange rate, so this report leaves out ${left.inWords { book.money(it, left.currency) }}.", NoteTone.WARNING, Lucide.Coins) {
-                TextLink("Add a rate", { nav.open(Sheet.EditRate(left.currency)) }, Modifier.offset(x = (-4).dp))
+                HButton("Add a rate", { nav.open(Sheet.EditRate(left.currency)) }, kind = ButtonKind.SECONDARY, compact = true)
             }
         }
     }

@@ -23,10 +23,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
@@ -64,6 +66,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -83,6 +86,7 @@ import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
@@ -168,7 +172,8 @@ fun TextInput(
         singleLine = singleLine,
         minLines = minLines,
         maxLines = maxLines,
-        textStyle = style.copy(color = c.text),
+        // No hyphen that wasn't typed.
+        textStyle = style.copy(color = c.text, hyphens = Hyphens.None),
         cursorBrush = SolidColor(c.accent),
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
@@ -434,8 +439,6 @@ fun SelectInput(
                 value ?: placeholder,
                 style = Hisab.type.body,
                 color = if (value == null) c.textTertiary else c.text,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).alreadySaid(),
             )
             if (detail != null) {
@@ -510,14 +513,14 @@ fun DatePick(initial: String, onPick: (String) -> Unit, onDismiss: () -> Unit, l
         dismissButton = { HButton("Cancel", onDismiss, kind = ButtonKind.GHOST, compact = true) },
         colors = DatePickerDefaults.colors(containerColor = c.surface),
     ) {
-        DatePicker(
-            state,
-            showModeToggle = true,
-            colors = DatePickerDefaults.colors(
-                containerColor = c.surface, selectedDayContainerColor = c.ink, selectedDayContentColor = c.onInk, todayDateBorderColor = c.accent, todayContentColor = c.accentText,
-                selectedYearContainerColor = c.ink, selectedYearContentColor = c.onInk, dividerColor = c.border,
-            ),
+        // A phone held sideways has no room for six weeks: they scroll, and the heading makes way for them.
+        val low = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < 480.dp
+        val scrolling = Modifier.verticalScroll(rememberScrollState())
+        val colors = DatePickerDefaults.colors(
+            containerColor = c.surface, selectedDayContainerColor = c.ink, selectedDayContentColor = c.onInk, todayDateBorderColor = c.accent, todayContentColor = c.accentText,
+            selectedYearContainerColor = c.ink, selectedYearContentColor = c.onInk, dividerColor = c.border,
         )
+        if (low) DatePicker(state, scrolling, title = null, headline = null, showModeToggle = false, colors = colors) else DatePicker(state, scrolling, colors = colors)
     }
 }
 

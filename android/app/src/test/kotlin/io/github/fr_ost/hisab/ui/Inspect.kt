@@ -17,7 +17,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.test.platform.app.InstrumentationRegistry
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -40,7 +39,7 @@ private val SemanticsNode.within: List<String>
     get() = if (config.isClearingSemantics) emptyList() else children.filterNot { it.config.isMergingSemanticsOfDescendants }
         .flatMap { (if (SemanticsProperties.HideFromAccessibility in it.config) emptyList() else it.own) + it.within }
 
-private fun SemanticsNode.layouts(): List<TextLayoutResult> = mutableListOf<TextLayoutResult>().also { config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(it) }
+internal fun SemanticsNode.layouts(): List<TextLayoutResult> = mutableListOf<TextLayoutResult>().also { config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(it) }
 
 /** Some of it is outside what shows: scrolled away. */
 private val SemanticsNode.partlyAway: Boolean get() = boundsInRoot.height < size.height - 1.5f || boundsInRoot.width < size.width - 1.5f
@@ -136,15 +135,22 @@ internal fun ScreenTest.faults(contrast: Boolean = true, edge: Float = 8f): List
         val shown = one.text.replace('\n', '⏎').take(70)
         val field = SemanticsProperties.EditableText in one.node.config
         val ended = (0..last).any { layout.isLineEllipsized(it) }
-        if (ended) found += "CUT “$shown”"
-        if (!field && !one.node.partlyAway && (layout.getLineBottom(last) > one.node.size.height + 1.5f || one.lines.any { it.width > one.node.size.width + 1.5f })) found += "CLIPPED “$shown” ${layout.size} in ${one.node.size}"
+        // Without dots it is worse: "৳12,34,56,789" for "৳12,34,56,789.50".
+        val gone = !field && layout.getLineEnd(last) < one.text.trimEnd().length
+        if (ended) found += "CUT “$shown”" else if (gone) found += "CUT OFF “$shown” after “${one.text.take(layout.getLineEnd(last)).takeLast(12)}”"
+        // A line has some room of its own above and below its letters.
+        val room = (layout.getLineBottom(last) - layout.getLineTop(last)) / 10
+        if (!field && !ended && !one.node.partlyAway && (layout.getLineBottom(last) > one.node.size.height + room || one.lines.any { it.width > one.node.size.width + 1.5f })) found += "CLIPPED “$shown” ${layout.size} in ${one.node.size}"
         for (line in 0 until last) {
             val end = layout.getLineEnd(line, visibleEnd = false)
-            if (end in 1 until one.text.length && one.text[end - 1].isLetterOrDigit() && one.text[end].isLetterOrDigit()) {
+            // "−" at the end of a line and "৳350" on the next is an amount in two pieces as well.
+            if (end in 1 until one.text.length && !one.text[end].isWhitespace() && (one.text[end - 1] in "−+" || one.text[end - 1].isLetterOrDigit() && one.text[end].isLetterOrDigit())) {
                 found += "BROKEN “${one.text.substring(layout.getLineStart(line), end).take(30)}|${one.text.substring(end).take(20)}”"
                 break
             }
         }
+        // "·" between two phrases, on a line of its own.
+        if ((0..last).any { one.text.substring(layout.getLineStart(it), layout.getLineEnd(it)).trim().let { line -> line.length == 1 && line[0] in "·−+→" } } && one.text.trim().length > 1) found += "ALONE in “$shown”"
         if (layout.lineCount >= 4 && layout.size.width < 90 * density && one.text.length > 12) found += "SQUEEZED “$shown” in ${layout.size.width.toFloat().dp()} dp, ${layout.lineCount} lines"
         val left = one.lines.minOf { it.left }
         val right = one.lines.maxOf { it.right }
@@ -253,6 +259,3 @@ internal fun ScreenTest.stops(): List<String> {
         "${(at.left / density).toInt()},${(at.top / density).toInt()} ${(node.size.width / density).toInt()}×${(node.size.height / density).toInt()}  ${node.name().replace("\n", "⏎")}  ${marks.joinToString(" · ").let { if (it.isEmpty()) "" else "[$it]" }}"
     }
 }
-
-/** Nearly the same place. */
-internal fun near(a: Float, b: Float, by: Float = 1.5f) = abs(a - b) <= by

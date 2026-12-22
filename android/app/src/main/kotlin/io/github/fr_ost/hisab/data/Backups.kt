@@ -20,9 +20,12 @@ import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.Synced
 import io.github.fr_ost.hisab.core.Words
 import io.github.fr_ost.hisab.phone.Alerts
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.OutputStream
+import java.security.DigestOutputStream
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.zip.GZIPInputStream
@@ -164,7 +167,14 @@ class Backups(context: Context, private val repository: Repository) {
      */
     suspend fun save(again: Boolean = false, over: Boolean = false): String? {
         if (!repository.ready()) return NO_RECORDS
-        return writing.withLock { write(repository.loaded(), again || over, over) }
+        return writing.withLock {
+            try {
+                write(repository.loaded(), again || over, over)
+            } catch (_: OutOfMemoryError) {
+                // Nobody looks on here: Hisab would be stopped, and again after the next change.
+                status.value.place?.let { fail(it, "This phone hasn't enough memory for it just now. Hisab tries again by itself.") }
+            }
+        }
     }
 
     private fun write(data: LedgerData, again: Boolean, over: Boolean): String? {
@@ -184,17 +194,17 @@ class Backups(context: Context, private val repository: Repository) {
                 if (isFromBefore(missing)) return fail(place, lossSaid(), held = true)
                 other(place, data)?.let { return fail(place, it, held = true) }
             }
-            val text = repository.backupText(BuildConfig.VERSION_NAME, data = data)
+            val content = ByteArrayOutputStream().also { repository.backup(it, BuildConfig.VERSION_NAME, data = data) }.toByteArray()
             synchronized(lock) {
                 if (!isStill(place)) return null
                 prefs.edit(commit = true) {
                     // Taken back once it is whole: should Hisab be stopped half way, it is written again.
                     remove("digest")
-                    putString("written", (listOf(digest(text)) + written()).take(KNOWN).joinToString(" "))
+                    putString("written", (listOf(digest(content)) + written()).take(KNOWN).joinToString(" "))
                 }
                 status.value = status.value.copy(saving = true)
             }
-            if (place.isFolder) saveToFolder(place.uri.toUri(), text) else save(place.uri.toUri(), text)
+            if (place.isFolder) saveToFolder(place.uri.toUri(), content) else Files.save(context, place.uri.toUri(), content)
             synchronized(lock) {
                 // Another place was chosen meanwhile, or none: its own backup is not this one.
                 if (!isStill(place)) return null
@@ -301,12 +311,12 @@ class Backups(context: Context, private val repository: Repository) {
     }
 
     private fun inTheWay(file: Uri, data: LedgerData, ours: Boolean): String? {
-        val text = runCatching { Files.read(context, file) }.getOrElse {
+        val content = runCatching { Files.bytes(context, file) }.getOrElse {
             // Perhaps only just now: it is elsewhere, and there is no internet. What is written there would still arrive.
             return if (!ours && sizeOf(file) > 0) "What is in the file there can't be read just now, so nothing is written over it. Try again later, or choose another place." else null
         }
-        if (digest(text) in written()) return null
-        return when (val there = Backup.read(text)) {
+        if (digest(content) in written()) return null
+        return when (val there = Backup.read(content.toString(Charsets.UTF_8))) {
             is Backup.Read.Bad -> "There is a backup in it already that this Hisab can't use: it may be from a newer one. Update Hisab, or choose another place.".takeIf { there.isBackup }
             is Backup.Read.Ok -> {
                 if (!holdsMore(there, data)) return null
@@ -342,7 +352,7 @@ class Backups(context: Context, private val repository: Repository) {
         val files = if (place.isFolder) list(uri).sortedByDescending { it.date }.map { it.uri } else listOfNotNull(uri.takeIf { displayName(it) != null })
         val last = written().firstOrNull()
         // What can't be read just now is taken to be what it was.
-        val there = files.any { last == null || runCatching { digest(Files.read(context, it)) == last }.getOrDefault(true) }
+        val there = files.any { last == null || runCatching { digest(Files.bytes(context, it)) == last }.getOrDefault(true) }
         if (there) synchronized(lock) {
             if (isStill(place)) {
                 prefs.edit { putLong("savedAt", now) }
@@ -353,8 +363,6 @@ class Backups(context: Context, private val repository: Repository) {
     }
 
     // ---- Writing ---------------------------------------------------------------------
-
-    private fun save(uri: Uri, text: String) = Files.save(context, uri, text.toByteArray(Charsets.UTF_8))
 
     /** The folder can't be found: deleted, or on a memory card that isn't in the phone. */
     private class NoFolder : IOException()
@@ -367,7 +375,7 @@ class Backups(context: Context, private val repository: Repository) {
      * and takes its place once it is whole, so there is a good one at any
      * moment. Only the newest ten of Hisab's own stay.
      */
-    private fun saveToFolder(tree: Uri, text: String) {
+    private fun saveToFolder(tree: Uri, content: ByteArray) {
         val resolver = context.contentResolver
         val today = Dates.today()
         val all = list(tree)
@@ -379,7 +387,7 @@ class Backups(context: Context, private val repository: Repository) {
         }
         val file = beside ?: before.minByOrNull { it.plain }?.uri ?: throw IOException("The folder doesn't take new files.")
         try {
-            save(file, text)
+            Files.save(context, file, content)
         } catch (e: Exception) {
             if (file == beside && before.none { it.uri == file }) delete(file)
             throw e
@@ -465,7 +473,7 @@ class Backups(context: Context, private val repository: Repository) {
         try {
             FileOutputStream(part).use { out ->
                 val zip = GZIPOutputStream(out)
-                zip.write(repository.backupText(BuildConfig.VERSION_NAME, data = data).toByteArray(Charsets.UTF_8))
+                repository.backup(zip, BuildConfig.VERSION_NAME, data = data)
                 zip.finish()
                 out.fd.sync()
             }
@@ -550,7 +558,12 @@ class Backups(context: Context, private val repository: Repository) {
 
     /** The same ledger gives the same text apart from when it was written. */
     private fun digestOf(data: LedgerData): String = known?.takeIf { it.first === data }?.second
-        ?: digest(Backup.write(data, "", 0, "")).also { known = data to it }
+        ?: MessageDigest.getInstance("SHA-256").also { Backup.write(data, "", 0, "", DigestOutputStream(Nowhere, it)) }.inHex().also { known = data to it }
+
+    private object Nowhere : OutputStream() {
+        override fun write(b: Int) = Unit
+        override fun write(b: ByteArray, off: Int, len: Int) = Unit
+    }
 
     companion object {
         private const val JOB = 7
@@ -580,7 +593,9 @@ class Backups(context: Context, private val repository: Repository) {
         private fun newest(dates: List<String>, today: String): Set<String> =
             dates.distinct().sortedWith(compareBy<String> { it > today }.thenByDescending { it }).take(KEEP).toSet()
 
-        private fun digest(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+        private fun digest(content: ByteArray) = MessageDigest.getInstance("SHA-256").also { it.update(content) }.inHex()
+
+        private fun MessageDigest.inHex() = digest().joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
     }
 }
 

@@ -1,6 +1,8 @@
 package io.github.fr_ost.hisab.core
 
+import java.io.ByteArrayOutputStream
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -99,6 +101,20 @@ class BackupTest {
         assertEquals(Ledger(data).balance("bk1", "2026-09-28"), Ledger(again).balance("bk1", "2026-09-28"))
     }
 
+    /** A large ledger is written as it goes, never held as one text. */
+    @Test
+    fun whatIsWrittenAsItGoesIsTheSameFile() {
+        val data = ok(websiteFile).data
+        // Longer than any buffer, and nothing in it may be cut in two at its end.
+        val hard = listOf("ক্ষ্ম্য ৳৫০০", "😀👨‍👩‍👧", "\"quoted\" \\ back", "a\nb\tc\r\u0000\u001f\u2028", "half \ud83d", "\ude00 half", "plain")
+        val notes = (0..40).map { n -> "x".repeat(n) + (0..900).joinToString("") { hard[(it * 7 + n) % hard.size] } }
+        val long = data.copy(transactions = data.transactions.mapIndexed { i, t -> t.copy(notes = notes[i % notes.size]) } + notes.mapIndexed { i, text -> data.transactions.first().copy(id = "n$i", notes = text, smsKey = null) })
+        val text = Backup.write(long, "2026-09-28", 1_790_000_000_000, "test")
+        val streamed = ByteArrayOutputStream().also { Backup.write(long, "2026-09-28", 1_790_000_000_000, "test", it) }.toByteArray()
+        assertTrue(text.length > 200_000)
+        assertContentEquals(text.toByteArray(Charsets.UTF_8), streamed)
+    }
+
     @Test
     fun aFileHisabWritesCanAlwaysBeReadBack() {
         // Rows on an account and a category that are gone (left behind by a fault): never a file that is refused.
@@ -191,6 +207,32 @@ class BackupTest {
         }
         val rule = ok(with("MONTHLY", 8)).data
         assertEquals(1, Recurrings.due(rule, "2026-09-28")?.count)
+    }
+
+    /** A report or a search that counts on from the year 9999 would never end, and version 2 took such years from messages ("A/C 10-11-0987"). */
+    @Test
+    fun aYearOutsideTheCalendarInUseIsTheNearestInIt() {
+        fun with(date: String) = Backup.read(websiteFile.replace("\"date\":\"2026-09-20\"", "\"date\":\"$date\""))
+        for ((date, day) in listOf("0000-01-01" to "1900-01-01", "0987-11-10" to "1900-01-01", "1900-01-01" to "1900-01-01", "2200-12-31" to "2200-12-31", "2201-01-01" to "2200-12-31", "9999-12-31" to "2200-12-31")) {
+            assertEquals(day, assertIs<Backup.Read.Ok>(with(date)).data.transactions[2].date, date)
+        }
+        for (date in listOf("2026-02-31", "20260920", "99999-12-31", "yesterday", "")) assertIs<Backup.Read.Bad>(with(date), date)
+    }
+
+    /** The website refuses a file with such a day in it. */
+    @Test
+    fun aYearOutsideTheCalendarInUseIsNotWritten() {
+        val f = Fixture()
+        val cash = f.account("Cash", 100_000, openingDate = "0987-11-10")
+        f.expense(cash, 10_000, "0987-11-10")
+        f.expense(cash, 20_000, "9999-12-31")
+        f.update(cash, 80_000, "0987-11-11")
+        val text = Backup.write(f.data, "2026-09-28", 1_790_000_000_000, "test")
+        assertTrue("0987-" !in text && "9999-" !in text, text)
+        val read = ok(text)
+        assertEquals(listOf("1900-01-01", "2200-12-31"), read.data.transactions.map { it.date })
+        assertEquals(Ledger(f.data).balance(cash, "2026-09-28"), Ledger(read.data).balance(cash, "2026-09-28"))
+        assertEquals(emptyList(), read.differences)
     }
 
     @Test

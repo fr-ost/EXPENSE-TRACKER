@@ -21,11 +21,13 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import io.github.fr_ost.hisab.core.CategoryKind
 import io.github.fr_ost.hisab.core.Checkpoint
+import io.github.fr_ost.hisab.core.CheckpointSource
 import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.Edits
 import io.github.fr_ost.hisab.core.EntryType
 import io.github.fr_ost.hisab.core.ExpenseScope
 import io.github.fr_ost.hisab.core.Frequency
+import io.github.fr_ost.hisab.core.Ledger
 import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.Recurring
 import io.github.fr_ost.hisab.core.Settings
@@ -387,6 +389,23 @@ class EntrySheetTest : ScreenTest() {
         tap("Undo")
         rule.waitUntil(20_000) { transactions.size == 2 }
         assertEquals("balance", ledger.checkpoints.single().id)
+    }
+
+    /** Money moved between two own accounts, and both wrote of it: each message said its own balance. */
+    @Test
+    fun deletesATransferWithWhatBothItsMessagesReported() {
+        val moved = recorded("moved", EntryType.TRANSFER, amount = 500_00, daysAgo = 2, account = "bank", to = "cash", sms = "sms:x:0", time = "13:05")
+        fun reported(account: String, balance: Long, key: String) = Checkpoint(
+            key, account, moved.date, "13:05", balance = balance, source = CheckpointSource.SMS, smsKey = key, messageDate = moved.date, messageTime = "13:05", createdAt = moved.createdAt,
+        )
+        val told = moved.copy(id = "told", smsKey = "sms:y:0", deleted = true)
+        open(entryLedger(moved, told).copy(checkpoints = listOf(reported("bank", 79_000_00, "sms:x:b"), reported("cash", 6_000_00, "sms:y:b"))), "moved")
+        press("Delete transaction")
+        assertTrue(shows("The balances reported by its two SMS go with it."))
+        tap("Delete")
+        closed()
+        rule.waitUntil(20_000) { transactions.isEmpty() }
+        assertEquals(listOf(80_000_00L, 5_000_00L), listOf("bank", "cash").map { Ledger(ledger).balance(it, today) })
     }
 
     @Test

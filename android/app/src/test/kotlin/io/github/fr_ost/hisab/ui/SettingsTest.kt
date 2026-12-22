@@ -343,11 +343,10 @@ class SettingsTest : ScreenTest() {
         recreate()
         tap("Erase everything")
         waitFor("Your money, on this phone.")
-        // The rest goes right after the ledger; the notifications that told of it are among the last.
-        rule.waitUntil(20_000) { notifications.activeNotifications.isEmpty() }
+        // The rest goes right after the ledger.
+        rule.waitUntil(20_000) { notifications.activeNotifications.isEmpty() && app.lock.method == AppLock.Method.NONE }
         assertTrue(app.repository.data.value!!.isEmpty())
         assertEquals(0, app.repository.waiting.value.size)
-        assertEquals(AppLock.Method.NONE, app.lock.method)
         assertTrue("What was saved first can come back", Backup.read(kept.readText()) is Backup.Read.Ok)
 
         tap("Start")

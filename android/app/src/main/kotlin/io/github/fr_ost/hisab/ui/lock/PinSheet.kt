@@ -136,7 +136,7 @@ private fun Choose(app: HisabApplication, entry: PinEntry, onSet: () -> Unit) {
         if (again) {
             TextLink("Start again", { entry.first = null; entry.clear() })
         } else {
-            val said = if (replaceable) "Whoever can open this phone's screen lock can replace your PIN, in case you forget it." else "It's only for Hisab on this phone."
+            val said = if (replaceable) "Whoever can unlock this phone can replace a forgotten PIN." else "It's only for Hisab on this phone."
             Text(said, style = Hisab.type.small, color = Hisab.colors.textTertiary, textAlign = TextAlign.Center)
         }
     }

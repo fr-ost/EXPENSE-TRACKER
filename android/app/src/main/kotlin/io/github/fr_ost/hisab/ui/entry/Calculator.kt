@@ -23,9 +23,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -125,12 +127,18 @@ private fun Keypad(sum: String, onKey: (Char) -> Unit) {
     val grouping = LocalGrouping.current
     // A sum that comes to nothing or less says so: it is no amount.
     val short = Calc.evaluate(sum)?.takeIf { it <= 0 && sum.any { key -> key in OPERATORS } }
+    fun comesTo(result: Long?) = result?.let { " = ${Money.grouped(Money.editable(it), grouping)}" }.orEmpty()
     Column(Modifier.padding(top = 10.dp).fillMaxWidth().clip(Hisab.card).background(c.surfaceSubtle).border(1.dp, c.border, Hisab.card).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (sum.isEmpty()) "A sum, like ${readable("1200+350", grouping)}" else readable(sum, grouping) + short?.let { " = ${Money.grouped(Money.editable(it), grouping)}" }.orEmpty(),
+                if (sum.isEmpty()) "A sum, like ${readable("1200+350", grouping)}" else readable(sum, grouping) + comesTo(short),
                 style = Hisab.type.amount, color = if (sum.isEmpty()) c.textTertiary else if (short != null) c.negativeText else c.textSecondary,
-                maxLines = 1, overflow = TextOverflow.StartEllipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f).padding(start = 6.dp),
+                maxLines = 1, overflow = TextOverflow.StartEllipsis, textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f).padding(start = 6.dp).semantics {
+                    // Who can't see the amount change hears the sum after each key, and what it comes to.
+                    liveRegion = LiveRegionMode.Polite
+                    if (sum.any { it in OPERATORS } && sum.last() !in OPERATORS) contentDescription = readable(sum, grouping) + comesTo(Calc.evaluate(sum))
+                },
             )
             HIconButton(Lucide.Delete, "Delete the last key", { onKey(BACK) }, enabled = sum.isNotEmpty())
         }

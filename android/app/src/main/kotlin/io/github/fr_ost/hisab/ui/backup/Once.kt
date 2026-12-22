@@ -64,7 +64,7 @@ internal fun Once(ask: (() -> Unit) -> Unit, whole: Boolean, onMade: (Made) -> U
                 val (made, at) = withContext(Dispatchers.IO) {
                     // Taken before the file is made: what is recorded in this very moment counts as changed since.
                     val at = maxOf(System.currentTimeMillis(), app.repository.loaded().latestStamp())
-                    Files.make(app, name) { it.writeText(app.repository.backupText(BuildConfig.VERSION_NAME)) } to at
+                    Files.make(app, name) { file -> file.outputStream().use { app.repository.backup(it, BuildConfig.VERSION_NAME) } } to at
                 }
                 use(made, at)
             } catch (_: ActivityNotFoundException) {

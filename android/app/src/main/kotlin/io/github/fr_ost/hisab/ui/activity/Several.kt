@@ -2,11 +2,16 @@ package io.github.fr_ost.hisab.ui.activity
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,9 +22,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import io.github.fr_ost.hisab.core.CategoryKind
 import io.github.fr_ost.hisab.core.Checkpoint
@@ -37,6 +44,7 @@ import io.github.fr_ost.hisab.ui.CategoryBadge
 import io.github.fr_ost.hisab.ui.LocalApp
 import io.github.fr_ost.hisab.ui.LocalBook
 import io.github.fr_ost.hisab.ui.LocalChanges
+import io.github.fr_ost.hisab.ui.entry.chipRows
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.ColorDot
@@ -48,6 +56,7 @@ import io.github.fr_ost.hisab.ui.kit.LocalNotices
 import io.github.fr_ost.hisab.ui.kit.NoticeKind
 import io.github.fr_ost.hisab.ui.kit.Pick
 import io.github.fr_ost.hisab.ui.kit.PickSheet
+import io.github.fr_ost.hisab.ui.kit.Prose
 import io.github.fr_ost.hisab.ui.kit.TextLink
 import io.github.fr_ost.hisab.ui.scopeColor
 import io.github.fr_ost.hisab.ui.theme.Hisab
@@ -65,6 +74,7 @@ internal val TickedSaver: Saver<Set<String>?, Any> = Saver(
  * with one Undo. `chosen` holds only transactions the list shows, so nothing
  * out of sight is ever changed.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SeveralBar(chosen: List<Transaction>, shown: Int, onAll: () -> Unit, onNone: () -> Unit, onDone: () -> Unit) {
     val c = Hisab.colors
@@ -109,14 +119,28 @@ internal fun SeveralBar(chosen: List<Transaction>, shown: Int, onAll: () -> Unit
                 HIconButton(Lucide.X, "Stop selecting", onDone)
                 Column(Modifier.weight(1f).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
                     Text(if (chosen.isEmpty()) "Tap the ones to change" else "${Money.grouped("${chosen.size}", book.settings.numberFormat)} selected", style = Hisab.type.bodyStrong, color = c.text)
-                    sum(chosen)?.let { Text(it, style = Hisab.type.smallAmount, color = c.textTertiary) }
+                    sum(chosen)?.let { Prose(it, Hisab.type.smallAmount, color = c.textTertiary) }
                 }
-                if (chosen.size < shown) TextLink("Select all", onAll) else TextLink("Select none", onNone)
+                // Not on the button: there it would take the room of its word.
+                if (busy) {
+                    CircularProgressIndicator(Modifier.padding(horizontal = 18.dp).size(16.dp), color = c.textTertiary, strokeWidth = 2.dp)
+                } else if (chosen.size < shown) {
+                    TextLink("Select all", onAll)
+                } else {
+                    TextLink("Select none", onNone)
+                }
             }
-            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HButton("Category", { asking = "category" }, Modifier.weight(1f), ButtonKind.SECONDARY, enabled = kinds.isNotEmpty(), busy = busy, compact = true)
-                HButton("Spent for", { asking = "scope" }, Modifier.weight(1f), ButtonKind.SECONDARY, enabled = spending > 0 && !busy, compact = true)
-                HButton("Delete", { asking = "delete" }, Modifier.weight(1f), ButtonKind.DANGER, enabled = chosen.isNotEmpty() && !busy, compact = true)
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp)) {
+                // As wide as each other, unless the letters are too large for that.
+                val measurer = rememberTextMeasurer()
+                val widest = with(LocalDensity.current) { listOf("Category", "Spent for", "Delete").maxOf { measurer.measure(it, Hisab.type.label).size.width }.toDp() } + 26.dp
+                val even = widest <= (maxWidth - 16.dp) / 3
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = chipRows()) {
+                    val wide = if (even) Modifier.weight(1f) else Modifier
+                    HButton("Category", { asking = "category" }, wide, ButtonKind.SECONDARY, enabled = kinds.isNotEmpty() && !busy, compact = true)
+                    HButton("Spent for", { asking = "scope" }, wide, ButtonKind.SECONDARY, enabled = spending > 0 && !busy, compact = true)
+                    HButton("Delete", { asking = "delete" }, wide, ButtonKind.DANGER, enabled = chosen.isNotEmpty() && !busy, compact = true)
+                }
             }
         }
     }

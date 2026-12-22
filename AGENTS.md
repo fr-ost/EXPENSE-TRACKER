@@ -177,6 +177,14 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   named in the doubt (`SmsCheck.strange`); how the person recorded it is
   remembered by that bank or wallet and number (`SmsImport.OTHER_SIDE`, in
   `rememberedAccounts`) and repeated.
+- A payment that is recorded already is found by `SmsImport.findSimilar`: the
+  same account, way and amount within a day, or within a week (`PLANNED_DAYS`)
+  of a recurring entry or one entered ahead that no message has told of yet.
+  Two messages about one account with other transaction numbers or another
+  balance after them are two payments (`isAnother`). A message linked to an
+  entry that another one made, and a balance the person left out, are noted
+  as deleted records under their own key, so that reading the message again
+  brings nothing back.
 - An SMS that has just come is stored first (`Store.arrive`) and read after
   (`SmsReading.readArrived`), so none is lost when Android stops Hisab in
   between; `SmsJob` takes up what was left. Opening Hisab catches up from the

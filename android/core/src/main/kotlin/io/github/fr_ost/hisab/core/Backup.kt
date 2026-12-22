@@ -1,10 +1,13 @@
 package io.github.fr_ost.hisab.core
 
+import java.io.OutputStream
 import java.time.Instant
 import java.time.format.DateTimeParseException
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.encodeToStream
 
 /**
  * The backup file: everything one person has recorded, as JSON — the same
@@ -110,7 +113,13 @@ object Backup {
 
     private fun positive(value: String, what: String): Long = money(value, what).also { if (it <= 0) fail("$what must be greater than zero") }
 
-    private fun date(value: String, what: String): String = value.also { if (!Dates.isValid(it)) fail("$what \"$it\" is not a date") }
+    private fun date(value: String, what: String): String =
+        (if (DAY.matches(value)) value.inCalendar() else value).also { if (!Dates.isValid(it)) fail("$what \"$value\" is not a date") }
+
+    private val DAY = Regex("""\d{4}-\d{2}-\d{2}""")
+
+    /** Version 2 took years like 0987 for dates in messages: such a day is read and written as the nearest one of the years Hisab counts with. */
+    private fun String.inCalendar(): String = coerceIn("1900-01-01", "2200-12-31")
 
     private fun time(value: String?, what: String): String? = value?.also { if (!Dates.isTime(it)) fail("$what \"$it\" is not a time") }
 
@@ -375,19 +384,28 @@ object Backup {
             Category(id, names.next(), kind, if (kind == CategoryKind.EXPENSE) ExpenseScope.PERSONAL else null, sortOrder = 1000 + index, createdAt = 0)
         }
         return live.copy(
+            accounts = live.accounts.map { it.copy(openingDate = it.openingDate.inCalendar()) },
             categories = live.categories + found,
             recurring = rules,
-            transactions = entries.map { if (it.recurringId != null && it.recurringId !in ruleIds) it.copy(recurringId = null) else it },
-            checkpoints = live.checkpoints.filter { it.accountId in accounts },
+            transactions = entries.map { t -> t.copy(date = t.date.inCalendar(), recurringId = t.recurringId?.takeIf { it in ruleIds }) },
+            checkpoints = live.checkpoints.filter { it.accountId in accounts }.map { it.copy(date = it.date.inCalendar(), messageDate = it.messageDate?.inCalendar()) },
         )
     }
 
     /** Everything recorded, as a backup file (balances as of the end of `asOf`). */
-    fun write(data: LedgerData, asOf: String, exportedAt: Long, appVersion: String): String {
+    fun write(data: LedgerData, asOf: String, exportedAt: Long, appVersion: String): String =
+        json.encodeToString(File.serializer(), file(data, asOf, exportedAt, appVersion))
+
+    /** The same, written as it goes: years of messages as one text take more memory than a small phone has left. */
+    @OptIn(ExperimentalSerializationApi::class)
+    fun write(data: LedgerData, asOf: String, exportedAt: Long, appVersion: String, to: OutputStream) =
+        json.encodeToStream(File.serializer(), file(data, asOf, exportedAt, appVersion), to)
+
+    private fun file(data: LedgerData, asOf: String, exportedAt: Long, appVersion: String): File {
         val live = sound(data.live())
         val ledger = Ledger(live)
         val s = live.settings
-        val file = File(
+        return File(
             format = FORMAT,
             version = VERSION,
             exportedAt = Instant.ofEpochMilli(exportedAt).toString(),
@@ -418,7 +436,6 @@ object Backup {
             budgets = live.budgets.sortedWith(compareBy({ it.scope }, { it.effectiveFrom })).map { FileBudget(it.scope.name, it.effectiveFrom, Money.decimal(it.amount)) },
             exchangeRates = live.rates.map { FileRate(it.base, it.currency, it.rate) },
         )
-        return json.encodeToString(File.serializer(), file)
     }
 
     /** What says which file it is: the only part every version writes the same way. */

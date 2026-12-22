@@ -115,10 +115,13 @@ private fun BudgetCard(line: BudgetLine, figures: BudgetFigures) {
     val spending = EntryFilter(kind = EntryKind.SPENDING, scope = line.scope).inMonth(month)
     val edit = { nav.open(Sheet.EditBudget(line.scope, month)) }
     HCard(padding = if (line.categories.isEmpty()) PaddingValues(18.dp) else ENDS_IN_LINK) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ColorDot(scopeColor(line.scope), size = 10.dp)
-            Spacer(Modifier.width(9.dp))
-            Text(name, style = Hisab.type.section, color = c.text, modifier = Modifier.weight(1f).semantics { heading() })
+        // With large letters the button goes on a line of its own.
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                ColorDot(scopeColor(line.scope), size = 10.dp)
+                Spacer(Modifier.width(9.dp))
+                Text(name, style = Hisab.type.section, color = c.text, modifier = Modifier.semantics { heading() })
+            }
             if (standing != null) HButton("Edit", edit, kind = ButtonKind.SOFT, icon = Lucide.Pencil, compact = true) else HButton("Set a budget", edit, icon = Lucide.Plus, compact = true)
         }
         Spent(line.spent, line.budget)

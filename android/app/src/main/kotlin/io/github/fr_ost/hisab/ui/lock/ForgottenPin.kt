@@ -46,8 +46,8 @@ internal fun rememberScreenLock(app: HisabApplication) = app.preferences.remembe
  * proves nothing. Looked at whenever Hisab runs, also unseen for a message,
  * since the phone can be without one for a while before Hisab is opened.
  */
-internal fun missesScreenLock(app: HisabApplication) {
-    if (app.lock.method == AppLock.Method.PIN && !app.lock.deviceLockAvailable()) app.preferences.remember(SCREEN_LOCK, "no")
+internal fun missesScreenLock(app: HisabApplication, lock: AppLock = app.lock) {
+    if (lock.method == AppLock.Method.PIN && !lock.deviceLockAvailable()) app.preferences.remember(SCREEN_LOCK, "no")
 }
 
 /** What helps with a forgotten PIN, truthfully. `onOpened`: the owner has shown who they are, and the PIN is replaced or gone. */

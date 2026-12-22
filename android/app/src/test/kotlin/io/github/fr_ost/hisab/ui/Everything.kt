@@ -86,19 +86,19 @@ internal fun everything(today: String): LedgerData {
 
 /** Every page, with a word that is there once it has worked out what it shows. */
 internal fun everyPage(today: String): List<Pair<Screen, String>> = listOf(
-    Screen.Overview to "Recent transactions",
-    Screen.Activity() to "Ride to Dhanmondi",
-    Screen.Accounts to "Your accounts",
-    Screen.More to "Your ledger",
-    Screen.Account("bank") to "Balance updates",
-    Screen.Account("cash") to "Balance updates",
+    Screen.Overview to "Across 6 accounts",
+    Screen.Activity() to "17 transactions",
+    Screen.Accounts to "Across 6 accounts",
+    Screen.More to "Import SMS",
+    Screen.Account("bank") to "Current balance",
+    Screen.Account("cash") to "Current balance",
     Screen.Budgets() to "Both together",
     Screen.Recurring to "Next 30 days",
-    Screen.Reports() to "Worth knowing",
-    Screen.Reports(today.take(4)) to "Worth knowing",
+    Screen.Reports() to "Spending",
+    Screen.Reports(today.take(4)) to "Spending",
     Screen.Categories to "Kitchen things",
     Screen.Rates to "Exchange rates",
-    Screen.Sms to "Import from SMS",
+    Screen.Sms to "Works with bKash",
     Screen.Settings to "Preferences",
     Screen.Lock to "App lock",
     Screen.Backup to "Backup and restore",
@@ -106,10 +106,23 @@ internal fun everyPage(today: String): List<Pair<Screen, String>> = listOf(
     Screen.Licences to "Lucide",
 )
 
+/** The pages that look different before anything is recorded. */
+internal fun everyPageWithNothing(): List<Pair<Screen, String>> = listOf(
+    Screen.Overview to "Welcome to Hisab",
+    Screen.Activity() to "No transactions yet",
+    Screen.Accounts to "Add your first account",
+    Screen.Budgets() to "Set a budget",
+    Screen.Recurring to "Nothing recurring yet",
+    Screen.Reports() to "Nothing recorded in",
+    Screen.Rates to "All your accounts are in BDT",
+    Screen.Sms to "Works with bKash",
+    Screen.Backup to "Backup and restore",
+)
+
 /** Every form, with a word that is in it. */
 internal fun everySheet(ledger: LedgerData, today: String): List<Pair<Sheet, String>> = listOf(
     Sheet.NewEntry(EntryType.EXPENSE) to "New transaction",
-    Sheet.NewEntry(EntryType.TRANSFER) to "To account",
+    Sheet.NewEntry(EntryType.TRANSFER) to "Add transfer",
     Sheet.EditEntry(ledger.transactions.first { it.recurringId != null }.id) to "From a recurring transaction",
     Sheet.EditEntry("entry2") to "Added from an SMS",
     Sheet.NewAccount() to "New account",

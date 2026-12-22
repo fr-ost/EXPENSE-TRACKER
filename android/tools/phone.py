@@ -226,7 +226,8 @@ class Phone:
         raise Problem(f"Not found by scrolling: {' / '.join(wanted)}. There is: {self.words()}")
 
     def swipe(self, part: float) -> None:
-        x, middle, half = self.width // 2, self.height // 2, int(self.height * part / 2)
+        # Above the middle: on a small phone the bar for the ticked transactions reaches up to two thirds.
+        x, middle, half = self.width // 2, int(self.height * 0.43), int(self.height * part / 2)
         self.shell(f"input swipe {x} {middle + half} {x} {middle - half} 350")
         time.sleep(0.7)
 

@@ -307,6 +307,57 @@ class SmsCheckTest {
         assertEquals(Received.Review, receive("bKash", "Add Money Tk 2,000.00 from City Bank successful. Fee Tk 0.00. Balance Tk 24,000.00. TrxID BIU1EF7G9J at 28/09/2026 17:31", "17:31"))
     }
 
+    /** Each time Hisab is opened it reads once more what came since the last time, also after an Undo on the notification. */
+    @Test
+    fun aDeletedTransferIsBroughtBackByNeitherOfItsMessages() {
+        val bank = account("City Bank 4567", AccountType.BANK, 1_000_000)
+        val fromBank = "BDT 2,000.00 debited from your City Bank A/C ***4567 to bKash on 28-SEP-26 at 14:30. Avl Bal BDT 8,000.00"
+        val fromWallet = "Add Money Tk 2,000.00 from City Bank successful. Fee Tk 0.00. Balance Tk 22,000.00. TrxID BIU1EF7G8H at 28/09/2026 14:31"
+        val added = assertIs<Received.Added>(receive("CityBank", fromBank, "14:30"))
+        assertIs<Received.Exists>(receive("bKash", fromWallet, "14:31"))
+        assertEquals(added.ids, entries().map { it.id })
+        assertEquals(800_000L to 2_200_000L, balance(bank) to balance(bkash))
+
+        save(Edits.deleteTransaction(data, added.ids.single()))
+        assertIs<Received.Exists>(receive("CityBank", fromBank, "14:30"))
+        assertIs<Received.Exists>(receive("bKash", fromWallet, "14:31"))
+        assertEquals(emptyList(), entries().map { it.description })
+
+        // By hand it can still be added, like any message whose entry was deleted.
+        val again = item(fromWallet, "bKash")
+        assertEquals(SmsStatus.READY, again.status)
+        assertEquals(SmsStatus.ADDED, SmsImport.add(data, again, Clock(TODAY, "18:30:00"), now = moment++).also { save(it.records) }.status)
+        assertEquals(EntryType.TRANSFER, entries().single().type)
+    }
+
+    /** What a message reported goes with its entry, and a transfer can have two of them. */
+    @Test
+    fun aDeletedTransferTakesTheBalancesOfBothItsMessagesAlong() {
+        val bank = account("City Bank 4567", AccountType.BANK, 1_000_000)
+        val added = assertIs<Received.Added>(receive("CityBank", "BDT 2,000.00 debited from your City Bank A/C ***4567 to bKash on 28-SEP-26 at 14:30. Avl Bal BDT 8,000.00", "14:30"))
+        assertIs<Received.Exists>(receive("bKash", "Add Money Tk 2,000.00 from City Bank successful. Fee Tk 0.00. Balance Tk 22,000.00. TrxID BIU1EF7G8H at 28/09/2026 14:31", "14:31"))
+        assertEquals(800_000L to 2_200_000L, balance(bank) to balance(bkash))
+        val without = Ledger(data.withRecords(Edits.deleteTransaction(data, added.ids.single())))
+        assertEquals(1_000_000L to 2_000_000L, without.balance(bank, TODAY) to without.balance(bkash, TODAY))
+
+        // Another message of bKash's, of the same minute: the balance in it belongs to an entry of its own.
+        assertIs<Received.Added>(receive("bKash", "You have received Tk 500.00 from 01712345678. Fee Tk 0.00. Balance Tk 22,500.00. TrxID BIR7ZX2T1B at 28/09/2026 14:30", "14:32"))
+        save(Edits.deleteTransaction(data, added.ids.single()))
+        assertEquals(1_000_000L to 2_250_000L, balance(bank) to balance(bkash))
+    }
+
+    @Test
+    fun whatASecondMessageSaysItCostStaysWhenTheTransferIsDeleted() {
+        val bank = account("City Bank 4567", AccountType.BANK, 1_000_000)
+        val transfer = assertIs<Received.Added>(receive("CityBank", "BDT 5,000.00 credited to your City Bank A/C ***4567 on 28-SEP-26 at 14:30. Avl Bal BDT 15,000.00", "14:30")).ids.single()
+        val sent = item("Bank transfer Tk 5,000.00 to City Bank A/C 4567 successful. Fee Tk 62.50. Balance Tk 14,937.50. TrxID BIU1EF7G8H at 28/09/2026 14:31", "bKash")
+        save(SmsImport.add(data, sent, Clock(TODAY, "18:30:00"), sameAs = transfer, now = moment++).records)
+        assertEquals(1_500_000L to 1_493_750L, balance(bank) to balance(bkash))
+        save(Edits.deleteTransaction(data, transfer))
+        assertEquals(listOf(6_250L), entries().map { it.amount })
+        assertEquals(1_000_000L to 1_993_750L, balance(bank) to balance(bkash))
+    }
+
     @Test
     fun hundredsOfEmptyLinesDontKeepItBusy() {
         val started = System.nanoTime()

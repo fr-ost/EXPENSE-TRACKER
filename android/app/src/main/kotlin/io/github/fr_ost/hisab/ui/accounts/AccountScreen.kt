@@ -74,6 +74,7 @@ import io.github.fr_ost.hisab.ui.kit.Hairline
 import io.github.fr_ost.hisab.ui.kit.ListCard
 import io.github.fr_ost.hisab.ui.kit.Note
 import io.github.fr_ost.hisab.ui.kit.NoteTone
+import io.github.fr_ost.hisab.ui.kit.Prose
 import io.github.fr_ost.hisab.ui.kit.Segmented
 import io.github.fr_ost.hisab.ui.kit.TextLink
 import io.github.fr_ost.hisab.ui.kit.cramped
@@ -181,7 +182,7 @@ private fun Holds(summary: AccountSummary) {
         // What it is worth in the main currency, for one in another.
         val worth = if (account.currency == book.base) null else book.fx.convert(summary.balance, account.currency)
         val quiet = listOfNotNull(worth?.let { "About ${book.money(it)}" }, summary.checkedWords(book.today))
-        quiet.forEach { Text(it, style = Hisab.type.small, color = c.textTertiary, modifier = Modifier.padding(top = 2.dp)) }
+        quiet.forEach { Prose(it, Hisab.type.small, Modifier.padding(top = 2.dp), color = c.textTertiary) }
         if (summary.scheduledNet != 0L) {
             Row(
                 Modifier

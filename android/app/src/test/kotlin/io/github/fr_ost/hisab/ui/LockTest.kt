@@ -469,7 +469,7 @@ class LockTest : ScreenTest() {
         lockPage()
         tap("A PIN")
         shoot("lock-set-said")
-        assertTrue(shows("Whoever can open this phone's screen lock can replace your PIN, in case you forget it."))
+        assertTrue(shows("Whoever can unlock this phone can replace a forgotten PIN."))
     }
 
     @Test
@@ -520,7 +520,13 @@ class LockTest : ScreenTest() {
 
     /** Hisab isn't opened in between, but it runs: for a message, whoever it is from. */
     @Test
-    fun aScreenLockTakenOffAndSetUpAnewDoesNotOpenAForgottenPinEither() {
+    fun aScreenLockTakenOffAndSetUpAnewDoesNotOpenAForgottenPinEither() = withoutAScreenLockFor { SmsReceiver().onReceive(app, Intent(Telephony.Sms.Intents.SMS_RECEIVED_ACTION)) }
+
+    /** Or Android starts it, for its widget or after the phone was started. */
+    @Test
+    fun norWhenHisabWasOnlyStartedMeanwhile() = withoutAScreenLockFor { app.onCreate() }
+
+    private fun withoutAScreenLockFor(meanwhile: () -> Unit) {
         phoneHasScreenLock(true)
         lockPage()
         tap("A PIN")
@@ -532,7 +538,7 @@ class LockTest : ScreenTest() {
         tap("Lock now")
         away {
             phoneHasScreenLock(false)
-            SmsReceiver().onReceive(app, Intent(Telephony.Sms.Intents.SMS_RECEIVED_ACTION))
+            meanwhile()
             phoneHasScreenLock(true)
         }
         tap("Forgot your PIN?")

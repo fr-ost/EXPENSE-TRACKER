@@ -163,7 +163,7 @@ private fun LastAdded(last: Transaction?, lately: Int) {
             .padding(vertical = 8.dp),
         words = {
             Column {
-                Text("Last added: ${book.title(last)}", style = Hisab.type.body, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Last added: ${book.title(last)}", style = Hisab.type.body, color = c.text, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 val said = listOfNotNull(momentOf(last, book.today), "$lately in the last 7 days".takeIf { lately > 1 })
                 Text(said.joinToString(" · "), style = Hisab.type.small, color = c.textTertiary)
             }

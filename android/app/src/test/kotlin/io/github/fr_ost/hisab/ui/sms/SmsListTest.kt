@@ -21,10 +21,12 @@ import io.github.fr_ost.hisab.core.sms.SmsStatus
 import io.github.fr_ost.hisab.data.Outcome
 import io.github.fr_ost.hisab.data.WaitingSms
 import io.github.fr_ost.hisab.ui.kit.NoticeKind
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -498,6 +500,56 @@ class SmsListTest {
         assertEquals(SmsStatus.READY, shown { !it.messages.single().finished }.messages.single().status)
     }
 
+    /** Where a list works. What the coroutine called `SLOW` wakes up there waits until `release`. */
+    private class Late : CoroutineDispatcher() {
+        private val waiting = ConcurrentLinkedQueue<Runnable>()
+        private val slow = ThreadLocal.withInitial { false }
+        val holds: Boolean get() = waiting.isNotEmpty()
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            if (slow.get()!!) {
+                waiting += block
+                return
+            }
+            Dispatchers.Default.dispatch(context) {
+                slow.set(context[CoroutineName] == SLOW)
+                try { block.run() } finally { slow.set(false) }
+            }
+        }
+
+        fun release() = generateSequence(waiting::poll).forEach { Dispatchers.Default.dispatch(this, it) }
+    }
+
+    /** An SMS comes in just while an Undo is refused, and the list is worked out in between: the card must not stay busy. */
+    @Test
+    fun aRefusedUndoDoesntLeaveTheCardBusy() = runBlocking<Unit> {
+        val typed = spend(35_000, "New shoes")
+        val late = Late()
+        val again = SmsList(app.repository, app.preferences, late)
+        page.launch { again.follow() }
+        suspend fun card(until: (ListedSms) -> Boolean) = withTimeout(20_000) { again.state.first { state -> state.messages.singleOrNull()?.let(until) == true } }
+        fun soon(what: () -> Boolean) {
+            val end = System.currentTimeMillis() + 20_000
+            while (!what()) if (System.currentTimeMillis() > end) throw AssertionError("It never came to that") else Thread.sleep(2)
+        }
+        again.read(payment, auto = true)
+        card { it.status == SmsStatus.DUPLICATE }
+        again.add(listOf(keyOf(payment)), sameAs = typed.id)
+        card { it.finished && !it.busy }
+
+        // While this holds the ledger the Undo has begun and can't go on.
+        val told = synchronized(app.repository) {
+            page.async(SLOW) { again.undo(keyOf(payment)) }.also {
+                soon { late.holds }
+                app.repository.edit { data -> listOf(data.transactions.first { it.id == typed.id }.copy(description = "Shoes for Rafi")) }
+                soon { again.state.value.messages.single().busy }
+            }
+        }
+        assertEquals(NoticeKind.PROBLEM, told.await()!!.kind)
+        late.release()
+        card { it.finished && !it.busy }
+    }
+
     @Test
     fun aSecondOneLikeItCanBeAddedAnyway() = runBlocking<Unit> {
         spend(35_000, "New shoes")
@@ -807,5 +859,9 @@ class SmsListTest {
         } finally {
             scope.cancel()
         }
+    }
+
+    private companion object {
+        val SLOW = CoroutineName("slow")
     }
 }

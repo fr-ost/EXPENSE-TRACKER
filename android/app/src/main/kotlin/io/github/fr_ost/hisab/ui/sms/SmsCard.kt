@@ -81,10 +81,12 @@ import io.github.fr_ost.hisab.ui.kit.LocalNotices
 import io.github.fr_ost.hisab.ui.kit.Note
 import io.github.fr_ost.hisab.ui.kit.NoteTone
 import io.github.fr_ost.hisab.ui.kit.NoticeKind
+import io.github.fr_ost.hisab.ui.kit.Prose
 import io.github.fr_ost.hisab.ui.kit.Tag
 import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
 import io.github.fr_ost.hisab.ui.kit.alreadySaid
 import io.github.fr_ost.hisab.ui.kit.framed
+import io.github.fr_ost.hisab.ui.kit.onFirstLine
 import io.github.fr_ost.hisab.ui.scopeColor
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import io.github.fr_ost.hisab.ui.title
@@ -404,9 +406,9 @@ private fun BalanceRemark(message: ListedSms) {
             Spacer(Modifier.width(5.dp))
             Text("Matches Hisab", style = Hisab.type.small, color = c.positiveText)
         }
-        else -> Text(
+        else -> Prose(
             "Replaces ${book.money(check.expected, check.account.currency, alwaysDecimals = true)}, what Hisab ${if (check.afterPending) "would show after adding" else "shows now"}",
-            style = Hisab.type.small, color = c.textTertiary,
+            Hisab.type.small, color = c.textTertiary,
         )
     }
 }
@@ -447,7 +449,7 @@ private fun Remarks(message: ListedSms, on: SmsCardActions) {
     Column(Modifier.padding(top = 8.dp).fillMaxWidth().clip(Hisab.control).background(c.warningSoft).padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         message.remarks.forEach { remark ->
             Row(verticalAlignment = Alignment.Top) {
-                Icon(Lucide.TriangleAlert, contentDescription = null, tint = c.warningText, modifier = Modifier.padding(top = 2.dp).size(14.dp))
+                Icon(Lucide.TriangleAlert, contentDescription = null, tint = c.warningText, modifier = Modifier.onFirstLine(Hisab.type.small, 14.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(remark, style = Hisab.type.small, color = c.warningText)
             }
@@ -566,7 +568,7 @@ private fun ColumnScope.BalanceOnly(message: ListedSms, on: SmsCardActions) {
     Gap(8)
     Sentence("Set ${account.name} balance ${message.heldOn?.let { "${Words.within(it, book.today)} " }.orEmpty()}to ", amount)
     val now = book.summary(account.id)?.balance
-    Text(
+    Prose(
         when {
             message.older -> "It's older than ${account.name}'s latest balance, which stays current."
             message.heldOn != null -> "What is recorded after that day still counts."
@@ -574,7 +576,7 @@ private fun ColumnScope.BalanceOnly(message: ListedSms, on: SmsCardActions) {
             now != null -> "Replaces ${book.money(now, account.currency, alwaysDecimals = true)}, what Hisab shows now."
             else -> ""
         },
-        style = Hisab.type.small, color = c.textTertiary,
+        Hisab.type.small, color = c.textTertiary,
     )
     message.item.error?.let { Note(it, NoteTone.NEGATIVE, Lucide.CircleAlert, Modifier.padding(top = 8.dp)) }
 }
@@ -621,7 +623,7 @@ private fun ColumnScope.Outcome(message: ListedSms, on: SmsCardActions) {
 private fun ColumnScope.Saved(text: String) {
     Gap(6)
     Row(verticalAlignment = Alignment.Top) {
-        Icon(Lucide.CircleCheck, contentDescription = null, tint = Hisab.colors.positiveText, modifier = Modifier.padding(top = 2.dp).size(14.dp))
+        Icon(Lucide.CircleCheck, contentDescription = null, tint = Hisab.colors.positiveText, modifier = Modifier.onFirstLine(Hisab.type.small, 14.dp))
         Spacer(Modifier.width(7.dp))
         Text(text, style = Hisab.type.small, color = Hisab.colors.positiveText)
     }

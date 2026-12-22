@@ -30,7 +30,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.fr_ost.hisab.core.ACCOUNT_ORDER
 import io.github.fr_ost.hisab.core.Account
@@ -141,7 +140,7 @@ internal fun AccountRow(summary: AccountSummary, modifier: Modifier = Modifier, 
             Modifier.weight(1f),
             words = {
                 Column {
-                    Text(account.name, style = Hisab.type.bodyStrong, color = if (account.isActive) c.text else c.textSecondary, maxLines = 5, overflow = TextOverflow.Ellipsis)
+                    Text(account.name, style = Hisab.type.bodyStrong, color = if (account.isActive) c.text else c.textSecondary)
                     val about = listOfNotNull(account.kind, account.currency.takeIf { it != book.base }).joinToString(" · ")
                     if (about.isNotEmpty()) Text(about, style = Hisab.type.small, color = c.textTertiary)
                     Text(summary.lastWords(book.today), style = Hisab.type.small, color = c.textTertiary)

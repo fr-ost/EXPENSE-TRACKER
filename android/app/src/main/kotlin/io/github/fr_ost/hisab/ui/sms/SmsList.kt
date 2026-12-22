@@ -221,6 +221,11 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
         fun without(keys: Set<String>) = copy(
             pasted = pasted - keys, changes = changes - keys, failures = failures - keys, done = done - keys, held = held - keys, busy = busy - keys, leaving = leaving - keys, wanting = wanting - keys,
         )
+
+        /** Every change counts, also one back to what was before: `follow` may have shown what was in between. */
+        override fun equals(other: Any?) = this === other
+
+        override fun hashCode() = System.identityHashCode(this)
     }
 
     private val desk = MutableStateFlow(Desk())
@@ -398,7 +403,7 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
                 id = "", type = draft.type, amount = amount, date = draft.date, time = draft.time, accountId = draft.accountId.orEmpty(),
                 toAccountId = draft.toAccountId.takeIf { draft.type == EntryType.TRANSFER }, toAmount = draft.toAmount, createdAt = 0,
             )
-            return SmsImport.findSimilar(rules.copy(transactions = candidates), row)
+            return SmsImport.findSimilar(rules.copy(transactions = candidates), row, item)
         }
     }
 
@@ -664,7 +669,9 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
                 else -> open
             }.take(MAX_CHOICES)
         if (item.doubts.none(::asksAccount) && item.issues.none { it.startsWith("Check the account ") }) return emptyList()
-        val likely = open.filter { account -> account.id != own.id && (provider?.let { SmsSuggest.nameMatches(account, it) } ?: (account.type == own.type)) }
+        val likely = open.filter { account ->
+            account.id != own.id && (provider?.let { SmsSuggest.nameMatches(account, it) } ?: (account.type == own.type) || (item.parsed.isCard && account.type == AccountType.CARD))
+        }
         return (listOf(own) + likely).take(MAX_CHOICES)
     }
 

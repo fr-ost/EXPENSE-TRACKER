@@ -18,9 +18,12 @@ object Dates {
     private val TIME = Regex("""^([01]\d|2[0-3]):[0-5]\d$""")
     private val TIME_SECONDS = Regex("""^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$""")
 
+    /**
+     * A day of the years the website knows too. With one far outside them, what counts on day by day or year by year
+     * would not end, and "28/09/2620:15" in a message is a date and a time without a space, not the year 2620.
+     */
     fun isValid(value: String): Boolean = ISO.matches(value) && try {
-        LocalDate.parse(value)
-        true
+        LocalDate.parse(value).year in 1900..2200
     } catch (_: DateTimeException) {
         false
     }

@@ -327,7 +327,7 @@ private fun DeleteDialog(t: Transaction, onDeleted: () -> Unit, onDismiss: () ->
         if (adjustment) "Delete this adjustment?" else "Delete this transaction?",
         listOfNotNull(
             "Balances and reports will be recalculated without it.",
-            "The balance reported by its SMS goes with it.".takeIf { gone.size > 1 },
+            (if (gone.size > 2) "The balances reported by its two SMS go with it." else "The balance reported by its SMS goes with it.").takeIf { gone.size > 1 },
             fee?.let { "The ${book.money(it.amount, book.account(it.accountId)?.currency ?: book.base)} fee from the same SMS stays: delete it on its own if it should go too." },
             "The recurring transaction it came from goes on.".takeIf { t.recurringId != null && book.live.recurring.any { it.id == t.recurringId && it.isActive } },
         ).joinToString(" "),

@@ -62,6 +62,7 @@ import io.github.fr_ost.hisab.ui.kit.HButton
 import io.github.fr_ost.hisab.ui.kit.HCard
 import io.github.fr_ost.hisab.ui.kit.HSheet
 import io.github.fr_ost.hisab.ui.kit.Hairline
+import io.github.fr_ost.hisab.ui.kit.QuietNote
 import io.github.fr_ost.hisab.ui.kit.outset
 import io.github.fr_ost.hisab.ui.reports.Before
 import io.github.fr_ost.hisab.ui.theme.Hisab
@@ -121,7 +122,7 @@ internal fun MonthCard(figures: OverviewFigures, modifier: Modifier = Modifier) 
             { quarter ->
                 Figure("Spending", book.money(now.expenses), "See the spending", { nav.open(Screen.Activity(inMonth.copy(kind = EntryKind.SPENDING))) }, quarter) {
                     Moved { Change.of(now.expenses, it.expenses, upIsGood = false) }
-                    if (now.transferExpenses != 0L) Quiet("incl. ${book.money(now.transferExpenses)} transfers")
+                    if (now.transferExpenses != 0L) QuietNote("incl. ${book.money(now.transferExpenses)} transfers")
                     Including(now.foreignExpenses, figures.uncountedSpending)
                 }
             },
@@ -133,7 +134,7 @@ internal fun MonthCard(figures: OverviewFigures, modifier: Modifier = Modifier) 
             { quarter ->
                 val rate = now.savingsRate
                 Figure("Savings rate", rate?.let { Money.percent(it) } ?: "—", "See the month's report", { nav.open(Screen.Reports(month)) }, quarter, if (rate != null && rate < 0) c.negativeText else c.text) {
-                    if (rate == null) Quiet(if (current) "No income this month" else "No income that month")
+                    if (rate == null) QuietNote(if (current) "No income this month" else "No income that month")
                     else Moved { then -> then.savingsRate?.let { Change.ofRate(rate, it) } }
                 }
             },
@@ -187,15 +188,12 @@ private fun Modifier.evenLine(): Modifier = layout { measurable, constraints ->
     layout(text.width, above + 9.sp.roundToPx()) { text.place(0, above - baseline) }
 }
 
-@Composable
-private fun Quiet(text: String) = Text(text, style = Hisab.type.small, color = Hisab.colors.textTertiary)
-
 /** What came in or went out in other currencies: counted at their rates, or left out for want of one. */
 @Composable
 private fun Including(counted: List<Pair<String, Long>>, leftOut: List<Pair<String, Long>>) {
     val book = LocalBook.current
-    if (counted.isNotEmpty()) Quiet("incl. ${counted.joinToString(" + ") { (currency, amount) -> book.money(amount, currency) }}")
-    if (leftOut.isNotEmpty()) Quiet("without ${leftOut.joinToString(" + ") { (currency, amount) -> book.money(amount, currency) }}: no rate")
+    if (counted.isNotEmpty()) QuietNote("incl. ${counted.joinToString(" + ") { (currency, amount) -> book.money(amount, currency) }}")
+    if (leftOut.isNotEmpty()) QuietNote("without ${leftOut.joinToString(" + ") { (currency, amount) -> book.money(amount, currency) }}: no rate")
 }
 
 /**
@@ -207,8 +205,8 @@ private fun Including(counted: List<Pair<String, Long>>, leftOut: List<Pair<Stri
 private fun ChangeLine(change: Change, against: Before.Span) {
     val c = Hisab.colors
     when (change) {
-        Change.NothingBefore -> Quiet("Nothing ${against.without}")
-        Change.Same -> Quiet("Same as ${against.name}")
+        Change.NothingBefore -> QuietNote("Nothing ${against.without}")
+        Change.Same -> QuietNote("Same as ${against.name}")
         is Change.By -> {
             val tone = if (change.good) c.positiveText else c.negativeText
             val arrow = InlineTextContent(Placeholder(16.sp, 14.sp, PlaceholderVerticalAlign.TextCenter)) {

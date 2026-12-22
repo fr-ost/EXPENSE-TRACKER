@@ -591,6 +591,33 @@ class SmsReceiveTest {
         assertIs<Received.Exists>(receive(CASH_OUT, "10:07"))
     }
 
+    /** On Import SMS the balance in a message can be left out. Read again when Hisab is opened, the message doesn't set it after all. */
+    @Test
+    fun aBalanceThePersonLeftOutStaysLeftOut() {
+        book.spend(EntryInput(EntryType.EXPENSE, 10_000, TODAY, "08:00", bkash, categoryId = book.category(CategoryKind.EXPENSE, "Shopping"), scope = ExpenseScope.PERSONAL, description = "Not from an SMS"), clock)
+        val item = SmsImport.build(CASH_OUT, book.data, TODAY, SmsImport.rememberedAccounts(book.data, TODAY))
+        assertEquals(SmsStatus.ADDED, book.add(item.copy(includeBalance = false), clock).status)
+        assertEquals(40_000, book.balance(bkash))
+        assertIs<Received.Exists>(receive(CASH_OUT, "10:06"))
+        assertEquals(40_000, book.balance(bkash))
+        // By hand it can still be recorded.
+        assertEquals(false, SmsImport.existing(book.data, CASH_OUT).second)
+        book.save(SmsImport.saveBalance(book.data, CASH_OUT, bkash, 50_000, null, clock, book.now()).second)
+        assertEquals(50_000, book.balance(bkash))
+        assertIs<Received.Exists>(receive(CASH_OUT, "10:06"))
+        assertEquals(50_000, book.balance(bkash))
+    }
+
+    @Test
+    fun soDoesOneLeftOutWhenTheMessageIsForWhatWasTypedIn() {
+        val typed = book.spend(EntryInput(EntryType.TRANSFER, 200_000, TODAY, "10:00", bkash, toAccountId = cash, description = "Cash out"), clock)
+        val item = SmsImport.build(CASH_OUT, book.data, TODAY, SmsImport.rememberedAccounts(book.data, TODAY))
+        assertEquals(SmsStatus.EXISTS, book.add(item.copy(includeFee = false, includeBalance = false), clock, sameAs = typed.id).status)
+        assertEquals(53_700, book.balance(bkash))
+        assertIs<Received.Exists>(receive(CASH_OUT, "10:06"))
+        assertEquals(53_700, book.balance(bkash))
+    }
+
     @Test
     fun aMessageFromBeforeTheAccountsOpeningBalanceLeavesItAlone() {
         val late = book.account("Nagad", AccountType.MOBILE_WALLET, 100_000, openingDate = "2026-09-20")

@@ -61,7 +61,8 @@ class HisabApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
-        attempt("screen lock") { missesScreenLock(this) }
+        // With a look of its own: `lock` is only made when it is first needed, like the ledger.
+        attempt("screen lock") { missesScreenLock(this, AppLock(this)) }
     }
 
     /** The backup, the widget, budget alerts and the notification about waiting messages follow every change. */

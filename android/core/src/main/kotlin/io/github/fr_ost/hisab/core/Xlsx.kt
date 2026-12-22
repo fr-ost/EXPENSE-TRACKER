@@ -1,6 +1,7 @@
 package io.github.fr_ost.hisab.core
 
 import java.io.ByteArrayOutputStream
+import java.io.OutputStreamWriter
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -45,7 +46,15 @@ object Xlsx {
                 sheets.indices.joinToString("") { """<Relationship Id="rId${it + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${it + 1}.xml"/>""" } +
                 """<Relationship Id="rId${sheets.size + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>""")
             file("xl/styles.xml", HEAD + STYLES)
-            sheets.forEachIndexed { index, sheet -> file("xl/worksheets/sheet${index + 1}.xml", sheet(sheet, index == 0)) }
+            sheets.forEachIndexed { index, sheet ->
+                zip.putNextEntry(ZipEntry("xl/worksheets/sheet${index + 1}.xml"))
+                // Row by row: a list of twenty thousand entries, as one text, needs more memory than a small phone gives.
+                OutputStreamWriter(zip, Charsets.UTF_8).buffered().run {
+                    sheet(sheet, index == 0)
+                    flush()
+                }
+                zip.closeEntry()
+            }
         }
         return out.toByteArray()
     }
@@ -55,7 +64,7 @@ object Xlsx {
     // Cell styles: 0 plain, 1 heading (bold on grey), 2 money.
     private const val STYLES = """<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00;[Red]\-#,##0.00"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><name val="Calibri"/><family val="2"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF4F4F6"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"""
 
-    private fun sheet(sheet: Sheet, selected: Boolean): String = buildString {
+    private fun Appendable.sheet(sheet: Sheet, selected: Boolean) {
         append(HEAD)
         append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"${if (selected) " tabSelected=\"1\"" else ""}""")
         if (sheet.list) append("""><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView>""") else append("/>")
@@ -72,7 +81,7 @@ object Xlsx {
         append("</worksheet>")
     }
 
-    private fun StringBuilder.cell(value: Any?, ref: String, heading: Boolean) {
+    private fun Appendable.cell(value: Any?, ref: String, heading: Boolean) {
         when (value) {
             null, "" -> if (heading) append("""<c r="$ref" s="1"/>""")
             is Long -> append("""<c r="$ref" s="2"><v>${Money.decimal(value)}</v></c>""")

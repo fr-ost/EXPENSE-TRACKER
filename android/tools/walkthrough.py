@@ -646,13 +646,20 @@ def looks(phone: Phone, apk: str) -> None:
             phone.shell("cmd uimode night yes; settings put system font_scale 1.3", check=False)
             time.sleep(3)
             phone.open()
+        # The second tap leads back to its top.
         tab(phone, "Overview")
-        for part in range(4 if name == "light" else 2):
+        tab(phone, "Overview")
+        time.sleep(1)
+        for part in range(4):
             phone.shoot(f"{name}-overview-{part + 1}")
             phone.swipe(0.62)
         for page in ("Activity", "Accounts", "More"):
             tab(phone, page)
             time.sleep(1)
+            if phone.shows("Back", exact=True):
+                # A page of it was still open: once more leads to its beginning.
+                tab(phone, page)
+                time.sleep(1)
             phone.shoot(f"{name}-{page.lower()}")
         for page in BEHIND_MORE:
             more(phone, page)

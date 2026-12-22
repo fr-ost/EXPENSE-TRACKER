@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -73,6 +72,8 @@ import io.github.fr_ost.hisab.ui.kit.Tick
 import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
 import io.github.fr_ost.hisab.ui.kit.alreadySaid
 import io.github.fr_ost.hisab.ui.kit.framed
+import io.github.fr_ost.hisab.ui.kit.linesFor
+import io.github.fr_ost.hisab.ui.kit.onFirstLine
 import io.github.fr_ost.hisab.ui.theme.Hisab
 
 // The ledger's own things as every screen shows them: accounts, categories,
@@ -271,31 +272,30 @@ fun EntryRow(
         WordsAndAmount(
             Modifier.weight(1f),
             words = {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(book.title(t), style = Hisab.type.bodyStrong, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        if (t.recurringId != null) SmallMark(Lucide.Repeat, "Recurring")
-                        if (t.smsKey != null) SmallMark(Lucide.MessageSquareText, "Added from SMS")
-                    }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                        val words = buildList {
-                            if (showDate) add(Words.day(t.date, book.today))
-                            t.time?.let { add(Words.time(it)) }
-                            if (t.type == EntryType.TRANSFER) {
-                                add("${from?.name.orEmpty()} → ${to?.name.orEmpty()}")
-                            } else {
-                                if (t.description.isNotBlank()) book.category(t.categoryId)?.let { add(it.name) }
-                                // On its account's own page that goes without saying.
-                                if (accountId != t.accountId) add(from?.name.orEmpty())
-                            }
-                        }.filter { it.isNotEmpty() }
-                        if (words.isNotEmpty()) Text(words.joinToString(" · "), style = Hisab.type.small, color = c.textTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        // Personal is the usual; Family is worth a mark.
-                        if (t.scope == ExpenseScope.FAMILY) ScopeMark(ExpenseScope.FAMILY)
-                        if (t.countAsExpense) Tag("Counted as expense", NoteTone.INFO)
-                        if (!t.affectsBalance) Tag("Not in balance")
-                        if (upcoming && t.date > book.today) Tag("Upcoming", NoteTone.WARNING)
-                    }
+                // Not in a column: it would ask the marks how wide they are on one line, and the amount would give way to them.
+                Row {
+                    Text(book.title(t), style = Hisab.type.bodyStrong, color = c.text, maxLines = 6, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (t.recurringId != null) SmallMark(Lucide.Repeat, "Recurring")
+                    if (t.smsKey != null) SmallMark(Lucide.MessageSquareText, "Added from SMS")
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    val words = buildList {
+                        if (showDate) add(Words.day(t.date, book.today))
+                        t.time?.let { add(Words.time(it)) }
+                        if (t.type == EntryType.TRANSFER) {
+                            add("${from?.name.orEmpty()} → ${to?.name.orEmpty()}")
+                        } else {
+                            if (t.description.isNotBlank()) book.category(t.categoryId)?.let { add(it.name) }
+                            // On its account's own page that goes without saying.
+                            if (accountId != t.accountId) add(from?.name.orEmpty())
+                        }
+                    }.filter { it.isNotEmpty() }
+                    if (words.isNotEmpty()) Text(words.joinToString(" · "), style = Hisab.type.small, color = c.textTertiary, maxLines = linesFor(2), overflow = TextOverflow.Ellipsis)
+                    // Personal is the usual; Family is worth a mark.
+                    if (t.scope == ExpenseScope.FAMILY) ScopeMark(ExpenseScope.FAMILY)
+                    if (t.countAsExpense) Tag("Counted as expense", NoteTone.INFO)
+                    if (!t.affectsBalance) Tag("Not in balance")
+                    if (upcoming && t.date > book.today) Tag("Upcoming", NoteTone.WARNING)
                 }
             },
             amount = { Text(amount, style = Hisab.type.amount, color = tone, maxLines = 1, softWrap = false) },
@@ -303,9 +303,10 @@ fun EntryRow(
     }
 }
 
+/** Beside a title, in the middle of its first line. */
 @Composable
 private fun SmallMark(icon: ImageVector, label: String) {
-    Icon(icon, contentDescription = label, tint = Hisab.colors.textTertiary, modifier = Modifier.padding(start = 6.dp).size(13.dp))
+    Icon(icon, contentDescription = label, tint = Hisab.colors.textTertiary, modifier = Modifier.padding(start = 6.dp).onFirstLine(Hisab.type.bodyStrong, 13.dp))
 }
 
 // ---- Months ----------------------------------------------------------------------
