@@ -328,6 +328,13 @@
   height: 100%;
 }
 
+/* A chart makes room for its amounts when it is drawn. Should the web font come
+   only after that, they get a little wider: into the card's padding, instead of
+   losing the minus sign at the chart's edge. */
+.recharts-surface {
+  overflow: visible;
+}
+
 /* Typing on a phone: the keyboard takes the bottom of the screen, so the tab
    bar steps aside instead of riding up on it. Fields that open a picker
    rather than the keyboard (date, time, select) leave it alone. */
