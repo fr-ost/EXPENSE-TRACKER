@@ -12,7 +12,7 @@ You need:
 | Icon, feature graphic, screenshots | [`docs/play/`](play/) |
 | Name and descriptions | [`docs/play/listing.md`](play/listing.md) |
 | Privacy policy | <https://github.com/fr-ost/EXPENSE-TRACKER/blob/main/docs/privacy-android.md> |
-| A video of SMS reading, for one form | See [step 5](#5-the-sms-form) |
+| **sms-permission.mp4**, a video of SMS reading for one form | The same release; see [step 5](#5-the-sms-form) |
 
 Two things can't be changed later: the app's id, **`io.github.fr_ost.hisab`**
 (`hisabApplicationId` in `android/gradle.properties`), and that the app is
@@ -125,12 +125,13 @@ at, so do it early.
   > every payment by hand is the work the app exists to take away. People who
   > decline can still paste a message or type entries.
 
-- **Video:** a link to an unlisted YouTube video. It has to show, from the
-  same version you uploaded: opening Hisab for the first time, the page that
-  says what is read (long enough to read it), **Agree**, Android's own
-  question, Hisab being closed, a bank SMS arriving, the notification, the
-  new entry and balance, and **Read the last 30 days**. No real messages of
-  yours.
+- **Video:** a link to an unlisted YouTube video. The one to upload is
+  **sms-permission.mp4** of the same [release](https://github.com/fr-ost/EXPENSE-TRACKER/releases/latest)
+  as the bundle: an emulated phone, using that very version with invented
+  messages. If Google wants another one, it has to show: opening Hisab for the
+  first time, the page that says what is read (long enough to read it),
+  **Agree**, Android's own question, Hisab being closed, a bank SMS arriving,
+  the notification, the new entry and balance, and **Read the last 30 days**.
 
 - **Instructions for the reviewer:**
 

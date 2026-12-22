@@ -15,7 +15,7 @@ class MoneyTest {
         assertEquals(100000L, Money.parseInput(" 1,000 "))
         assertEquals("1234.50", Money.decimal(123450))
         assertEquals("-0.05", Money.decimal(-5))
-        assertEquals("1234.5", Money.editable(123450))
+        assertEquals("1234.50", Money.editable(123450))
         assertEquals("2000", Money.editable(200000))
         assertEquals("0.05", Money.editable(5))
     }

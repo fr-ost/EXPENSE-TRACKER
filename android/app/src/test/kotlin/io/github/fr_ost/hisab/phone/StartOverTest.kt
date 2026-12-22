@@ -122,7 +122,7 @@ class StartOverTest : PhoneTest() {
         Thread.sleep(300)
         assertEquals(emptyList<String>(), traces())
         assertEquals(0, app.getSystemService(JobScheduler::class.java).allPendingJobs.size)
-        assertEquals("Only what a new installation has too", setOf("device"), preferences("hisab") - setOf("theme", "welcoming", "hideAmounts", "sms.auto", "sms.addCertain", "sms.ignored", "notifyDetails", "budgetAlerts"))
+        assertEquals("Only what a new installation has too", setOf("device"), preferences("hisab") - setOf("theme", "welcoming", "hideAmounts", "sms.auto", "sms.addCertain", "sms.late", "sms.ignored", "notifyDetails", "budgetAlerts"))
         assertEquals(emptySet<String>(), preferences("hisab.backup"))
         assertEquals(emptySet<String>(), preferences("hisab.lock"))
     }

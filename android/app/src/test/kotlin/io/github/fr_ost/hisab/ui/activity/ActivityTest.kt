@@ -5,6 +5,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsFocused
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import io.github.fr_ost.hisab.core.Dates
@@ -161,12 +164,12 @@ class ActivityTest : ScreenTest() {
     @Test
     fun aTapPutsTheKeyboardAway() {
         open()
-        search("a")
-        waitFor("transactions match")
+        search("city")
+        waitForOnly("bazaar", "pay", "atm", "home")
         rule.onNode(isField("Search transactions")).assertIsFocused()
         press("Expenses")
         rule.onNode(isField("Search transactions")).assertIsNotFocused()
-        waitForOnly("lunch", "bazaar", "home")
+        waitForOnly("bazaar", "home")
     }
 
     @Test
@@ -234,6 +237,8 @@ class ActivityTest : ScreenTest() {
         assertTrue(isChosen("Any time") && isChosen("Newest first"))
         assertFalse("nothing left to clear", shows("Clear all"))
     }
+
+    private fun showsAnAmount() = rule.onAllNodes(SemanticsMatcher("has an amount in it") { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { Regex("৳[0-9]") in it.text } }).fetchSemanticsNodes().isNotEmpty()
 
     private fun isChosen(name: String) = rule.onAllNodes(hasText(name) and isSelected()).fetchSemanticsNodes().isNotEmpty()
 
@@ -368,7 +373,20 @@ class ActivityTest : ScreenTest() {
         waitFor("Number 19999")
         tap("Clear the search")
         waitFor("20,000 transactions")
-        reach("That's all 20,000 transactions.")
+        // What is above the list, 500 days and their transactions come before its end.
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToIndex(1 + 500 + 20_000)
+        assertTrue(shows("That's all 20,000 transactions."))
         assertTrue("the first day there is", shows("Number 199"))
+        tap("Accounts")
+        tap("Activity")
+        assertTrue("it is there again at once, where it was left", shows("That's all 20,000 transactions."))
+        assertTrue(showsAnAmount())
+        tap("Accounts")
+        app.preferences.hideAmounts.value = true
+        rule.waitUntil(20_000) { app.repository.book.value?.hidden == true }
+        tap("Activity")
+        assertFalse("hidden meanwhile, not even for a moment", showsAnAmount())
+        rule.waitUntil(20_000) { shows("৳••••") }
+        app.preferences.hideAmounts.value = false
     }
 }

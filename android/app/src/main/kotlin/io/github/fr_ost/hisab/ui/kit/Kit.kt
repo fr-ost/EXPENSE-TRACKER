@@ -548,7 +548,8 @@ fun Modifier.framed(): Modifier = border(1.dp, Hisab.colors.border, Hisab.contro
 /**
  * Words at the start and an amount at the end of one line. An amount is
  * never cut: when the two don't fit side by side (large letters, a narrow
- * phone), it goes on its own line under the words.
+ * phone), or no word would fit beside it, it goes on its own line under the
+ * words.
  */
 @Composable
 fun WordsAndAmount(modifier: Modifier = Modifier, words: @Composable () -> Unit, amount: @Composable () -> Unit) {
@@ -558,7 +559,7 @@ fun WordsAndAmount(modifier: Modifier = Modifier, words: @Composable () -> Unit,
         val figures = amountParts.map { it.measure(Constraints(maxWidth = room)) }
         val figuresWidth = figures.maxOfOrNull { it.width } ?: 0
         val figuresHeight = figures.sumOf { it.height }
-        val beside = figuresWidth == 0 || figuresWidth + gap <= room * 0.58f
+        val beside = figuresWidth == 0 || (figuresWidth + gap <= room * 0.58f && room - figuresWidth - gap >= 80.sp.roundToPx())
         val wordsWidth = if (figuresWidth == 0 || !beside) room else room - figuresWidth - gap
         val texts = wordParts.map { it.measure(Constraints(maxWidth = wordsWidth)) }
         val textsHeight = texts.sumOf { it.height }

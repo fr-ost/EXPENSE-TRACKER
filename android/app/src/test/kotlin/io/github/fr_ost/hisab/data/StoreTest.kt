@@ -2,6 +2,7 @@ package io.github.fr_ost.hisab.data
 
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import io.github.fr_ost.hisab.IncomingSms
 import io.github.fr_ost.hisab.core.Backup
 import io.github.fr_ost.hisab.core.Dates
@@ -9,6 +10,7 @@ import io.github.fr_ost.hisab.core.Edits
 import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.sms.Received
 import io.github.fr_ost.hisab.core.sms.SmsImport
+import io.github.fr_ost.hisab.core.sms.SmsStatus
 import io.github.fr_ost.hisab.phone.PhoneTest
 import java.io.File
 import java.io.IOException
@@ -168,18 +170,43 @@ class StoreTest : PhoneTest() {
     }
 
     @Test
-    fun sortingMessagesWithoutRoomDoesNotCrash() {
+    fun withoutRoomNothingIsSortedAndWhoeverAskedIsTold() {
         begin()
         val texts = listOf("Pay Tk 500 now", "Pay Tk 600 now")
         texts.forEachIndexed { index, text -> app.store.keep(WaitingSms(SmsImport.fingerprint(text), text, "CityBank", index.toLong())) }
         runBlocking { app.repository.open().join() }
         full("skipped")
-        app.repository.dealtWith(texts, skip = true)
+        assertTrue(runCatching { app.repository.dealtWith(texts, skip = true) }.exceptionOrNull() is SQLiteException)
         assertEquals("They are still there, so they still show", 2, app.repository.waiting.value.size)
         full("inbox")
         val gone = app.repository.ignoreSender("CityBank")
         assertEquals(0, app.repository.waiting.value.size)
+        assertTrue(runCatching { app.repository.readSender("CityBank", gone) }.exceptionOrNull() is SQLiteException)
+        assertTrue("Taking it back didn't work, so its messages aren't read either", app.preferences.ignores("CityBank"))
+        assertTrue(runCatching { app.repository.bringBack(gone) }.exceptionOrNull() is SQLiteException)
+        assertEquals(0, app.repository.waiting.value.size)
+        roomAgain("skipped")
+        roomAgain("inbox")
         app.repository.readSender("CityBank", gone)
+        assertEquals(2, app.repository.waiting.value.size)
+        assertFalse(app.preferences.ignores("CityBank"))
+    }
+
+    @Test
+    fun whatIsAddedStaysAddedWhenThereIsNoRoomToNoteIt() {
+        val before = begin()
+        val text = "You have received Tk 500.00 from 01700000000. Fee Tk 0.00. Balance Tk 5,100.00. TrxID ABC123XYZ9 at ${Dates.today().split('-').reversed().joinToString("/")} 00:01"
+        app.store.keep(WaitingSms(SmsImport.fingerprint(text), text, "bKash", System.currentTimeMillis()))
+        runBlocking { app.repository.open().join() }
+        app.store.writableDatabase.execSQL("CREATE TRIGGER no_change BEFORE DELETE ON inbox BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END")
+        fun item() = SmsImport.build(text, app.repository.data.value!!, Dates.today(), emptyMap())
+        val result = app.repository.addSms(item()).first
+        assertEquals(result.error, SmsStatus.ADDED, result.status)
+        assertEquals("It still waits", 1, app.repository.waiting.value.size)
+        assertEquals("Another time adds nothing", SmsStatus.EXISTS, app.repository.addSms(item()).first.status)
+        assertEquals(before.transactions.size + 1, there.size)
+        app.store.writableDatabase.execSQL("DROP TRIGGER no_change")
+        app.repository.addSms(item())
         assertEquals(0, app.repository.waiting.value.size)
     }
 

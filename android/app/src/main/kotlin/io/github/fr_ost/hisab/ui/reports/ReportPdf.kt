@@ -161,7 +161,7 @@ class ReportPdf(context: Context, private val book: Book, private val view: Repo
             widths = widths(columns, all, size)
         }
         val ends = widths.runningFold(LEFT) { at, width -> at + width }.drop(1)
-        val quiet = pen(8f, FAINT)
+        val quiet = pen(8f, MUTED)
         fun start(cell: Cell) = if (cell.dot == null) LEFT else LEFT + 12f
         fun room(cell: Cell) = ends[0] - start(cell) - GAP
 
@@ -269,7 +269,7 @@ class ReportPdf(context: Context, private val book: Book, private val view: Repo
         val wide = (RIGHT - LEFT - 2 * 14f) / figures.size
         val value = pen(13f, face = bold)
         while (figures.any { value.measureText(it.second) > wide - 12f }) value.textSize -= 0.25f
-        val quiet = pen(8f, FAINT)
+        val quiet = pen(8f, MUTED)
         while (figures.any { quiet.measureText(change(it.third)) > wide - 12f }) quiet.textSize -= 0.25f
         figures.forEachIndexed { i, (label, amount, change) ->
             val x = LEFT + 14f + i * wide
@@ -300,7 +300,7 @@ class ReportPdf(context: Context, private val book: Book, private val view: Repo
         table(listOf(Column("", end = false), Column("")), rows, listOf(Cell("Closing balance", note = view.closingNote(book)), Cell(money(statement.closing))), title = "Statement")
         if (s.transferCount > 0) {
             y += 7f
-            paragraph("${Words.count(s.transferCount, "move")} between your own accounts, ${money(s.transfers)} in all, ${if (s.transferCount == 1) "is" else "are"} neither income nor spending.", pen(8.5f, FAINT))
+            paragraph("${Words.count(s.transferCount, "move")} between your own accounts, ${money(s.transfers)} in all, ${if (s.transferCount == 1) "is" else "are"} neither income nor spending.", pen(8.5f, MUTED))
         }
     }
 
@@ -390,8 +390,8 @@ class ReportPdf(context: Context, private val book: Book, private val view: Repo
     /** Bars from zero, a group for each day or month, with a quiet axis: the page's chart on paper. */
     private fun chart(values: List<List<Long>>, colors: List<Int>, names: List<String> = emptyList(), label: (Int) -> String) {
         val ticks = axisTicks(0, values.maxOf { it.max() }, wanted = 3)
-        val words = pen(7.5f, FAINT)
-        val ends = pen(7.5f, FAINT, end = true)
+        val words = pen(7.5f, MUTED)
+        val ends = pen(7.5f, MUTED, end = true)
         val axis = ticks.map { Money.short(it, book.settings.numberFormat) }
         if (names.isNotEmpty()) {
             var x = LEFT
@@ -418,7 +418,7 @@ class ReportPdf(context: Context, private val book: Book, private val view: Repo
         }
         val slot = (RIGHT - left) / values.size
         val width = minOf(slot * 0.66f / colors.size, 15f)
-        val centred = pen(7.5f, FAINT).apply { textAlign = Paint.Align.CENTER }
+        val centred = pen(7.5f, MUTED).apply { textAlign = Paint.Align.CENTER }
         values.forEachIndexed { i, group ->
             val centre = left + slot * (i + 0.5f)
             text(label(i), centre, bottom + 11f, centred)
@@ -454,7 +454,7 @@ class ReportPdf(context: Context, private val book: Book, private val view: Repo
 
         private const val INK = 0xFF0E0E12.toInt()
         private const val MUTED = 0xFF5C5C69.toInt()
-        private const val FAINT = 0xFF6E6E7B.toInt()
+        private const val FAINT = 0xFF8A8A97.toInt()
         private const val RULE = 0xFFE6E6EA.toInt()
         private const val RULE_STRONG = 0xFFC9C9D1.toInt()
         private const val BOX = 0xFFF7F7F9.toInt()

@@ -133,11 +133,11 @@ data class EntryDraft(
         /** An entry opened to change it. */
         fun of(t: Transaction): EntryDraft = EntryDraft(
             type = if (t.type == EntryType.ADJUSTMENT) EntryType.EXPENSE else t.type,
-            amount = typed(t.amount),
+            amount = Money.editable(t.amount),
             accountId = t.accountId,
             accountChosen = true,
             toAccountId = t.toAccountId,
-            toAmount = t.toAmount?.let(::typed) ?: "",
+            toAmount = t.toAmount?.let(Money::editable) ?: "",
             expenseCategoryId = if (t.type == EntryType.INCOME) null else t.categoryId,
             incomeCategoryId = if (t.type == EntryType.INCOME) t.categoryId else null,
             scope = t.scope ?: ExpenseScope.PERSONAL,
@@ -148,9 +148,6 @@ data class EntryDraft(
             notes = t.notes.orEmpty(),
             affectsBalance = t.affectsBalance,
         )
-
-        /** An amount as a person would have typed it: "1250.50", "1200". */
-        fun typed(minor: Long): String = Money.decimal(minor).removeSuffix(".00")
 
         /** "Add again": the same entry, today. An SMS's text belongs to the first one only. */
         fun again(t: Transaction, today: String): EntryDraft = of(t).copy(date = today, time = null, notes = if (t.smsKey != null) "" else t.notes.orEmpty(), affectsBalance = true)

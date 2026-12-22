@@ -362,7 +362,7 @@ class Repository(context: Context, val preferences: Preferences, private val sto
                 progress(done + 1)
             }
         } finally {
-            if (sorted) sorting { }
+            if (sorted) showWaiting()
         }
         return outcomes.map { it ?: Received.Review }
     }
@@ -378,19 +378,26 @@ class Repository(context: Context, val preferences: Preferences, private val sto
     /** A sender with what the person has shown Hisab about it, for reading its messages. */
     fun senderOf(name: String): SmsSender = SmsSender(name, preferences.trustedFor(name))
 
-    /** Read nothing more from this sender. Its waiting messages go too, and come back: `readSender` takes it all back. */
+    /**
+     * Read nothing more from this sender. Its waiting messages go too, and
+     * come back: `readSender` takes it all back. This one and the changes to
+     * what waits below throw (SQLiteException) on a phone without room, and
+     * then nothing has changed.
+     */
     @Synchronized
     fun ignoreSender(name: String): List<WaitingSms> {
-        preferences.ignoredSenders.value += name
         val its = inbox.value.filter { SmsCheck.senderKey(it.sender) == SmsCheck.senderKey(name) }
-        sorting { store.forget(its.map { it.fingerprint }) }
+        store.forget(its.map { it.fingerprint })
+        preferences.ignoredSenders.value += name
+        showWaiting()
         return its
     }
 
     @Synchronized
     fun readSender(name: String, messages: List<WaitingSms> = emptyList()) {
+        store.bringBack(messages)
         preferences.ignoredSenders.value = preferences.ignoredSenders.value.filterTo(HashSet()) { SmsCheck.senderKey(it) != SmsCheck.senderKey(name) }
-        sorting { messages.forEach(store::keep) }
+        showWaiting()
     }
 
     /** Add a message from Import SMS (see SmsImport.add); once it is dealt with it stops waiting. */
@@ -401,7 +408,7 @@ class Repository(context: Context, val preferences: Preferences, private val sto
         // The person took it for what it says: the next one like it from there needs no look.
         if (result.status == SmsStatus.ADDED) item.sender?.let { preferences.trust(it.name, item.parsed.provider?.id ?: SmsCheck.NO_PROVIDER) }
         // One the person says is recorded already isn't offered again, even where its entry keeps another message's key.
-        if (result.status == SmsStatus.ADDED || result.status == SmsStatus.EXISTS) dealtWith(listOf(item.text), skip = sameAs != null)
+        if (result.status == SmsStatus.ADDED || result.status == SmsStatus.EXISTS) added(item.text, skip = sameAs != null)
         result to undo
     } catch (e: SQLiteException) {
         Log.e("Hisab", "A message wasn't saved", e)
@@ -413,7 +420,16 @@ class Repository(context: Context, val preferences: Preferences, private val sto
     fun saveSmsBalance(text: String, accountId: String, amount: Long, reportedAt: ReceivedAt?): Outcome = refusing {
         val (saved, records) = SmsImport.saveBalance(current, text, accountId, amount, reportedAt, clockOf(text))
         if (!saved) throw EditError("That message's transaction isn't in your ledger.")
-        commit(records).also { dealtWith(listOf(text)) }
+        commit(records).also { added(text) }
+    }
+
+    /** What a message says is recorded, and it no longer waits. Should there be no room left to note that, it does, and adding it again adds nothing. */
+    private fun added(text: String, skip: Boolean = false) {
+        try {
+            dealtWith(listOf(text), skip)
+        } catch (e: SQLiteException) {
+            Log.e("Hisab", "An added message still waits", e)
+        }
     }
 
     /** Delete the entries made from a message (a notification's Undo). */
@@ -426,27 +442,25 @@ class Repository(context: Context, val preferences: Preferences, private val sto
     @Synchronized
     fun dealtWith(texts: List<String>, skip: Boolean = false) {
         val fingerprints = texts.map(SmsImport::fingerprint)
-        sorting {
-            store.forget(fingerprints, skip)
-            if (skip) skipped = skipped + fingerprints
-        }
+        store.forget(fingerprints, skip)
+        if (skip) skipped = skipped + fingerprints
+        showWaiting()
     }
 
     /** Skipped by mistake: back on the list. */
     @Synchronized
-    fun bringBack(messages: List<WaitingSms>) = sorting {
-        store.unskip(messages.map { it.fingerprint })
+    fun bringBack(messages: List<WaitingSms>) {
+        store.bringBack(messages)
         skipped = skipped - messages.mapTo(HashSet()) { it.fingerprint }
-        messages.forEach(store::keep)
+        showWaiting()
     }
 
-    /** A change to what waits. On a phone without room it isn't made, and the list goes on showing what is really there. */
-    private fun sorting(change: () -> Unit) {
+    /** What waits, as it is stored now. */
+    private fun showWaiting() {
         try {
-            change()
             inbox.value = store.waiting()
         } catch (e: SQLiteException) {
-            Log.e("Hisab", "The waiting messages weren't changed", e)
+            Log.e("Hisab", "The waiting messages couldn't be read", e)
         }
     }
 

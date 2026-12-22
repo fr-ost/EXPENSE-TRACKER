@@ -164,7 +164,8 @@ internal class Welcoming(private val app: HisabApplication) {
     /** From here on the first start shows until it is finished, whatever is in the ledger. */
     fun begin(next: Step) {
         app.preferences.welcoming.value = true
-        go(next)
+        // Begun while the example was still there, it isn't something that came back from a backup.
+        change { it.copy(step = next, restored = false) }
     }
 
     fun lookAround() = work(Work.EXAMPLE, "The example couldn't be made. This phone's storage may be full.") {

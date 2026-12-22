@@ -56,11 +56,22 @@ jobs:
           python3 - "${reports[@]}" >> "$GITHUB_STEP_SUMMARY" <<'PY'
           import sys, xml.etree.ElementTree as ET
           totals = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
+          failed = []
           for path in sys.argv[1:]:
               suite = ET.parse(path).getroot()
               for key in totals:
                   totals[key] += int(suite.get(key, 0))
+              for case in suite.iter("testcase"):
+                  for failure in [*case.findall("failure"), *case.findall("error")]:
+                      name = f"{case.get('classname').rsplit('.', 1)[-1]} > {case.get('name')}"
+                      lines = (failure.text or "").splitlines()
+                      # What went wrong, where in the test, and what a screen showed then (ScreenTest).
+                      told = (failure.get("message") or "").splitlines()[:6]
+                      told += [l.strip() for l in lines if "at io.github.fr_ost" in l][:3] + [l.strip() for l in lines if "On the screen:" in l][:1]
+                      failed.append("\n".join([name, *("    " + l[:1500] for l in told)]))
           print(f"**Phone-side tests:** {totals['tests']} ran, {totals['failures'] + totals['errors']} failed, {totals['skipped']} skipped\n")
+          if failed:
+              print("```text", *failed, "```", sep="\n")
           PY
           cat "$GITHUB_STEP_SUMMARY"
 
@@ -287,19 +298,27 @@ jobs:
         with:
           name: hisab-android
 
+      # The video Google asks for, made with this very version (tools/walkthrough.py, "video").
+      - uses: actions/download-artifact@v5
+        with:
+          name: pictures (Android 16)
+          path: pictures
+
       - name: Publish the app as a release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           tag="android-$VERSION"
+          files="hisab.apk hisab.aab pictures/sms-permission.mp4"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$tag" hisab.apk hisab.aab --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "$tag" $files --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$tag" hisab.apk hisab.aab --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            gh release create "$tag" $files --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
               --title "Hisab for Android $VERSION" \
               --notes-file - <<'NOTES'
           - **hisab.aab** is the file Google Play takes: upload it in the Play Console ([how](https://github.com/fr-ost/EXPENSE-TRACKER/blob/main/docs/google-play.md)).
+          - **sms-permission.mp4** shows what this version does with SMS: Google asks for such a video in the SMS form ([step 5](https://github.com/fr-ost/EXPENSE-TRACKER/blob/main/docs/google-play.md#5-the-sms-form)).
           - **hisab.apk** is the app itself, for installing without Google Play. Google Play Protect blocks most apps that read SMS when they are downloaded in a browser; from a computer, `adb install hisab.apk` works.
           NOTES
           fi

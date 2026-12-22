@@ -59,7 +59,7 @@ class EntriesTest {
         assertEquals("15:30:00", saved.loggedTime)
         // Opened to change it, the amounts stand as a person writes them, never "350.5".
         assertEquals("350.50", EntryDraft.of(saved).amount)
-        assertEquals(listOf("1200", "0.05"), listOf(tk("1200"), tk("0.05")).map(EntryDraft::typed))
+        assertEquals(listOf("1200", "0.05"), listOf(tk("1200"), tk("0.05")).map(Money::editable))
         // Opening it again gives the same entry back.
         assertEquals(saved, Edits.updateTransaction(f.data.withRecords(listOf(saved)), saved.id, EntryDraft.of(saved).toInput(f.data), clock))
     }

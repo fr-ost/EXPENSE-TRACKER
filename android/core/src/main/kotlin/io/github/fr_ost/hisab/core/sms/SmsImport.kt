@@ -190,7 +190,7 @@ object SmsImport {
         val live = data.live()
         val parsed = SmsCheck.read(text, today, receivedAt, sender)
         val learned = learned(live, parsed.description)
-        val known = remembered
+        val known = if (sender == null) remembered else withSender(parsed, live.accounts, remembered)
         val suggestion = SmsSuggest.suggest(parsed, live.accounts, live.categories, today, known, learned)
         val (existing, balanceSaved) = existing(live, text)
         val draft = suggestion.draft

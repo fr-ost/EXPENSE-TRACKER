@@ -35,8 +35,8 @@ object Money {
         return "${if (minor < 0) "-" else ""}${abs / 100}.${(abs % 100).toString().padStart(2, '0')}"
     }
 
-    /** 123450 → "1234.5", 200000 → "2000": for an amount field. */
-    fun editable(minor: Long): String = decimal(minor).removeSuffix(".00").let { if (it.contains('.')) it.trimEnd('0') else it }
+    /** 123450 → "1234.50", 200000 → "2000": an amount as a person would type it, for a field to begin with. */
+    fun editable(minor: Long): String = decimal(minor).removeSuffix(".00")
 
     /**
      * What a person types or pastes into an amount field, kept to what an

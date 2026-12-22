@@ -58,6 +58,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -134,7 +135,8 @@ fun HSheet(
         containerColor = if (c.isDark) c.surfaceSubtle else c.surface,
         contentColor = c.text,
         scrimColor = if (c.isDark) Color.Black.copy(alpha = 0.6f) else c.text.copy(alpha = 0.32f),
-        dragHandle = { Box(Modifier.padding(top = 10.dp, bottom = 4.dp).size(width = 36.dp, height = 4.dp).clip(CircleShape).background(c.borderStrong)) },
+        // A tap on it closes the sheet, so it has a name to be spoken.
+        dragHandle = { Box(Modifier.semantics { contentDescription = "Drag handle" }.padding(top = 10.dp, bottom = 4.dp).size(width = 36.dp, height = 4.dp).clip(CircleShape).background(c.borderStrong)) },
         contentWindowInsets = { WindowInsets(0) },
         // While something is typed Back asks (below), without the sheet shrinking first.
         properties = remember(unsaved) { ModalBottomSheetProperties(shouldDismissOnBackPress = !unsaved) },

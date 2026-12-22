@@ -31,7 +31,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.fr_ost.hisab.core.Calc
-import io.github.fr_ost.hisab.core.EntryDraft
 import io.github.fr_ost.hisab.core.EntryType
 import io.github.fr_ost.hisab.core.Money
 import io.github.fr_ost.hisab.core.NumberFormat
@@ -113,7 +112,7 @@ internal fun AmountField(value: String, onValueChange: (String) -> Unit, currenc
                 } else {
                     val now = press(sum.orEmpty(), key)
                     sum = now
-                    onValueChange(Calc.evaluate(now)?.takeIf { it > 0 }?.let(EntryDraft::typed).orEmpty())
+                    onValueChange(Calc.evaluate(now)?.takeIf { it > 0 }?.let(Money::editable).orEmpty())
                 }
             }
         }
@@ -129,7 +128,7 @@ private fun Keypad(sum: String, onKey: (Char) -> Unit) {
     Column(Modifier.padding(top = 10.dp).fillMaxWidth().clip(Hisab.card).background(c.surfaceSubtle).border(1.dp, c.border, Hisab.card).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (sum.isEmpty()) "A sum, like ${readable("1200+350", grouping)}" else readable(sum, grouping) + short?.let { " = ${Money.grouped(EntryDraft.typed(it), grouping)}" }.orEmpty(),
+                if (sum.isEmpty()) "A sum, like ${readable("1200+350", grouping)}" else readable(sum, grouping) + short?.let { " = ${Money.grouped(Money.editable(it), grouping)}" }.orEmpty(),
                 style = Hisab.type.amount, color = if (sum.isEmpty()) c.textTertiary else if (short != null) c.negativeText else c.textSecondary,
                 maxLines = 1, overflow = TextOverflow.StartEllipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f).padding(start = 6.dp),
             )

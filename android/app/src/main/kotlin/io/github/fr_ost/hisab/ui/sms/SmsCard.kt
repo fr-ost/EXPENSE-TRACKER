@@ -198,7 +198,7 @@ private fun reasonOf(reason: IgnoreReason) = when (reason) {
 @Composable
 private fun StatusTag(message: ListedSms) {
     val (text, tone) = when {
-        message.busy -> (if (message.finished) "Undoing…" else "Adding…") to NoteTone.PLAIN
+        message.busy -> (if (message.canUndo) "Undoing…" else if (message.finished || message.balanceOnly) "Saving…" else "Adding…") to NoteTone.PLAIN
         message.balanceOnly -> "Balance" to NoteTone.INFO
         else -> when (message.status) {
             SmsStatus.READY -> "Ready" to NoteTone.POSITIVE

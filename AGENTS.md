@@ -143,6 +143,12 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   the SMS fixtures (`android/core/src/test/resources/sms-*.json`) are made by
   running the website's own reader over its test messages: regenerate them,
   never edit them by hand.
+  Different from the website on purpose: a month or year that isn't over is
+  compared with the same days of the one before (`Before.of`, on the overview
+  and in reports); an account's money in and out leaves its balance
+  corrections apart; a report opens with a `Statement`, from everything you
+  had to everything you have, which must add up to the paisa on the page, in
+  the PDF and in the workbook.
 - On top of the website's SMS rules the phone has its own, because nobody
   looks on while it adds (`SmsCheck.kt`): a doubt (a sender it hasn't added
   from before, an unclear or called-off message, an offer) keeps a message
@@ -183,9 +189,12 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   read the run): the ledger's tests, also in Bangla, the screens' tests
   (Robolectric), lint, then the signed app on emulated phones, where
   `android/tools/walkthrough.py` uses it like a person (through `phone.py`), with
-  real SMS; pictures and films of it are in the run's artifacts and log. Its
+  real SMS; pictures and films of it are in the run's artifacts and log. A
+  screen test that fails says what was on the screen, and with `HISAB_SHOTS`
+  (a folder for the tests' pictures) leaves a picture of it (`ScreenTest`). Its
   version is `3.0.<run number + 100>`: Google Play never takes a number twice.
-  A push to `main` publishes the result as a release. Signing keys are secrets,
+  A push to `main` publishes the result as a release, with the video Google
+  asks for beside the app. Signing keys are secrets,
   never in the repository. Publishing: `docs/google-play.md`; the store's
   pictures are made by `scripts/generate-play-graphics.mjs` from those of the
   walk-through's `store` story, the video of the SMS permission by `video`.

@@ -27,7 +27,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import io.github.fr_ost.hisab.core.CategoryKind
 import io.github.fr_ost.hisab.core.Dates
-import io.github.fr_ost.hisab.core.EntryDraft
 import io.github.fr_ost.hisab.core.EntryFilter
 import io.github.fr_ost.hisab.core.EntryKind
 import io.github.fr_ost.hisab.core.EntrySort
@@ -68,8 +67,8 @@ import kotlinx.coroutines.withContext
 internal fun FilterSheet(filter: EntryFilter, shown: Listing, onApply: (EntryFilter) -> Unit, onClose: () -> Unit) {
     val book = LocalBook.current
     var draft by rememberSaveable(stateSaver = FilterSaver) { mutableStateOf(filter) }
-    var least by rememberSaveable { mutableStateOf(filter.min?.let(EntryDraft::typed).orEmpty()) }
-    var most by rememberSaveable { mutableStateOf(filter.max?.let(EntryDraft::typed).orEmpty()) }
+    var least by rememberSaveable { mutableStateOf(filter.min?.let(Money::editable).orEmpty()) }
+    var most by rememberSaveable { mutableStateOf(filter.max?.let(Money::editable).orEmpty()) }
     // Whether dates are chosen one by one rather than as a month or a year.
     var range by rememberSaveable { mutableStateOf((filter.from != null || filter.to != null) && filter.month == null && filter.year == null) }
     val wanted = draft.withAmounts(least, most)

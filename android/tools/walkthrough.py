@@ -88,7 +88,8 @@ def more(phone: Phone, row: str) -> None:
     """A page behind More."""
     tab(phone, "More")
     phone.press(row, exact=True)
-    time.sleep(0.8)
+    phone.wait("Back", exact=True, seconds=10)
+    time.sleep(0.5)
 
 
 def total(phone: Phone) -> str:
@@ -108,12 +109,15 @@ def expect(what: str, is_: object, wanted: object) -> None:
 
 
 def leave(phone: Phone) -> None:
-    """Close what is open, back to a page with the bar at the bottom."""
+    """Close what is open, back to a page with the bar at the bottom. What was typed there is thrown away."""
     phone.keyboard_away()
-    for _ in range(5):
+    for _ in range(6):
         if any(n.middle[1] > phone.height * 0.86 for n in phone.seen("Accounts", exact=True)):
             return
-        phone.back()
+        if phone.shows("Discard", exact=True):
+            phone.tap("Discard", exact=True)
+        else:
+            phone.back()
 
 
 def pin(phone: Phone, digits: str) -> None:
@@ -303,7 +307,7 @@ def undone(phone: Phone, apk: str) -> None:
 
 @story
 def dropped(phone: Phone, apk: str) -> None:
-    """An advert, a code and a message from a person leave no trace; an unclear one waits, and says so."""
+    """An advert, a code and a message from a person leave no trace; one from a bank Hisab doesn't know waits, and says so."""
     phone.close()
     phone.sms("bKash", OFFER.replace("20%", "15%"))
     phone.sms("CITYBANK", CODE.replace("482913", "771204"))
@@ -312,7 +316,7 @@ def dropped(phone: Phone, apk: str) -> None:
     said = phone.notifications()
     if said:
         raise Problem(f"Something was said about them: {said}")
-    phone.sms("NEWBANK", f"Tk 900.00 paid at LAZZ PHARMA on {day():%d-%m-%Y}")
+    phone.sms("NEWBANK", f"Tk 900.00 debited from your A/C **8821 at LAZZ PHARMA on {day():%d-%m-%Y}. Avl Bal Tk 6,100.00")
     phone.wait_for_notification("1 SMS needs a look")
     phone.open()
     more(phone, "Import SMS")
@@ -358,10 +362,6 @@ def turned(phone: Phone, apk: str) -> None:
     phone.shoot("sideways")
     phone.turn(False)
     phone.wait("77.25")
-    phone.back()
-    phone.back()
-    if phone.shows("Discard", exact=True):
-        phone.tap("Discard", exact=True)
     leave(phone)
 
 
@@ -425,7 +425,7 @@ def backup(phone: Phone, apk: str) -> None:
     """A backup file through Android's own picker; everything erased; the first start again; the file brings all of it back."""
     phone.open()
     before = total(phone)
-    more(phone, "Backup")
+    more(phone, "Backup and restore")
     phone.shoot("backup")
     phone.press("Save a file", exact=True)
     name = phone.save_file()
@@ -466,7 +466,7 @@ def keeps_copies(phone: Phone, apk: str) -> None:
             phone.tap("Agree", exact=True)
         time.sleep(2)
     leave(phone)
-    more(phone, "Backup")
+    more(phone, "Backup and restore")
     phone.press("Choose a file", exact=True)
     name = phone.save_file()
     phone.wait("Backed up", seconds=40)
@@ -499,7 +499,7 @@ def locked(phone: Phone, apk: str) -> None:
     phone.shoot("locked")
     pin(phone, "1111")
     phone.tap("Unlock", exact=True)
-    phone.wait("wrong", "isn't right", "isn’t right", "not right")
+    phone.wait("Incorrect PIN")
     print("    " + phone.words()[:160])
     phone.close()
     phone.sms("bKash", payment("Daraz", "640.00", "1,778.00", "CLM9Y5Z1BG"))
@@ -533,7 +533,7 @@ def with_example(phone: Phone, apk: str) -> None:
     phone.open()
     phone.tap("Look around with example data")
     phone.wait("This is example data", seconds=40)
-    more(phone, "Backup")
+    more(phone, "Backup and restore")
     phone.press("Save a file", exact=True)
     name = phone.save_file()
     phone.wait("Saved")
@@ -548,7 +548,7 @@ def with_example(phone: Phone, apk: str) -> None:
     phone.wait("Total balance")
 
 
-BEHIND_MORE = ["Budgets", "Recurring", "Reports", "Import SMS", "Categories", "Exchange rates", "Backup", "Settings", "App lock", "Privacy", "Licences"]
+BEHIND_MORE = ["Budgets", "Recurring", "Reports", "Import SMS", "Categories", "Exchange rates", "Backup and restore", "Settings", "App lock", "Privacy", "Licences"]
 
 
 @story
@@ -658,6 +658,8 @@ def video(phone: Phone, apk: str) -> None:
         phone.tap("Clear all")
     phone.shade(open=False)
     phone.tidy_bar()
+    # An SMS that arrives is to be seen.
+    phone.pop_ups(True)
     phone.home()
     with Film(phone, "sms-permission") as film:
         phone.open()
@@ -697,6 +699,7 @@ def video(phone: Phone, apk: str) -> None:
         leave(phone)
         tab(phone, "Overview")
         film.say("Everything stays on this phone: Hisab has no access to the internet.", 6)
+    phone.pop_ups(False)
     phone.shell("am broadcast -a com.android.systemui.demo -e command exit", check=False)
 
 
@@ -715,6 +718,7 @@ def monkey(phone: Phone, apk: str) -> None:
 def main(apk: str, folder: str, *wanted: str) -> int:
     phone = Phone(Path(folder))
     phone.adb("logcat", "-c", check=False)
+    phone.pop_ups(False)
     failed = []
     for name in wanted or STORIES:
         began = time.time()
@@ -734,6 +738,13 @@ def main(apk: str, folder: str, *wanted: str) -> int:
             except Exception:
                 traceback.print_exc()
             phone.shell("cmd statusbar collapse; settings put system user_rotation 0", check=False)
+            try:
+                # The next story isn't to stumble over what this one left open.
+                phone.measure()
+                phone.open()
+                leave(phone)
+            except (Problem, subprocess.SubprocessError):
+                pass
         phone.adb("logcat", "-c", check=False)
     print(f"{len(failed)} failed: {', '.join(failed)}" if failed else "All fine.")
     return 1 if failed else 0

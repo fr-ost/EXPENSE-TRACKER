@@ -5,6 +5,7 @@ package io.github.fr_ost.hisab.ui.kit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -55,10 +56,12 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
@@ -299,9 +302,12 @@ fun AmountHero(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (trailing != null || signed) Box(Modifier.size(44.dp)) { if (signed) SignButton(value, onValueChange) }
             BoxWithConstraints(
-                Modifier.weight(1f).clickable(remember { MutableInteractionSource() }, indication = null) {
-                    focusRequester.requestFocus()
-                    keyboard?.show()
+                // For fingers only: the field itself is what is spoken, with its currency.
+                Modifier.weight(1f).pointerInput(focusRequester, keyboard) {
+                    detectTapGestures {
+                        focusRequester.requestFocus()
+                        keyboard?.show()
+                    }
                 },
                 contentAlignment = Alignment.Center,
             ) {
@@ -318,7 +324,7 @@ fun AmountHero(
                 fun fitting(size: TextUnit): TextUnit = with(density) { (size.toPx() * fit).toSp() }
                 val style = base.copy(fontSize = fitting(base.fontSize))
                 Row {
-                    Text(symbol, style = style.copy(fontSize = fitting(base.fontSize * SYMBOL), fontWeight = FontWeight.Medium), color = c.textTertiary, maxLines = 1, softWrap = false, modifier = Modifier.alignByBaseline())
+                    Text(symbol, style = style.copy(fontSize = fitting(base.fontSize * SYMBOL), fontWeight = FontWeight.Medium), color = c.textTertiary, maxLines = 1, softWrap = false, modifier = Modifier.alignByBaseline().clearAndSetSemantics {})
                     Spacer(Modifier.width(5.dp))
                     BasicTextField(
                         value = value,
@@ -520,7 +526,7 @@ fun HSwitch(checked: Boolean, enabled: Boolean = true, onChange: ((Boolean) -> U
         modifier = if (label != null) Modifier.semantics { contentDescription = label } else Modifier,
         colors = SwitchDefaults.colors(
             checkedTrackColor = c.accent, checkedThumbColor = if (c.isDark) c.onInk else Color.White, checkedBorderColor = Color.Transparent,
-            uncheckedTrackColor = c.surfaceSunken, uncheckedThumbColor = if (c.isDark) c.textTertiary else Color.White, uncheckedBorderColor = c.borderStrong,
+            uncheckedTrackColor = c.surfaceSunken, uncheckedThumbColor = c.textTertiary, uncheckedBorderColor = c.textTertiary,
         ),
     )
 }

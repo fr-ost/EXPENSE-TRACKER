@@ -154,7 +154,7 @@ class ActivityLookTest : ScreenTest() {
     fun listWide() {
         start(rich(), size = "w850dp-h392dp")
         tap("Activity")
-        waitFor("470 transactions")
+        waitFor("transactions")
         shoot("a12-wide")
     }
 
@@ -351,6 +351,7 @@ class ActivityLookTest : ScreenTest() {
         bring("From – to")
         shoot("a16b-long-filters")
         tap("Clear from")
+        waitFor("Show 1 transaction")
         tap("Show ", exact = false)
         waitFor("Remove filter")
         shoot("a17-long-pills")

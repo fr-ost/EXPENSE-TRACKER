@@ -282,7 +282,12 @@ class Phone:
 
     def empty_inbox(self) -> None:
         """Every SMS on the phone goes, so a story only meets its own."""
-        said = self.shell("content delete --uri content://sms", check=False)
+        said = self.shell("content delete --uri content://sms 2>&1", check=False)
+        if "Row:" in self.inbox():
+            # Some phones let only the messages app delete: straight from where Android keeps them, then.
+            self.adb("root", check=False)
+            self.adb("wait-for-device")
+            said += self.shell("sqlite3 /data/user_de/0/com.android.providers.telephony/databases/mmssms.db 'DELETE FROM sms' 2>&1", check=False)
         left = self.inbox()
         if "Row:" in left:
             raise Problem(f"The phone's SMS can't be deleted: {said} {left[:400]}")
@@ -292,6 +297,10 @@ class Phone:
         dump = self.shell("dumpsys notification --noredact", check=False)
         ours = [block for block in dump.split("NotificationRecord(") if f"pkg={PACKAGE}" in block[:400]]
         return "\n".join(line.strip() for block in ours for line in block.splitlines() if re.search(r"android\.(title|text|bigText|subText)=", line))
+
+    def pop_ups(self, shown: bool) -> None:
+        """Whether a new SMS also drops in over the top of the screen, where it takes the taps meant for Hisab."""
+        self.shell(f"settings put global heads_up_notifications_enabled {int(shown)}")
 
     def wait_for_notification(self, wanted: str, seconds: float = 40) -> str:
         until = time.time() + seconds

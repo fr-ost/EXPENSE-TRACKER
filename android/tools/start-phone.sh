@@ -22,6 +22,7 @@ set_to hw.lcd.density "$density"
 set_to hw.ramSize 3072
 set_to hw.cpu.ncore 3
 set_to hw.keyboard no # the phone's own keyboard comes up, as on a real one
+set_to hw.mainKeys no # the buttons at the bottom are on the screen; without them Android 8's own System UI crashes
 set_to hw.gsmModem yes
 set_to disk.dataPartition.size 4G
 
@@ -41,6 +42,8 @@ if [ "$language" != en-US ]; then
   started
 fi
 for scale in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $scale 0; done
+# Pages behind the newest phones' line at the bottom, and behind the buttons of the others.
+if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 33 ]; then adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural || true; fi
 adb shell svc power stayon true
 adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard || true
 # The first launcher and its welcome can take a while on a slow machine.

@@ -96,7 +96,7 @@ data class ListedSms(
     /** As the phone received it; null for a pasted one. */
     val from: WaitingSms? = null,
     val pasted: Boolean = false,
-    /** Being added, taken back or skipped just now. */
+    /** Being added or taken back just now. */
     val busy: Boolean = false,
     /** Dealt with here, and it can be taken back. */
     val canUndo: Boolean = false,
@@ -207,6 +207,8 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
         /** The phone's messages being dealt with here, or dealt with: the repository no longer lists them. */
         val held: Map<String, WaitingSms> = emptyMap(),
         val busy: Set<String> = emptySet(),
+        /** Being skipped: off the list from the tap on. */
+        val leaving: Set<String> = emptySet(),
         /** Pasted to be added by themselves, but without an account: added once it exists. */
         val wanting: Set<String> = emptySet(),
         val result: String? = null,
@@ -215,7 +217,7 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
         val reading: Boolean = false,
     ) {
         fun without(keys: Set<String>) = copy(
-            pasted = pasted - keys, changes = changes - keys, failures = failures - keys, done = done - keys, held = held - keys, busy = busy - keys, wanting = wanting - keys,
+            pasted = pasted - keys, changes = changes - keys, failures = failures - keys, done = done - keys, held = held - keys, busy = busy - keys, leaving = leaving - keys, wanting = wanting - keys,
         )
     }
 
@@ -253,6 +255,10 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
             if (desk.value === before) return seen
         }
     }
+
+    /** The ledger with everything saved so far in it. It is worked out a moment after each change, and an account made just now decides what is certain. */
+    private suspend fun bookNow(): Book =
+        withTimeoutOrNull(10_000) { repository.book.first { it != null && it.all === repository.data.value } } ?: repository.book.filterNotNull().first()
 
     private fun Seen.isPast() = repository.book.value !== book || repository.waiting.value !== waiting || this@SmsList.desk.value !== desk
 
@@ -311,11 +317,11 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
     /** In the order of the list: pasted ones first, the newest paste on top, then the phone's, the newest first. */
     private fun sources(waiting: List<WaitingSms>, desk: Desk): List<Source> {
         val phone = LinkedHashMap<String, WaitingSms>()
-        val all = if (desk.held.isEmpty()) waiting else (waiting + desk.held.values).sortedByDescending { it.receivedAt }
-        all.forEach { phone.putIfAbsent(it.fingerprint, it) }
+        (if (desk.held.isEmpty()) waiting else (waiting + desk.held.values).sortedByDescending { it.receivedAt }).forEach { phone.putIfAbsent(it.fingerprint, it) }
         // A pasted message that the phone received too was read with the sender and the time the phone knows.
         val pasted = desk.pasted.values.sortedWith(compareByDescending<Source> { it.turn }.thenBy { it.place }).map { it.copy(from = phone[it.key]) }
-        return pasted + phone.values.filter { it.fingerprint !in desk.pasted }.map { Source(it.fingerprint, it.text, it) }
+        val all = pasted + phone.values.filter { it.fingerprint !in desk.pasted }.map { Source(it.fingerprint, it.text, it) }
+        return if (desk.leaving.isEmpty()) all else all.filter { it.key !in desk.leaving }
     }
 
     // ---- Reading -----------------------------------------------------------------
@@ -717,7 +723,7 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
     }
 
     private suspend fun takeIn(messages: List<Source>, auto: Boolean, known: Int, cut: Boolean): Told? {
-        val ground = groundOf(repository.book.filterNotNull().first())
+        val ground = groundOf(bookNow())
         val waiting = repository.waiting.value.associateBy { it.fingerprint }
         val keys = messages.mapTo(LinkedHashSet()) { it.key }
         var given = 0
@@ -734,7 +740,7 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
         }
         val before = cards(keys, ground)
         val tally = if (auto) settle(before.filter { it.status == SmsStatus.READY || isCertainBalance(it, ground) }.map { it.key }) else Tally()
-        val after = cards(keys, groundOf(repository.book.filterNotNull().first()))
+        val after = cards(keys, ground)
         desk.update { d ->
             d.copy(
                 result = resultLine(after, known, cut),
@@ -788,12 +794,17 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
     }
 
     /** Mark messages as being dealt with: a second tap finds none left. The phone's own stay on the list when the repository lets go of them. */
-    private fun claim(keys: Collection<String>): Set<String> {
+    private fun claim(keys: Collection<String>, leaving: Boolean = false): Set<String> {
         var claimed = emptySet<String>()
         val waiting = repository.waiting.value.associateBy { it.fingerprint }
         desk.update { d ->
             claimed = keys.filterTo(LinkedHashSet()) { key -> key !in d.busy && d.done[key]?.let { stands(it) } != true }
-            d.copy(busy = d.busy + claimed, done = d.done - claimed, held = d.held + claimed.mapNotNull { key -> waiting[key]?.let { key to it } })
+            d.copy(
+                busy = d.busy + claimed,
+                leaving = if (leaving) d.leaving + claimed else d.leaving,
+                done = d.done - claimed,
+                held = d.held + claimed.mapNotNull { key -> waiting[key]?.let { key to it } },
+            )
         }
         return claimed
     }
@@ -806,7 +817,7 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
         val mine = claim(keys)
         if (mine.isEmpty()) return tally
         try {
-            val ground = groundOf(repository.book.filterNotNull().first())
+            val ground = groundOf(bookNow())
             val seen = look { ground.book }
             // The newest first, so its balance is the one from now on and the others stay history at their own moment;
             // of two from the same moment the later one last, as it was sent.
@@ -929,7 +940,7 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
                     // On a full phone they aren't kept for the next time, but they are on the list now.
                     kept { repository.bringBack(mine.mapNotNull { it.source.from }) }
                     // Read against the ledger as it was, their cards would say "Already added" for a moment.
-                    withTimeoutOrNull(10_000) { repository.book.first { it?.all === repository.data.value } }
+                    bookNow()
                     desk.update { d ->
                         d.copy(
                             done = d.done - keys,
@@ -951,12 +962,12 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
 
     /** The person doesn't want these: they leave the list, and Hisab doesn't offer them again. */
     suspend fun skip(keys: Collection<String>): Told? = withContext(work) {
-        val mine = claim(keys)
+        val mine = claim(keys, leaving = true)
         if (mine.isEmpty()) return@withContext null
         val before = desk.value
         val phone = mine.mapNotNull { before.held[it] }
         if (!kept { repository.dealtWith(phone.map { it.text }, skip = true) }) {
-            desk.update { it.copy(busy = it.busy - mine, held = it.held - mine) }
+            desk.update { it.copy(busy = it.busy - mine, leaving = it.leaving - mine, held = it.held - mine) }
             return@withContext Told(NOT_KEPT, kind = NoticeKind.PROBLEM)
         }
         desk.update { it.without(mine) }

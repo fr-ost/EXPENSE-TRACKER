@@ -27,9 +27,10 @@ import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.Demo
 import io.github.fr_ost.hisab.core.LedgerData
 import java.io.File
-import org.junit.After
 import org.junit.Rule
+import org.junit.rules.TestRule
 import org.junit.runner.RunWith
+import org.junit.runners.model.Statement
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 
@@ -43,6 +44,25 @@ abstract class ScreenTest {
 
     val app: HisabApplication get() = ApplicationProvider.getApplicationContext<Context>() as HisabApplication
     private var scenario: ActivityScenario<MainActivity>? = null
+
+    /** Closes Hisab after a test. One that failed says what was on the screen then, and leaves a picture of it. */
+    @get:Rule(order = 1) val closing = TestRule { test, about ->
+        object : Statement() {
+            override fun evaluate() = try {
+                test.evaluate()
+            } catch (e: Throwable) {
+                runCatching { e.addSuppressed(Throwable("On the screen: " + words().joinToString(" | "))) }
+                runCatching { shoot("failed-${about.methodName}") }
+                throw e
+            } finally {
+                close()
+            }
+        }
+    }
+
+    /** Everything written on the screen. */
+    private fun words(): List<String> = rule.onAllNodes(SemanticsMatcher("has text") { it.config.contains(SemanticsProperties.Text) || it.config.contains(SemanticsProperties.EditableText) }, useUnmergedTree = true)
+        .fetchSemanticsNodes().map { node -> node.config.getOrNull(SemanticsProperties.EditableText)?.text ?: node.config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString(" ") }
 
     /**
      * Open Hisab: with a year of invented entries unless another ledger (or
@@ -110,13 +130,13 @@ abstract class ScreenTest {
     fun shows(text: String, exact: Boolean = false): Boolean =
         rule.onAllNodes(hasText(text, substring = !exact) or hasContentDescription(text, substring = !exact)).fetchSemanticsNodes().isNotEmpty()
 
+    /** Hisab's window goes, as after swiping it away. */
+    fun close() {
+        scenario?.close()
+    }
+
     /** Press the phone's Back. */
     fun back() {
         activity { it.onBackPressedDispatcher.onBackPressed() }
-    }
-
-    @After
-    fun close() {
-        scenario?.close()
     }
 }

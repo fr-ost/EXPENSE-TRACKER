@@ -21,6 +21,9 @@ import io.github.fr_ost.hisab.core.sms.SmsStatus
 import io.github.fr_ost.hisab.data.Outcome
 import io.github.fr_ost.hisab.data.WaitingSms
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -36,7 +39,6 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -51,7 +53,19 @@ class SmsListTest {
     private val today = Dates.today()
     private val yesterday = Dates.addDays(today, -1)
     private val page = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val work = Work()
     private lateinit var list: SmsList
+
+    /** Where the list works, so that a test knows when it has nothing left to do. */
+    private class Work : CoroutineDispatcher() {
+        private val running = AtomicInteger()
+        val idle: Boolean get() = running.get() == 0
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            running.incrementAndGet()
+            Dispatchers.Default.dispatch(context) { try { block.run() } finally { running.decrementAndGet() } }
+        }
+    }
 
     private fun day(date: String) = date.split("-").reversed().joinToString("/")
 
@@ -76,7 +90,7 @@ class SmsListTest {
         cash = notes.id
         bkash = wallet.id
         app.repository.commit(LedgerData(accounts = listOf(wallet, notes), categories = Edits.starterCategories(1)).let { it.accounts + it.categories })
-        list = SmsList(app.repository, app.preferences)
+        list = SmsList(app.repository, app.preferences, work)
         page.launch { list.follow() }
         Unit
     }
@@ -84,8 +98,24 @@ class SmsListTest {
     @After
     fun end() = page.cancel()
 
+    private fun caughtUp() = work.idle && app.repository.book.value?.all === app.repository.data.value && list.state.value.loaded
+
+    /** The list once everything that has happened so far shows on it. */
+    private suspend fun settled(): SmsListState {
+        while (true) {
+            val state = list.state.value
+            val still = caughtUp()
+            delay(2)
+            if (still && caughtUp() && list.state.value === state) return state
+        }
+    }
+
     private suspend fun shown(until: (SmsListState) -> Boolean = { true }): SmsListState = try {
-        withTimeout(20_000) { list.state.first { state -> state.loaded && try { until(state) } catch (_: RuntimeException) { false } } }
+        withTimeout(20_000) {
+            var state = settled()
+            while (!runCatching { until(state) }.getOrDefault(false)) state = settled()
+            state
+        }
     } catch (e: TimeoutCancellationException) {
         throw AssertionError("The list never got there: ${list.state.value.messages.map { "${it.status} ${it.item.text.take(30)} ${it.item.issues} ${it.item.doubts} ${it.item.error}" }}", e)
     }
@@ -395,6 +425,18 @@ class SmsListTest {
         assertEquals(emptyList<Transaction>(), entries)
     }
 
+    @Test
+    fun anAccountMadeOrPutAwayJustNowCounts() = runBlocking<Unit> {
+        val second = account("bKash 2", AccountType.MOBILE_WALLET, 100_000)
+        fun paid(round: Int) = "Payment Tk ${300 + round}.00 to Daraz (01712345678) successful. TrxID BIU1EF70$round at ${day(yesterday)} 12:0$round"
+        repeat(8) { round ->
+            app.repository.commit(listOf(second.copy(isActive = round % 2 == 0)))
+            list.read(paid(round), auto = true)
+            // With two bKash accounts it is a question; with one it is certain.
+            assertEquals((round + 1) / 2, entries.size)
+        }
+    }
+
     // ---- Recorded already ----------------------------------------------------------------------
 
     private fun spend(amount: Long, description: String, accountId: String = bkash): Transaction {
@@ -579,7 +621,8 @@ class SmsListTest {
 
     @Test
     fun aRefusedSaveStaysOnItsCardAndCanBeTriedAgain() = runBlocking<Unit> {
-        list.read("$cashOut\n\n$payment", auto = false)
+        app.repository.bringBack(listOf(waiting(payment)))
+        list.read(cashOut, auto = false)
         val keys = shown { it.ready.size == 2 }.ready
         // Something else holds the phone's storage: nothing can be written.
         val lock = SQLiteDatabase.openDatabase(app.getDatabasePath("hisab.db").path, null, SQLiteDatabase.OPEN_READWRITE)
@@ -588,7 +631,9 @@ class SmsListTest {
             val told = list.add(keys)!!
             assertEquals("2 couldn't be added", told.text)
             assertNull(told.undo)
-            assertNull(list.add(keys.take(1)))
+            // One of them can't be skipped either, and is back on the list.
+            assertEquals("Couldn't save that: this phone's storage may be full.", list.skip(keys.takeLast(1))!!.text)
+            assertEquals(keys, shown { it.messages.size == 2 && it.messages.none { message -> message.busy } }.messages.map { it.key })
         } finally {
             lock.endTransaction()
             lock.close()
@@ -626,6 +671,9 @@ class SmsListTest {
         app.repository.bringBack(listOf(waiting(payment)))
         list.read("$cashOut\n\n$received", auto = false)
         shown { it.messages.size == 3 }
+        // A card leaves at the tap: it never says that it is being added.
+        val adding = CopyOnWriteArrayList<ListedSms>()
+        page.launch { list.state.collect { state -> adding += state.messages.filter { it.busy } } }
         val one = list.skip(listOf(keyOf(payment)))!!
         assertEquals("Message skipped", one.text)
         assertEquals(2, shown { it.messages.size == 2 }.messages.size)
@@ -638,6 +686,7 @@ class SmsListTest {
         shown { it.messages.isEmpty() }
         tellsUndo(all)
         assertEquals(listOf(cashOut, received, payment), shown { it.messages.size == 3 }.messages.map { it.item.text })
+        assertEquals(emptyList<ListedSms>(), adding.toList())
     }
 
     @Test

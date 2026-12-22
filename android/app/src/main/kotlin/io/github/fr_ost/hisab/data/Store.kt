@@ -148,10 +148,13 @@ class Store private constructor(context: Context, private val damage: Damage) : 
         }
     }
 
-    /** Skipped by mistake: it may come back. */
+    /** Skipped by mistake: these wait again, all of them or none. */
     @Synchronized
-    fun unskip(fingerprints: Collection<String>) {
-        writableDatabase.transaction { for (fingerprint in fingerprints) delete("skipped", "fingerprint = ?", arrayOf(fingerprint)) }
+    fun bringBack(messages: List<WaitingSms>) = writableDatabase.transaction {
+        for (message in messages) {
+            delete("skipped", "fingerprint = ?", arrayOf(message.fingerprint))
+            put(message)
+        }
     }
 
     @Synchronized

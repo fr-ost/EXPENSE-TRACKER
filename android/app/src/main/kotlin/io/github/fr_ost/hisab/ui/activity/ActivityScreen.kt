@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,7 +50,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -63,7 +63,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.fr_ost.hisab.core.Csv
 import io.github.fr_ost.hisab.core.EntryFilter
@@ -78,7 +77,9 @@ import io.github.fr_ost.hisab.data.Files
 import io.github.fr_ost.hisab.ui.EntryRow
 import io.github.fr_ost.hisab.ui.ExportFile
 import io.github.fr_ost.hisab.ui.ExportSheet
+import io.github.fr_ost.hisab.ui.LocalApp
 import io.github.fr_ost.hisab.ui.LocalBook
+import io.github.fr_ost.hisab.ui.LocalIsRoot
 import io.github.fr_ost.hisab.ui.LocalNav
 import io.github.fr_ost.hisab.ui.Page
 import io.github.fr_ost.hisab.ui.Screen
@@ -94,6 +95,7 @@ import io.github.fr_ost.hisab.ui.kit.Segmented
 import io.github.fr_ost.hisab.ui.kit.TextInput
 import io.github.fr_ost.hisab.ui.kit.TextLink
 import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
+import io.github.fr_ost.hisab.ui.kit.outset
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
@@ -112,6 +114,10 @@ private const val UPCOMING_SHOWN = 3
 
 /** What the list keys of the days' headings start with. */
 private const val DAY = "day "
+
+/** The names under which the last lists are kept while other pages are open: the tab's own, and one opened from a figure. */
+private const val OWN = "activity"
+private const val OPENED = "activity, opened"
 
 /**
  * Every transaction in one list, newest first, by day: searched, narrowed and
@@ -237,13 +243,25 @@ fun ActivityScreen(filter: EntryFilter) {
     }
 }
 
-/** The list for a filter. While a new one is worked out the last stays; null only before the first. */
+/**
+ * The list for a filter. While a new one is worked out the last stays: the
+ * one of a moment ago, or the one that was here before another page was
+ * opened. Null only before the first.
+ */
 @Composable
 private fun rememberListing(book: Book, filter: EntryFilter): Listing? {
-    var shown by remember { mutableStateOf(if (book.entries.newest.size <= AT_ONCE) Listing(book, filter) else null) }
+    val desk = LocalApp.current.desk
+    val name = if (LocalIsRoot.current) OWN else OPENED
+    var shown by remember {
+        val long = book.entries.newest.size > AT_ONCE
+        // Not one with amounts that have been hidden since, even for a moment.
+        val kept = (desk[name] as? Listing)?.takeIf { it.filter == filter && (it.book === book || long && it.book.hidden == book.hidden) }
+        mutableStateOf(kept ?: if (long) null else Listing(book, filter))
+    }
     LaunchedEffect(book, filter) {
         if (shown?.book !== book || shown?.filter != filter) shown = withContext(Dispatchers.Default) { Listing(book, filter) }
     }
+    SideEffect { shown?.let { desk[name] = it } }
     return shown
 }
 
@@ -254,7 +272,7 @@ private fun LazyListScope.transactions(shown: Listing, unfolded: Boolean, onUnfo
     val account = shown.filter.accountId
     fun rows(entries: List<Transaction>, dated: Boolean, upcoming: Boolean = true) = items(entries, key = { it.id }, contentType = { "transaction" }) { t ->
         EntryRow(
-            t, Modifier.wider(ROOM).clip(Hisab.control), accountId = account, showDate = dated, padding = PaddingValues(horizontal = ROOM, vertical = 9.dp), upcoming = upcoming,
+            t, Modifier.outset(ROOM).clip(Hisab.control), accountId = account, showDate = dated, padding = PaddingValues(horizontal = ROOM, vertical = 9.dp), upcoming = upcoming,
             onClick = if (ticked != null) ({ onTick(t.id) }) else null, onHold = { onTick(t.id) }, ticked = ticked?.contains(t.id),
         )
     }
@@ -294,9 +312,11 @@ private fun LazyListScope.transactions(shown: Listing, unfolded: Boolean, onUnfo
     }
 }
 
-/** The day at the top of the screen, for the calendar to open on. */
-private fun LazyListState.topDay(shown: Listing): String =
-    layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { item -> (item.key as? String)?.let { if (it.startsWith(DAY)) it.removePrefix(DAY) else shown.book.entry(it)?.date } } ?: shown.book.today
+/** The day at the top of the screen, for the calendar to open on; today as long as what is still to come is there. */
+private fun LazyListState.topDay(shown: Listing): String {
+    val top = layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { item -> (item.key as? String)?.let { if (it.startsWith(DAY)) it.removePrefix(DAY) else shown.book.entry(it)?.date } }
+    return minOf(top ?: shown.book.today, shown.book.today)
+}
 
 /** Which item of the list a day starts at; for a day without transactions, the next one down the list that has some. */
 private fun Listing.positionOf(date: String, unfolded: Boolean): Int {
@@ -314,12 +334,6 @@ private fun Listing.positionOf(date: String, unfolded: Boolean): Int {
 /** How far a row reaches past the column on both sides, so its press has room around the words. */
 private val ROOM = 8.dp
 
-private fun Modifier.wider(by: Dp): Modifier = layout { measurable, constraints ->
-    val extra = by.roundToPx()
-    val placed = measurable.measure(constraints.copy(minWidth = constraints.minWidth + 2 * extra, maxWidth = constraints.maxWidth + 2 * extra))
-    layout(placed.width - 2 * extra, placed.height) { placed.place(-extra, 0) }
-}
-
 /** The name of a day and what it comes to; it stays at the top while its rows scroll by. */
 @Composable
 private fun DayHeading(name: String, net: Long?) {
@@ -327,7 +341,7 @@ private fun DayHeading(name: String, net: Long?) {
     val book = LocalBook.current
     WordsAndAmount(
         Modifier
-            .wider(ROOM)
+            .outset(ROOM)
             .fillMaxWidth()
             .background(c.canvas)
             .semantics(mergeDescendants = true) { heading() }

@@ -5,15 +5,19 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import io.github.fr_ost.hisab.core.CategoryKind
 import io.github.fr_ost.hisab.core.Checkpoint
 import io.github.fr_ost.hisab.core.Dates
@@ -405,6 +409,9 @@ class EntrySheetTest : ScreenTest() {
     fun opensNoKeyboardByItselfAndPutsItAwayWhenSomethingIsChosen() {
         open()
         field("Amount").assertIsNotFocused()
+        // The field is as narrow as its digits: a tap beside them is meant for it too.
+        field("Amount").performTouchInput { click(centerLeft - Offset(60.dp.toPx(), 0f)) }
+        field("Amount").assertIsFocused()
         type("Amount", "350")
         field("Amount").assertIsFocused()
         press("Food")

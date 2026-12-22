@@ -70,6 +70,7 @@ class LockTest : ScreenTest() {
     private fun lockPage() {
         start()
         tap("More")
+        reach("App lock")
         tap("App lock")
     }
 

@@ -175,13 +175,16 @@ private fun Figure(label: String, value: String, action: String, onClick: () -> 
     }
 }
 
-/** As tall with a ৳, which most phones draw from a taller font, as without: what stands below lines up in both columns. */
+/**
+ * A line of one height, whatever stands in it: most phones draw a ৳ from a
+ * taller font, and a long amount is made smaller to fit. So what is below lines
+ * up in both columns, and a quarter knows its height before it is laid out.
+ */
 private fun Modifier.evenLine(): Modifier = layout { measurable, constraints ->
     val text = measurable.measure(constraints)
-    val above = 20.sp.roundToPx()
-    val baseline = text[FirstBaseline]
-    val top = if (baseline == AlignmentLine.Unspecified) 0 else (above - baseline).coerceAtLeast(0)
-    layout(text.width, maxOf(above + 9.sp.roundToPx(), top + text.height)) { text.place(0, top) }
+    val above = 21.sp.roundToPx()
+    val baseline = text[FirstBaseline].takeIf { it != AlignmentLine.Unspecified } ?: above
+    layout(text.width, above + 9.sp.roundToPx()) { text.place(0, above - baseline) }
 }
 
 @Composable
