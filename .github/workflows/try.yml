@@ -1,0 +1,46 @@
+# A trial of ways to test on emulated phones. Goes again when it has shown what works.
+name: Trial
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/try/**", ".github/workflows/try.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: trial-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  trial:
+    name: Trial (${{ matrix.api }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 26, screen: 720x1280, density: 320, language: en-US }
+          - { api: 31, screen: 1080x2160, density: 440, language: bn-BD }
+          - { api: 36, screen: 1080x2400, density: 420, language: en-US }
+    steps:
+      - uses: actions/checkout@v5
+      - name: Prepare the machine
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo apt-get install -y -qq --no-install-recommends imagemagick ffmpeg > /dev/null
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: The tool that hands in messages
+        run: |
+          mkdir -p out && javac --release 8 -d out .github/try/SmsIn.java
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/d8" --min-api 26 --output out/smsin.jar out/SmsIn.class
+          (cd out && unzip -o -q smsin.jar)
+      - name: Start the phone
+        run: android/tools/start-phone.sh "system-images;android-${{ matrix.api }};google_apis;x86_64" ${{ matrix.screen }} ${{ matrix.density }} ${{ matrix.language }}
+      - name: Try
+        run: |
+          adb push out/classes.dex /data/local/tmp/smsin.dex
+          python3 .github/try/try.py
+      - name: Pictures
+        if: always()
+        run: python3 -I android/tools/phone.py --pictures shots
