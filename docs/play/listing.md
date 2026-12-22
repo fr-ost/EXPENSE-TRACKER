@@ -35,12 +35,12 @@ ALL YOUR MONEY IN ONE PLACE
 • Cash, bank accounts, cards and wallets, in any currency with your own rates
 • Spending for yourself and for your family, each with its own budget
 • Bills, rent and salary that repeat record themselves
-• Search, filters and changes to many entries at once
+• Search every entry by word or amount, filter by account, category and dates, and change several at once
 • Enter something by hand in seconds, with a calculator in the amount field
 
 SEE WHERE IT GOES
 • This month against your budget and against last month
-• Reports by category, by account and over time, for any period
+• Reports for any month or year: by category, by account and day by day
 • PDF, Excel and CSV files to keep or share
 
 SAFE
@@ -52,7 +52,7 @@ You decide what Hisab may read. Reading SMS is off until you turn it on, after a
 
 WHAT IT ASKS FOR
 SMS (receive and read): to record bank and wallet messages, and for nothing else.
-Notifications: to tell you what was recorded, and about bills and budgets if you like.
+Notifications: to tell you what was recorded, and about your budgets or a daily reminder if you like.
 
 Hisab isn't connected to any bank or mobile wallet. Their names only say whose messages it understands.
 ```
@@ -66,4 +66,4 @@ The first version. Tell us which bank messages it doesn't understand yet.
 ## Screenshots
 
 `screenshots/`, in this order. They are taken from the app itself, with
-invented data, by the test on emulated phones (`android/tools/phone.py`).
+invented data, by the test on emulated phones (`android/tools/walkthrough.py`).

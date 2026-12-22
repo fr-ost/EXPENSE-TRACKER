@@ -53,7 +53,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -256,6 +259,20 @@ fun HIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier:
     }
 }
 
+/** Whether the letters are so large for this window that words have to be shortened. */
+@Composable
+fun cramped(): Boolean = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() < 240.dp * fontScale }
+
+/** A button at the end of a page's bar, "New account"; only its picture where the words would push the page's name out. `label`: what a screen reader says when `text` is short. */
+@Composable
+fun BarAction(text: String, onClick: () -> Unit, icon: ImageVector = Lucide.Plus, kind: ButtonKind = ButtonKind.PRIMARY, label: String = text) {
+    if (cramped()) {
+        HIconButton(icon, label, onClick, tint = Hisab.colors.text)
+    } else {
+        HButton(text, onClick, Modifier.padding(end = 8.dp).then(if (label == text) Modifier else Modifier.semantics { contentDescription = label }), kind = kind, icon = icon, compact = true)
+    }
+}
+
 /** A link in running text or at the end of a card's title. */
 @Composable
 fun TextLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, style: TextStyle = Hisab.type.label) {
@@ -269,7 +286,23 @@ fun TextLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, s
 
 // ---- Choices --------------------------------------------------------------------
 
-/** A few choices side by side, one of them chosen; `mark` puts something small before a choice's name (a coloured dot). */
+/** The square mark of something that can be ticked. */
+@Composable
+fun Tick(on: Boolean) {
+    val c = Hisab.colors
+    val shape = RoundedCornerShape(7.dp)
+    Box(Modifier.size(22.dp).clip(shape).then(if (on) Modifier.background(c.ink) else Modifier.border(1.5.dp, c.borderStrong, shape)), contentAlignment = Alignment.Center) {
+        if (on) Icon(Lucide.Check, contentDescription = null, tint = c.onInk, modifier = Modifier.size(15.dp))
+    }
+}
+
+/**
+ * A few choices side by side, one of them chosen. They share the line
+ * equally; when a longer name wouldn't fit its part, each takes what it
+ * needs, and only when that is too much too they scroll sideways. `fill`
+ * off: no wider than their names. `mark` puts something small before a
+ * choice's name (a coloured dot).
+ */
 @Composable
 fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier, fill: Boolean = true, mark: (@Composable (T) -> Unit)? = null) {
     val c = Hisab.colors
@@ -278,37 +311,59 @@ fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, onSelect:
     // When they don't all fit, the chosen one is scrolled into sight.
     var chosen by remember { mutableStateOf<Rect?>(null) }
     LaunchedEffect(chosen, scroll.maxValue) {
-        val at = chosen?.takeIf { !fill } ?: return@LaunchedEffect
+        val at = chosen?.takeIf { scroll.maxValue > 0 } ?: return@LaunchedEffect
         val end = scroll.value + scroll.viewportSize
         if (at.left < scroll.value || at.right > end) scroll.animateScrollTo((if (at.left < scroll.value) at.left - at.height / 2 else at.right + at.height / 2 - scroll.viewportSize).roundToInt())
     }
-    Row(
-        modifier
+    Layout(
+        content = {
+            options.forEach { option ->
+                val on = option == selected
+                val back by animateColorAsState(if (on) (if (c.isDark) c.surfaceSunken else c.surface) else Color.Transparent, tween(150), label = "segment")
+                Box(
+                    Modifier
+                        .then(if (on) Modifier.onPlaced { chosen = it.boundsInParent() } else Modifier)
+                        .then(if (on && !c.isDark) Modifier.shadow(1.dp, Hisab.small) else Modifier)
+                        .clip(Hisab.small)
+                        .background(back)
+                        .selectable(selected = on, role = Role.RadioButton, onClick = { onSelect(option) })
+                        .heightIn(min = 42.dp)
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        mark?.invoke(option)
+                        Text(label(option), style = Hisab.type.button.copy(fontSize = Hisab.type.body.fontSize * 0.94f), color = if (on) c.text else c.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        },
+        modifier = modifier
             .then(if (fill) Modifier.fillMaxWidth() else Modifier)
             .clip(shape)
             .background(c.surfaceMuted)
-            .then(if (fill) Modifier else Modifier.horizontalScroll(scroll))
+            // What scrolls is told how wide the line is by its least width. With room for all of them it is no scrolling part of the page.
+            .horizontalScroll(scroll, enabled = scroll.maxValue > 0)
             .padding(3.dp)
             .selectableGroup(),
-    ) {
-        options.forEach { option ->
-            val on = option == selected
-            val back by animateColorAsState(if (on) (if (c.isDark) c.surfaceSunken else c.surface) else Color.Transparent, tween(150), label = "segment")
-            Box(
-                Modifier
-                    .then(if (fill) Modifier.weight(1f) else if (on) Modifier.onPlaced { chosen = it.boundsInParent() } else Modifier)
-                    .then(if (on && !c.isDark) Modifier.shadow(1.dp, Hisab.small) else Modifier)
-                    .clip(Hisab.small)
-                    .background(back)
-                    .selectable(selected = on, role = Role.RadioButton, onClick = { onSelect(option) })
-                    .heightIn(min = 42.dp)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    mark?.invoke(option)
-                    Text(label(option), style = Hisab.type.button.copy(fontSize = Hisab.type.body.fontSize * 0.94f), color = if (on) c.text else c.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+    ) { parts, constraints ->
+        val least = parts.map { it.maxIntrinsicWidth(Constraints.Infinity) }
+        // What a choice likes to have around its name beyond the least.
+        val ease = 12.dp.roundToPx()
+        val room = constraints.minWidth
+        fun share(all: Int, index: Int) = all * (index + 1) / parts.size - all * index / parts.size
+        val widths = when {
+            least.sum() > room -> least.map { it + ease }
+            least.all { (it + ease) * parts.size <= room } -> least.indices.map { share(room, it) }
+            else -> least.mapIndexed { index, width -> width + share(room - least.sum(), index) }
+        }
+        val placed = parts.mapIndexed { index, part -> part.measure(Constraints.fixedWidth(widths[index])) }
+        val height = placed.maxOfOrNull { it.height } ?: 0
+        layout(maxOf(widths.sum(), room), height) {
+            var x = 0
+            placed.forEach {
+                it.placeRelative(x, (height - it.height) / 2)
+                x += it.width
             }
         }
     }
@@ -398,6 +453,7 @@ fun NavRow(title: String, icon: ImageVector, onClick: () -> Unit, modifier: Modi
     HRow(
         title = title,
         subtitle = subtitle,
+        subtitleLines = 2,
         modifier = modifier,
         leading = {
             Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(c.surfaceMuted), contentAlignment = Alignment.Center) {
@@ -478,6 +534,13 @@ fun StackedBar(parts: List<Pair<Color, Long>>, modifier: Modifier = Modifier, he
 
 // ---- Words and amounts --------------------------------------------------------------
 
+/** What is tapped reaches a little beyond its words on both sides, so the mark of a touch doesn't cling to them. */
+fun Modifier.outset(by: Dp): Modifier = layout { measurable, constraints ->
+    val extra = by.roundToPx()
+    val placeable = measurable.measure(constraints.copy(minWidth = constraints.minWidth + 2 * extra, maxWidth = constraints.maxWidth + 2 * extra))
+    layout(placeable.width - 2 * extra, placeable.height) { placeable.place(-extra, 0) }
+}
+
 /** The hairline frame of a control. */
 @Composable
 fun Modifier.framed(): Modifier = border(1.dp, Hisab.colors.border, Hisab.control)
@@ -512,12 +575,14 @@ fun WordsAndAmount(modifier: Modifier = Modifier, words: @Composable () -> Unit,
 /** One line of text that shrinks to fit the room it has, so a long amount is never cut. */
 @Composable
 fun FitText(text: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = Hisab.colors.text, smallest: Float = 0.45f, textAlign: TextAlign = TextAlign.Start) {
+    // Of the size in pixels: with the phone's larger letters, small text grows more than large text.
+    val least = with(LocalDensity.current) { (style.fontSize.toPx() * smallest).toSp() }
     BasicText(
         text,
         modifier,
         style = style.copy(color = color, textAlign = textAlign),
         maxLines = 1,
         softWrap = false,
-        autoSize = TextAutoSize.StepBased(minFontSize = style.fontSize * smallest, maxFontSize = style.fontSize, stepSize = 0.5.sp),
+        autoSize = TextAutoSize.StepBased(minFontSize = least, maxFontSize = style.fontSize, stepSize = 0.5.sp),
     )
 }

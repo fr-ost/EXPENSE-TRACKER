@@ -1,0 +1,392 @@
+package io.github.fr_ost.hisab.phone
+
+import android.Manifest
+import android.app.NotificationManager
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.content.Intent
+import io.github.fr_ost.hisab.IncomingSms
+import io.github.fr_ost.hisab.SmsFilter
+import io.github.fr_ost.hisab.SmsReceiver
+import io.github.fr_ost.hisab.core.Clock
+import io.github.fr_ost.hisab.core.Dates
+import io.github.fr_ost.hisab.core.LedgerData
+import io.github.fr_ost.hisab.core.sms.Received
+import io.github.fr_ost.hisab.core.sms.ReceivedAt
+import io.github.fr_ost.hisab.core.sms.SmsImport
+import io.github.fr_ost.hisab.core.sms.SmsSender
+import io.github.fr_ost.hisab.data.Store
+import io.github.fr_ost.hisab.data.bigLedger
+import java.io.File
+import java.util.Collections
+import java.util.concurrent.Future
+import kotlin.concurrent.thread
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.util.ReflectionHelpers
+
+/** Messages from the moment they come: none is lost, none is read twice, and what isn't Hisab's business is left alone. */
+class SmsReadingTest : PhoneTest() {
+    private val today = Dates.today()
+
+    @Before
+    fun reading() {
+        app.preferences.readsSms.value = true
+        app.preferences.smsReadUntil = System.currentTimeMillis()
+        shadowOf(app).grantPermissions(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS, Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun money(id: Int, amount: Int = 500, balance: Int = 9_000, on: String = today) =
+        "You have received Tk $amount.00 from 01700000000. Fee Tk 0.00. Balance Tk $balance.00. TrxID ${"AB" + id.toString().padStart(8, '0')} at ${on.substring(8)}/${on.substring(5, 7)}/${on.take(4)} 00:01"
+
+    private val advert = "Shop at Daraz with bKash and get Tk 100 cashback! Offer ends soon."
+
+    private fun receive(intent: Intent) = deliver(SmsReceiver(), intent)
+
+    private fun wait(future: Future<*>) = until("the receiver to finish") { future.isDone }
+
+    /** The ledger is only opened when it is needed. */
+    private val opened: Boolean get() = ReflectionHelpers.getField<Lazy<*>>(app, "repository\$delegate").isInitialized()
+
+    private val job get() = app.getSystemService(JobScheduler::class.java).getPendingJob(8)
+    private val notifications get() = app.getSystemService(NotificationManager::class.java).activeNotifications.map { it.notification.extras.getString("android.title") }
+
+    private fun fromSms(): List<String> = app.repository.data.value!!.live().transactions.filter { it.smsKey != null }.map { it.smsKey!! }
+
+    /** A ledger in the phone's storage, and Hisab not running: the message starts it. */
+    private fun closed(ledger: LedgerData = small()) {
+        Store(app).use { it.replaceAll(ledger.records()) }
+        assertFalse(opened)
+    }
+
+    // ---- As they come -------------------------------------------------------------------
+
+    @Test
+    fun aMessageStartsHisabAndIsAdded() {
+        closed()
+        wait(receive(FakeSms.arrives("bKash", money(1))))
+        assertEquals(1, fromSms().size)
+        assertEquals(9_000_00L, app.repository.bookNow().summary("bkash")!!.balance)
+        assertTrue("$notifications", notifications.any { "500" in it.orEmpty() })
+        assertEquals("It has been read", 0, app.store.arrived().size)
+        assertNull("Nothing is left for later", job)
+    }
+
+    @Test
+    fun aLongMessageInPartsIsOne() {
+        closed()
+        val text = money(2) + "\nThank you for using bKash. Dial *247# for help. Never share your PIN or OTP with anyone, not even bKash."
+        assertTrue(text.length > 140)
+        wait(receive(FakeSms.arrives("bKash", text)))
+        assertEquals(listOf(SmsImport.key(text, "0")), fromSms())
+        assertEquals(text, app.repository.data.value!!.transactions.single { it.smsKey != null }.notes)
+    }
+
+    @Test
+    fun theSameMessageOnTwoSimsIsAddedOnce() {
+        closed()
+        val results = listOf(receive(FakeSms.arrives("bKash", money(3))), receive(FakeSms.arrives("bKash", money(3))))
+        results.forEach(::wait)
+        until("both to be read") { app.store.arrived().isEmpty() && job == null }
+        assertEquals(1, fromSms().size)
+    }
+
+    @Test
+    fun whatIsNotHisabsBusinessDoesNotEvenOpenIt() {
+        closed()
+        wait(receive(FakeSms.arrives("+8801712345678", "Send me Tk 500 please")))
+        wait(receive(FakeSms.arrives("bKash", "Your verification code is 123456")))
+        wait(receive(FakeSms.arrives("bKash", advert)))
+        wait(receive(FakeSms.arrives("Shwapno", "Thank you for shopping. You paid Tk 950.00 at SHWAPNO on $today.")))
+        assertEquals(0, app.store.arrived().size)
+        assertNull(job)
+        assertFalse("The whole ledger was read for it", opened)
+    }
+
+    @Test
+    fun aSenderThePersonIgnoresIsLeftAlone() {
+        closed()
+        app.preferences.ignoredSenders.value = setOf("BKASH")
+        wait(receive(FakeSms.arrives("bKash", money(4))))
+        assertFalse(opened)
+    }
+
+    @Test
+    fun switchedOffNothingIsReadNorKept() {
+        closed()
+        app.preferences.readsSms.value = false
+        wait(receive(FakeSms.arrives("bKash", money(5))))
+        assertEquals(0, app.store.arrived().size)
+        assertFalse(opened)
+    }
+
+    @Test
+    fun aBrokenOrStrangeBroadcastIsNothing() {
+        closed()
+        for (intent in listOf(
+            Intent("android.provider.Telephony.SMS_RECEIVED"),
+            Intent("android.provider.Telephony.SMS_RECEIVED").putExtra("pdus", arrayOf<Any>(ByteArray(3))).putExtra("format", "3gpp"),
+            Intent("something.else"),
+            Intent(),
+        )) receive(intent)
+        assertFalse(opened)
+    }
+
+    /** What can't be told without the ledger is the ledger's business; what is dropped before never mattered to it. */
+    @Test
+    fun whatIsLeftAloneWouldHaveBeenDroppedAnyway() {
+        val corpus = JSONObject(File("../core/src/test/resources/sms-corpus.json").readText())
+        val cases = corpus.getJSONArray("cases")
+        val ledger = begin()
+        val received = Clock.at(System.currentTimeMillis())
+        val (date, time) = Dates.local(System.currentTimeMillis())
+        var left = 0
+        for (index in 0 until cases.length()) {
+            val text = cases.getJSONObject(index).getString("text")
+            for (sender in listOf("bKash", "CityBank", "SHWAPNO", "16216")) {
+                if (SmsReading.concerns(app, IncomingSms(sender, text, System.currentTimeMillis()))) continue
+                left++
+                val outcome = SmsImport.receive(ledger, text.trim(), ReceivedAt(date, time), received, emptyMap(), System.currentTimeMillis(), SmsSender(sender, null))
+                assertEquals("$sender: $text", Received.Ignored, outcome)
+            }
+        }
+        assertTrue("$left of ${cases.length() * 4}", left > 50)
+    }
+
+    // ---- When there isn't time ---------------------------------------------------------------
+
+    @Test
+    fun manyAtOnceAreAllAddedOnce() {
+        closed()
+        val texts = (1..40).map { money(100 + it, amount = 100 + it, balance = 9_000 + it) }
+        val futures = Collections.synchronizedList(mutableListOf<Future<*>>())
+        // Two threads, as Android may deliver to one receiver while the other still works.
+        listOf(texts, texts.reversed()).map { list -> thread { list.forEach { futures += receive(FakeSms.arrives("bKash", it)) } } }.forEach { it.join() }
+        futures.forEach(::wait)
+        until("everything to be read") { app.store.arrived().isEmpty() && job == null }
+        assertEquals(texts.map { SmsImport.key(it, "0") }.toSet(), fromSms().toSet())
+        assertEquals(40, fromSms().size)
+        assertEquals(0, app.repository.waiting.value.size)
+    }
+
+    @Test
+    fun withTwentyThousandEntriesAMessageIsStoredAtOnceAndReadInTime() {
+        closed(bigLedger())
+        val began = System.nanoTime()
+        val future = receive(FakeSms.arrives("bKash", money(6)))
+        until("the message to be stored") { app.store.arrived().isNotEmpty() || opened }
+        val stored = (System.nanoTime() - began) / 1_000_000
+        wait(future)
+        val read = (System.nanoTime() - began) / 1_000_000
+        println("SPEED a message with 20,000 entries and Hisab closed: stored within $stored ms, added within $read ms")
+        assertTrue("$read ms", read < 5_000)
+        assertTrue(SmsImport.key(money(6), "0") in fromSms())
+    }
+
+    @Test
+    fun stoppedInTheMiddleTheMessageIsReadByTheJob() {
+        closed()
+        // Android stopped Hisab after the message was stored, before it was read.
+        app.store.arrive(listOf(IncomingSms("bKash", money(7), System.currentTimeMillis())))
+        SmsJob.schedule(app)
+        assertTrue(job!!.isPersisted)
+        val service = Robolectric.buildService(SmsJob::class.java).create().get()
+        assertTrue(service.onStartJob(ReflectionHelpers.newInstance(JobParameters::class.java)))
+        until("the job to finish") { shadowOf(service).isJobFinished }
+        assertFalse(shadowOf(service).isRescheduleNeeded)
+        assertEquals(1, fromSms().size)
+        assertEquals(1, notifications.count { "500" in it.orEmpty() })
+        assertNull(job)
+    }
+
+    @Test
+    fun stoppedInTheMiddleTheMessageIsReadWhenHisabIsOpenedAndOnlyOnce() {
+        closed()
+        val inbox = FakeSms.inbox(app)
+        val message = IncomingSms("bKash", money(8), System.currentTimeMillis())
+        inbox.messages += message
+        app.store.arrive(listOf(message))
+        app.cameToFront()
+        until("the message to be read") { opened && app.store.arrived().isEmpty() && app.repository.data.value != null && fromSms().isNotEmpty() }
+        until("the inbox to be looked at") { inbox.queries == 1 && SmsReading.caughtUp.value != null }
+        assertEquals(1, fromSms().size)
+        // Hisab's own screen says it.
+        assertEquals(1, SmsReading.caughtUp.value!!.added)
+        assertEquals(emptyList<String>(), notifications)
+    }
+
+    @Test
+    fun onAFullPhoneTheMessageIsReadLater() {
+        closed()
+        app.store.writableDatabase.execSQL("CREATE TRIGGER no_room BEFORE INSERT ON records BEGIN SELECT RAISE(ABORT, 'full'); END")
+        app.store.writableDatabase.execSQL("CREATE TRIGGER no_room_either BEFORE INSERT ON inbox BEGIN SELECT RAISE(ABORT, 'full'); END")
+        wait(receive(FakeSms.arrives("bKash", money(9))))
+        assertEquals("It is still here", 1, app.store.arrived().size)
+        assertNotNull("and will be tried again", job)
+        val service = Robolectric.buildService(SmsJob::class.java).create().get()
+        service.onStartJob(ReflectionHelpers.newInstance(JobParameters::class.java))
+        until("the job to finish") { shadowOf(service).isJobFinished }
+        assertTrue(shadowOf(service).isRescheduleNeeded)
+
+        app.store.writableDatabase.execSQL("DROP TRIGGER no_room")
+        app.store.writableDatabase.execSQL("DROP TRIGGER no_room_either")
+        runBlocking { SmsReading.readArrived(app) }
+        assertEquals(1, fromSms().size)
+        assertEquals(0, app.store.arrived().size)
+        assertNull(job)
+    }
+
+    @Test
+    fun switchedOffMeanwhileWhatCameIsNotReadAnyMore() {
+        closed()
+        app.store.arrive(listOf(IncomingSms("bKash", money(10), System.currentTimeMillis())))
+        app.preferences.readsSms.value = false
+        runBlocking { SmsReading.readArrived(app) }
+        assertEquals(0, app.store.arrived().size)
+        assertFalse(opened)
+    }
+
+    @Test
+    fun aMessageOfAlmostNothingButLinesIsRead() {
+        closed()
+        val strange = "Tk 5\n".repeat(395)
+        assertTrue(strange.length in 1_900..SmsFilter.MAX_TEXT)
+        val began = System.nanoTime()
+        SmsReading.concerns(app, IncomingSms("bKash", strange, System.currentTimeMillis()))
+        SmsReading.concerns(app, IncomingSms("bKash", "Tk 1" + "\n".repeat(1_900) + "Bal", System.currentTimeMillis()))
+        val took = (System.nanoTime() - began) / 1_000_000
+        assertTrue("$took ms", took < 2_000)
+    }
+
+    // ---- What came while Hisab couldn't run -----------------------------------------------------
+
+    private fun catchUp() = runBlocking { SmsReading.catchUp(app) }
+
+    @Test
+    fun whatCameMeanwhileIsReadFromTheInbox() {
+        begin()
+        val inbox = FakeSms.inbox(app)
+        val now = System.currentTimeMillis()
+        app.preferences.smsReadUntil = now - 3 * 3_600_000L
+        inbox.messages += IncomingSms("bKash", money(20), now - 5 * 3_600_000L)
+        inbox.messages += IncomingSms("bKash", money(21), now - 2 * 3_600_000L)
+        inbox.messages += IncomingSms("bKash", advert, now - 2 * 3_600_000L)
+        inbox.messages += IncomingSms("+8801712345678", "Tk 500 please", now - 3_600_000L)
+        catchUp()
+        assertEquals("The one from before was read then", listOf(SmsImport.key(money(21), "0")), fromSms())
+        assertEquals(1, SmsReading.caughtUp.value!!.added)
+        assertTrue(app.preferences.smsReadUntil >= now)
+        SmsReading.told()
+
+        // Again: nothing is added twice, and nothing is said.
+        app.preferences.smsReadUntil = now - 3 * 3_600_000L
+        catchUp()
+        assertEquals(1, fromSms().size)
+        assertNull(SmsReading.caughtUp.value)
+    }
+
+    @Test
+    fun anInboxThatCannotBeReadIsReadNextTime() {
+        begin()
+        val inbox = FakeSms.inbox(app)
+        val before = System.currentTimeMillis() - 3_600_000L
+        app.preferences.smsReadUntil = before
+        inbox.fails = true
+        catchUp()
+        assertEquals(before, app.preferences.smsReadUntil)
+        inbox.fails = false
+        inbox.messages += IncomingSms("bKash", money(22), before + 1_000)
+        catchUp()
+        assertEquals(1, fromSms().size)
+    }
+
+    @Test
+    fun aClockThatWasSetAheadDoesNotStopTheReading() {
+        begin()
+        val inbox = FakeSms.inbox(app)
+        val now = System.currentTimeMillis()
+        app.preferences.smsReadUntil = now + 400 * DAY
+        inbox.messages += IncomingSms("bKash", money(23), now - 60_000L)
+        catchUp()
+        assertEquals(1, fromSms().size)
+        assertTrue(app.preferences.smsReadUntil < now + DAY)
+    }
+
+    @Test
+    fun afterTheUpdateFromVersionTwoTheReadingBeginsNow() {
+        begin()
+        val inbox = FakeSms.inbox(app)
+        app.preferences.smsReadUntil = 0
+        inbox.messages += IncomingSms("bKash", money(24), System.currentTimeMillis() - 5 * DAY)
+        catchUp()
+        assertEquals("Twenty old messages would be offered again that were dealt with long ago", 0, fromSms().size)
+        assertTrue(app.preferences.smsReadUntil > 0)
+        assertEquals(0, app.repository.waiting.value.size)
+    }
+
+    @Test
+    fun withoutThePermissionTheInboxIsLeftAlone() {
+        begin()
+        val inbox = FakeSms.inbox(app)
+        shadowOf(app).denyPermissions(Manifest.permission.READ_SMS)
+        catchUp()
+        assertEquals(0, inbox.queries)
+    }
+
+    @Test
+    fun theLastThirtyDaysAreReadWhenAskedFor() {
+        begin()
+        val inbox = FakeSms.inbox(app)
+        val now = System.currentTimeMillis()
+        inbox.messages += IncomingSms("bKash", money(25, on = Dates.addDays(today, -29)), now - 29 * DAY)
+        inbox.messages += IncomingSms("bKash", money(26, on = Dates.addDays(today, -31)), now - 31 * DAY)
+        inbox.messages += IncomingSms("CityBank", "Your card ending 4567 was used for Tk 950.00 at SHWAPNO", now - DAY)
+        val summary = runBlocking { SmsReading.readRecent(app) }
+        assertEquals(SmsReading.Summary(read = 2, added = 1, balances = 0, existing = 0, waiting = 1), summary)
+        assertNull(SmsReading.progress.value)
+        assertEquals("Nothing in the notifications: the page says it", emptyList<String>(), notifications)
+    }
+
+    @Test
+    fun aMessageCountsFromWhenItWasSentUnlessThatCannotBe() {
+        val now = System.currentTimeMillis()
+        assertEquals("The phone was off for two days", now - 2 * DAY, SmsReading.moment(now - 2 * DAY, now))
+        assertEquals("From tomorrow", now, SmsReading.moment(now + DAY, now))
+        assertEquals("Not said", now, SmsReading.moment(0, now))
+        assertEquals("From years ago", now, SmsReading.moment(now - 900 * DAY, now))
+    }
+
+    @Test
+    fun nothingIsSaidAboutALedgerThatWasErasedMeanwhile() {
+        begin()
+        val messages = (1..10).map { IncomingSms("bKash", money(300 + it, amount = 100 + it), System.currentTimeMillis() - 1_000L * (10 - it)) }
+        val outcomes = runBlocking { SmsReading.read(app, messages) { if (it == 2) app.repository.wipe() } }
+        assertEquals(2, outcomes.count { it is Received.Added })
+        assertEquals(emptyList<String>(), notifications)
+        assertEquals(0, app.repository.waiting.value.size)
+    }
+
+    @Test
+    fun anErasedLedgerIsNotFilledAgain() {
+        begin()
+        val inbox = FakeSms.inbox(app)
+        repeat(30) { inbox.messages += IncomingSms("bKash", money(200 + it), System.currentTimeMillis() - 30_000L + it) }
+        app.preferences.smsReadUntil = System.currentTimeMillis() - DAY
+        val reading = thread { catchUp() }
+        until("the first message to be added", 20) { fromSms().isNotEmpty() || !reading.isAlive }
+        app.repository.wipe()
+        reading.join()
+        assertTrue(app.repository.data.value!!.isEmpty())
+        assertEquals(0, app.repository.waiting.value.size)
+        assertEquals("Nothing is said about what is gone", emptyList<String>(), notifications)
+    }
+}

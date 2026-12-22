@@ -84,7 +84,7 @@ internal fun SmsStep(welcome: Welcoming, onDone: () -> Unit) {
     } else {
         StepPage(
             "Automatic reading is on",
-            "From now on each bank and wallet message is recorded as it arrives, also while Hisab is closed.",
+            "Bank and wallet messages are now recorded as they arrive, also while Hisab is closed. Unclear ones wait for you.",
             buttons = {
                 if (read == null) {
                     HButton("Read the last ${SmsReading.RECENT_DAYS} days", welcome::readRecent, Modifier.fillMaxWidth(), busy = welcome.busy)
@@ -123,14 +123,20 @@ private fun Fact(icon: ImageVector, text: String) {
 
 @Composable
 private fun Reading(progress: SmsReading.Progress?) {
-    HCard(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
-        Text("Reading your messages", style = Hisab.type.section, color = Hisab.colors.text)
+    HCard {
+        // Said aloud once: the count under it changes all the time.
+        Text("Reading your messages", style = Hisab.type.section, color = Hisab.colors.text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         Gap(12)
-        val fraction = progress?.takeIf { it.total > 0 }?.let { it.done.toFloat() / it.total } ?: 0f
-        Meter(fraction, Hisab.colors.accent)
-        Gap(8)
-        Text(if (progress == null) "Looking through the last ${SmsReading.RECENT_DAYS} days." else "${progress.done} of ${Words.count(progress.total, "message")}", style = Hisab.type.small, color = Hisab.colors.textTertiary)
+        HowFar(progress, if (progress == null) "Looking through the last ${SmsReading.RECENT_DAYS} days." else "${progress.done} of ${Words.count(progress.total, "message")}")
     }
+}
+
+/** How far a reading of messages is: a bar, and `text` under it. */
+@Composable
+internal fun HowFar(progress: SmsReading.Progress?, text: String) {
+    Meter(progress?.takeIf { it.total > 0 }?.let { it.done.toFloat() / it.total } ?: 0f, Hisab.colors.accent)
+    Gap(8)
+    Text(text, style = Hisab.type.small, color = Hisab.colors.textTertiary)
 }
 
 @Composable

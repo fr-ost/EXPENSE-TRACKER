@@ -1,12 +1,31 @@
 package io.github.fr_ost.hisab.ui
 
 import android.app.Activity
+import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Intent
+import android.content.IntentSender
+import android.content.pm.ProviderInfo
+import android.database.Cursor
+import android.database.MatrixCursor
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.test.core.app.ApplicationProvider
 import io.github.fr_ost.hisab.core.Backup
 import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.Edits
@@ -15,14 +34,19 @@ import io.github.fr_ost.hisab.core.EntryType
 import io.github.fr_ost.hisab.core.ExpenseScope
 import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.data.Backups
+import io.github.fr_ost.hisab.ui.backup.Standing
+import io.github.fr_ost.hisab.ui.theme.Hisab
+import io.github.fr_ost.hisab.ui.theme.HisabTheme
 import java.io.File
+import java.io.FileNotFoundException
 import java.util.zip.GZIPInputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowContentResolver
 
 /** The backup page: how it says things stand, the files it keeps, saves and shares, and restoring one, with all that can be wrong with a file. */
 class BackupPageTest : ScreenTest() {
@@ -96,6 +120,90 @@ class BackupPageTest : ScreenTest() {
     }
 
     @Test
+    fun aChosenFolderGetsAFileForTheDay() {
+        val card = Folder.install(File(app.cacheDir, "card/Hisab").apply { mkdirs() })
+        start(open = "backup")
+        press("Choose a folder")
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, choose(card.tree).action)
+        soon("Backed up", exact = true)
+        assertTrue(shows("Kept in the folder “Hisab” on a memory card."))
+        assertTrue(shows("A file for each day, and the newest ten are kept."))
+        assertEquals(listOf(Backups.fileName(today)), card.names())
+        assertEquals(contents(ledger), contents(read(File(card.folder, Backups.fileName(today)).readText())))
+        shoot("backup-folder")
+
+        // Looking for one to restore begins where they are kept.
+        press("Choose a backup file")
+        @Suppress("DEPRECATION") val at = choose(null).getParcelableExtra<Uri>(DocumentsContract.EXTRA_INITIAL_URI)!!
+        assertEquals("1A2B-3C4D:Hisab", DocumentsContract.getDocumentId(at))
+    }
+
+    /** How things stand, by itself: what the storage of this phone can't bring about can still be looked at. Gives what was tapped. */
+    private fun standing(problem: String, held: Boolean = false): List<String> {
+        start()
+        val state = Backups.State(Backups.Place(file("other.json", website).toUri().toString(), "hisab-backup.json", isFolder = false), problem = problem, held = held)
+        val tapped = mutableListOf<String>()
+        activity {
+            it.setContent {
+                HisabTheme(false) {
+                    CompositionLocalProvider(LocalApp provides app, LocalBook provides app.repository.book.value!!) {
+                        Column(Modifier.background(Hisab.colors.canvas).padding(16.dp)) {
+                            Standing(state, null, 0, checked = true, onSave = { tapped += "save" }, onChange = { tapped += "change" }, onPick = { tapped += "pick" }, onLook = { tapped += "look" })
+                        }
+                    }
+                }
+            }
+        }
+        return tapped
+    }
+
+    /** What Hisab must not write over by itself is left alone until the person decides. */
+    @Test
+    fun aBackupThatMustStayIsWrittenOverOnlyWhenAsked() {
+        val tapped = standing("There is another backup in it already: 7 transactions, saved on 10 Jun 2026. Restore that one if you need it; trying again writes over it.", held = true)
+        assertTrue(shows("The backup there is left alone"))
+        assertTrue(shows("There is another backup in it already: 7 transactions, saved on 10 Jun 2026. Restore that one if you need it."))
+        tap("Look at that backup")
+        tap("Write over it")
+        tap("Choose another place")
+        assertEquals(listOf("look", "save", "change"), tapped)
+        shoot("backup-held")
+    }
+
+    @Test
+    fun aPlaceHisabMayNotUseAnyMoreIsChosenAgain() {
+        val tapped = standing("Hisab may no longer write there. Choose the place again.")
+        assertTrue(shows("The backup isn't up to date"))
+        tap("Choose a place")
+        tap("Try again")
+        assertEquals(listOf("change", "save"), tapped)
+        shoot("backup-lost")
+    }
+
+    /** The same with a file that holds the backup of another phone, where Backups holds such a one back. */
+    @Test
+    fun theBackupOfAnotherPhoneIsNotWrittenOver() {
+        start(open = "backup")
+        press("Choose a file")
+        val there = file("kept.json", website)
+        choose(there.toUri())
+        rule.waitUntil(10_000) { rule.waitForIdle(); app.backups.state.value.let { it.held || it.savedAt != null } }
+        assumeTrue("Backups writes over it", app.backups.state.value.held)
+        soon("The backup there is left alone")
+        assertEquals(website, there.readText())
+        shoot("backup-held-there")
+        press("Look at that backup")
+        soon("Restore this backup?")
+        press("Close")
+        press("Write over it")
+        assertTrue(shows("Write over the backup there?"))
+        assertEquals(website, there.readText())
+        press("Write over it")
+        soon("Backed up", exact = true)
+        assertEquals(contents(ledger), contents(read(there.readText())))
+    }
+
+    @Test
     fun goingBackWithoutChoosingChangesNothing() {
         start(open = "backup")
         press("Choose a folder")
@@ -142,31 +250,90 @@ class BackupPageTest : ScreenTest() {
     }
 
     @Test
-    fun oneFileIsSavedOrShared() {
+    fun oneFileIsSaved() {
         start(open = "backup")
         val name = Backups.fileName(today)
         press("Save a file")
         val saved = file("once.json", "")
         assertEquals(name, choose(saved.toUri()).getStringExtra(Intent.EXTRA_TITLE))
-        soon("Saved $name")
+        // By the name the person gave it.
+        soon("Saved once.json")
         assertEquals(contents(ledger), contents(read(saved.readText())))
         soon("Backed up by hand")
         assertTrue(shows("You made a backup file today"))
+        assertFalse(shows("It is on this phone too"))
         shoot("backup-once")
-
-        press("Share")
-        var shared: Intent? = null
-        rule.waitUntil(10_000) {
-            rule.waitForIdle()
-            shared = generateSequence { shadowOf(app).nextStartedActivity }.firstOrNull { it.action == Intent.ACTION_CHOOSER }
-            shared != null
-        }
-        @Suppress("DEPRECATION") val send = shared!!.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
-        assertEquals(Intent.ACTION_SEND, send.action)
-        assertEquals(contents(ledger), contents(read(File(app.cacheDir, "shared/$name").readText())))
 
         spend(20_00, "After that")
         soon("Not everything is backed up")
+    }
+
+    @Test
+    fun oneFileIsShared() {
+        start(open = "backup")
+        press("Share")
+        var sheet: Intent? = null
+        rule.waitUntil(10_000) {
+            rule.waitForIdle()
+            sheet = generateSequence { shadowOf(app).nextStartedActivity }.firstOrNull { it.action == Intent.ACTION_CHOOSER }
+            sheet != null
+        }
+        @Suppress("DEPRECATION") val send = sheet!!.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
+        assertEquals(Intent.ACTION_SEND, send.action)
+        assertEquals(contents(ledger), contents(read(File(app.cacheDir, "shared/${Backups.fileName(today)}").readText())))
+        // Closed without choosing an app, nothing has left the phone.
+        assertTrue(shows("Not backed up yet"))
+
+        recreate()
+        @Suppress("DEPRECATION") val chosen = sheet!!.getParcelableExtra<IntentSender>(Intent.EXTRA_CHOSEN_COMPONENT_INTENT_SENDER)!!
+        chosen.sendIntent(app, 0, null, null, null)
+        soon("Backed up by hand")
+        recreate()
+        soon("Backed up by hand")
+    }
+
+    /** No room there: nothing that only looks like a backup stays behind, and a file from before is never deleted. */
+    @Test
+    fun aFileThatCantBeSavedLeavesNothingBehind() {
+        val card = Folder.install(File(app.cacheDir, "full").apply { mkdirs() })
+        card.full = true
+        File(card.folder, "new.json").writeText("")
+        File(card.folder, "old.json").writeText("An older backup")
+        start(open = "backup")
+        press("Save a file")
+        choose(card.file("new.json"))
+        soon("The backup couldn't be saved.")
+        assertEquals(listOf("old.json"), card.names())
+        assertTrue(shows("Not backed up yet"))
+
+        val tried = card.refused
+        press("Save a file")
+        choose(card.file("old.json"))
+        rule.waitUntil(10_000) { rule.waitForIdle(); card.refused > tried }
+        // The button can be used again when all of it is over.
+        rule.waitUntil(10_000) { rule.onAllNodes(hasText("Save a file") and hasClickAction() and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("An older backup", File(card.folder, "old.json").readText())
+        assertTrue(shows("Not backed up yet"))
+    }
+
+    /** What is kept on the phone itself goes with it: that is said. */
+    @Test
+    fun aBackupOnThePhoneItselfIsNoSafePlace() {
+        val documents = Folder.install(File(app.cacheDir, "documents").apply { mkdirs() }, root = "primary:Documents")
+        start(open = "backup")
+        press("Save a file")
+        choose(documents.file("once.json"))
+        soon("Backed up by hand")
+        assertTrue(shows("It is on this phone too"))
+        recreate()
+        assertTrue(shows("It is on this phone too"))
+
+        press("Choose a folder")
+        choose(documents.tree)
+        soon("Backed up", exact = true)
+        assertTrue(shows("Kept in the folder “documents” on this phone."))
+        assertTrue(shows("It is on this phone too"))
+        shoot("backup-here")
     }
 
     @Test
@@ -323,16 +490,81 @@ class BackupPageTest : ScreenTest() {
         choose(kept.toUri())
         soon("Backed up", exact = true)
         val whole = kept.readText()
+        val before = contents(ledger)
 
         SQLiteDatabase.openDatabase(app.getDatabasePath("hisab.db").path, null, SQLiteDatabase.OPEN_READWRITE).use {
             it.insertOrThrow("records", null, ContentValues().apply { put("kind", "transaction"); put("id", "broken"); put("updated_at", 1); put("body", "{\"amount\":") })
         }
         app.repository.open()
+        rule.waitUntil(10_000) { app.repository.unreadable.value == 1 }
+        spend(10_00, "Only here")
         soon("No backup is made at the moment")
         assertTrue(shows("1 record on this phone can't be read any more"))
         shoot("backup-unreadable")
-        spend(10_00, "Only here")
         assertEquals(whole, kept.readText())
-        assertNotEquals(contents(ledger), contents(read(whole)))
+
+        // The way out is one tap away: the backup from before, looked at and restored.
+        press("Look at that backup")
+        soon("Restore this backup?")
+        assertTrue(shows("1 transaction recorded here after this backup was made isn't in it."))
+        press("Replace everything")
+        press("Replace everything")
+        soon("Backup restored")
+        press("Done")
+        soon("Backed up", exact = true)
+        assertEquals(0, app.repository.unreadable.value)
+        assertEquals(before, contents(ledger))
+    }
+}
+
+/** A folder as Android's own storage app hands it out, on a memory card or on the phone itself: as much of one as Hisab uses. */
+private class Folder(val folder: File, private val root: String) : ContentProvider() {
+    val tree: Uri get() = DocumentsContract.buildTreeDocumentUri(AUTHORITY, root)
+    fun file(name: String): Uri = DocumentsContract.buildDocumentUri(AUTHORITY, "$root/$name")
+    fun names(): List<String> = folder.list().orEmpty().sorted()
+
+    /** Without room, nothing can be written; how often that was tried. */
+    var full = false
+    var refused = 0
+
+    private fun file(uri: Uri) = DocumentsContract.getDocumentId(uri).let { if (it == root) folder else File(folder, it.substringAfterLast('/')) }
+    private fun id(file: File) = if (file == folder) root else "$root/${file.name}"
+
+    override fun onCreate() = true
+    override fun getType(uri: Uri): String? = null
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<String>?) = 0
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<String>?) = 0
+
+    override fun query(uri: Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): Cursor {
+        val columns = projection ?: arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+        val files = if (uri.lastPathSegment == "children") folder.listFiles().orEmpty().toList() else listOf(file(uri)).filter { it.exists() }
+        return MatrixCursor(columns).apply { files.forEach { file -> addRow(columns.map { if (it == DocumentsContract.Document.COLUMN_DISPLAY_NAME) file.name else id(file) }) } }
+    }
+
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        if (full && 'w' in mode) throw FileNotFoundException("No room left").also { refused++ }
+        return ParcelFileDescriptor.open(file(uri), ParcelFileDescriptor.parseMode(mode))
+    }
+
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
+        @Suppress("DEPRECATION") val uri = extras!!.getParcelable<Uri>("uri")!!
+        val name = extras.getString(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+        val made = when (method) {
+            "android:createDocument" -> File(folder, name!!).apply { createNewFile() }
+            "android:renameDocument" -> File(folder, name!!).also { file(uri).renameTo(it) }
+            "android:deleteDocument" -> file(uri).also { it.delete() }
+            else -> throw UnsupportedOperationException(method)
+        }
+        return Bundle().apply { putParcelable("uri", DocumentsContract.buildDocumentUriUsingTree(tree, id(made))) }
+    }
+
+    companion object {
+        private const val AUTHORITY = "com.android.externalstorage.documents"
+
+        fun install(folder: File, root: String = "1A2B-3C4D:Hisab") = Folder(folder, root).also {
+            it.attachInfo(ApplicationProvider.getApplicationContext(), ProviderInfo().apply { authority = AUTHORITY })
+            ShadowContentResolver.registerProviderInternal(AUTHORITY, it)
+        }
     }
 }

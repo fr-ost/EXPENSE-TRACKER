@@ -121,7 +121,7 @@ fun EntryFields(
     val form = Form(draft, onChange, problems, places, LocalFocusManager.current)
     val order = if (transfer) TRANSFER_ORDER else ORDER
     // Problems of the caller's own fields (an end date, a fee) are the caller's to show.
-    ShowFirstProblem(order.firstOrNull { it in problems } ?: "".takeIf { problems.keys.any { field -> field in EVERYWHERE } }, tries, places)
+    ShowFirstProblem(order.firstOrNull { it in problems } ?: "".takeIf { problems.keys.any { field -> field in EVERYWHERE } }, tries, form)
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Segmented(TYPES, draft.type, { it.title }, { form.choose(draft.withType(it, StartAccounts(book.live, app.preferences::lastAccount))) })
@@ -192,6 +192,9 @@ private val TRANSFER_ORDER = listOf("amount", "accountId", "toAccountId", "toAmo
 /** Everything a transaction itself can be refused for; "" is the whole of it. */
 private val EVERYWHERE = TRANSFER_ORDER.toSet() + listOf("", "scope")
 
+/** What is typed: a problem there is put right with the keyboard. */
+private val TYPED = setOf("amount", "toAmount", "description", "notes")
+
 /** Where each field is on the form, to scroll to it. */
 private class Places {
     class Place {
@@ -206,7 +209,7 @@ private class Places {
 private fun Modifier.at(place: Places.Place): Modifier = bringIntoViewRequester(place.requester).onSizeChanged { place.size = it }
 
 @Composable
-private fun ShowFirstProblem(field: String?, tries: Int, places: Places) {
+private fun ShowFirstProblem(field: String?, tries: Int, form: Form) {
     val room = with(LocalDensity.current) { 20.dp.toPx() }
     // Not again for the same tap, after the phone was turned.
     var shown by rememberSaveable { mutableIntStateOf(tries) }
@@ -214,9 +217,10 @@ private fun ShowFirstProblem(field: String?, tries: Int, places: Places) {
         if (tries == shown) return@LaunchedEffect
         shown = tries
         if (field == null) return@LaunchedEffect
+        if (field !in TYPED) form.leaveField()
         // Once the problems are drawn: they make their fields higher.
         withFrameNanos { }
-        val place = places.of(field)
+        val place = form.places.of(field)
         place.requester.bringIntoView(Rect(0f, -room, place.size.width.toFloat(), place.size.height + room))
     }
 }
@@ -337,7 +341,7 @@ private fun DatePart(form: Form, use: EntryUse) {
             dateName(draft.date, today), { picking = "date" }, label = if (use == EntryUse.RECURRING) "First payment" else "Date", error = form.problems["date"], trailingIcon = Lucide.CalendarDays,
             hint = "Counts from ${Words.long(draft.date).substringAfter(", ").removeSuffix(" ${today.take(4)}")}.".takeIf { use == EntryUse.ENTRY && draft.date > today },
             labelEnd = {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(Modifier.padding(bottom = chipRows().spacing), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = chipRows()) {
                     Chip("Today", draft.date == today, { form.choose(draft.copy(date = today)) })
                     if (use != EntryUse.RECURRING) Chip("Yesterday", draft.date == yesterday, { form.choose(draft.copy(date = yesterday)) })
                     if (timed && draft.time == null) DoingChip("Time", Lucide.Clock) { form.leaveField(); picking = "time" }
@@ -456,7 +460,7 @@ private fun DescriptionPart(form: Form, suggests: Boolean) {
                     withFrameNanos { }
                     place.requester.bringIntoView()
                 }
-                FlowRow(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = chipRows()) {
                     found.forEach { earlier ->
                         val category = book.category(earlier.categoryId)
                         DoingChip(earlier.description, if (category == null) Lucide.History else Lucide.ledger(category.icon)) { form.choose(draft.like(earlier, book.live)) }

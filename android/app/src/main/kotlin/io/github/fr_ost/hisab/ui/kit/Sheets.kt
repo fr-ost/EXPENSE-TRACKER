@@ -4,7 +4,6 @@ package io.github.fr_ost.hisab.ui.kit
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -190,14 +189,17 @@ fun HSheet(
 /** One thing to choose in a `PickSheet`. */
 data class Pick<T>(val value: T, val title: String, val subtitle: String? = null, val detail: String? = null, val leading: (@Composable () -> Unit)? = null)
 
-/** Choose one of a list; a long list can be searched. `extra` is a last row for something new ("Add an account"). */
+/** Choose one of a list; a long list can be searched. `extra` is a button under it, always in reach, for something new ("New account"). */
 @Composable
 fun <T> PickSheet(title: String, options: List<Pick<T>>, selected: T?, onPick: (T) -> Unit, onClose: () -> Unit, subtitle: String? = null, extra: Pair<String, () -> Unit>? = null) {
     val c = Hisab.colors
     var query by rememberSaveable { mutableStateOf("") }
     val words = query.trim()
     val shown = if (words.isEmpty()) options else options.filter { it.title.contains(words, ignoreCase = true) || it.subtitle?.contains(words, ignoreCase = true) == true }
-    HSheet(title, onClose, subtitle = subtitle, scrolls = false) { close ->
+    HSheet(
+        title, onClose, subtitle = subtitle, scrolls = false,
+        footer = extra?.let { (words, onNew) -> { close -> HButton(words, { onNew(); close() }, Modifier.weight(1f), kind = ButtonKind.SECONDARY, icon = Lucide.Plus) } },
+    ) { close ->
         if (options.size > 12) {
             TextInput(query, { query = it }, Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp), placeholder = "Search", icon = Lucide.Search)
         }
@@ -206,18 +208,6 @@ fun <T> PickSheet(title: String, options: List<Pick<T>>, selected: T?, onPick: (
                 PickRow(option.title, option.value == selected, { onPick(option.value); close() }, subtitle = option.subtitle, detail = option.detail, leading = option.leading)
             }
             if (shown.isEmpty()) item { Text("Nothing matches “$words”.", style = Hisab.type.body, color = c.textTertiary, modifier = Modifier.padding(20.dp)) }
-            if (extra != null) {
-                item {
-                    Row(
-                        Modifier.fillMaxWidth().clickable(role = Role.Button) { extra.second(); close() }.heightIn(min = 54.dp).padding(horizontal = 20.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Lucide.Plus, contentDescription = null, tint = c.accentText, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Text(extra.first, style = Hisab.type.bodyStrong, color = c.accentText)
-                    }
-                }
-            }
             item { Spacer(Modifier.height(10.dp)) }
         }
     }

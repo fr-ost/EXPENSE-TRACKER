@@ -2,5 +2,8 @@
 <resources>
     <style name="Theme.Hisab" parent="Theme.AppCompat.NoActionBar">
         <item name="android:windowBackground">@color/ink</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@color/ink</item>
+        <item name="colorAccent">@color/canvas</item>
     </style>
 </resources>

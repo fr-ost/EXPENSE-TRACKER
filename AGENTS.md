@@ -151,6 +151,12 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   to a recorded entry brings its fee; what the person deleted is not brought
   back by the same message. `SmsFilter.kt` decides which messages are read at
   all (a business sender, about money, never a code).
+- An SMS that has just come is stored first (`Store.arrive`) and read after
+  (`SmsReading.readArrived`), so none is lost when Android stops Hisab in
+  between; `SmsJob` takes up what was left. Opening Hisab catches up from the
+  inbox. Messages the phone should have handed over and didn't are counted
+  (`SmsReading.late`): from two on the person is shown how to let Hisab run in
+  the background, with their maker's own steps (`PhoneMaker`).
 - On the phone every record is `Synced` (stable id, `updatedAt` from
   `SyncClock`, device, `deleted` tombstone without contents). `Edits`,
   `Recurrings` and `SmsImport` are pure and return unstamped records;
@@ -169,17 +175,20 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   codes for three hours).
 - What Hisab reads and keeps is said in three places that must agree with the
   code and with each other: the disclosure (`ui/sms/SmsAccess.kt`), the policy
-  (`docs/privacy-android.md`, shown in the app too) and the forms
-  (`docs/google-play.md`). Google checks them.
+  (`ui/about/Policy.kt`; `docs/privacy-android.md` is the same text, and
+  `PolicyTest` compares them) and the forms (`docs/google-play.md`). Google
+  checks them.
 - The app is built and tested by `.github/workflows/android.yml` (the Android
   SDK and Google's Maven aren't reachable from every environment; push and
   read the run): the ledger's tests, also in Bangla, the screens' tests
   (Robolectric), lint, then the signed app on emulated phones, where
-  `android/tools/phone.py` uses it like a person, with real SMS. Its version
-  is `3.0.<run number + 100>`: Google Play never takes a number twice. A push
-  to `main` publishes the result as a release. Signing keys are secrets, never
-  in the repository. Publishing: `docs/google-play.md`; pictures for the store
-  and the icon come from `scripts/generate-play-graphics.mjs`.
+  `android/tools/walkthrough.py` uses it like a person (through `phone.py`), with
+  real SMS; pictures and films of it are in the run's artifacts and log. Its
+  version is `3.0.<run number + 100>`: Google Play never takes a number twice.
+  A push to `main` publishes the result as a release. Signing keys are secrets,
+  never in the repository. Publishing: `docs/google-play.md`; the store's
+  pictures are made by `scripts/generate-play-graphics.mjs` from those of the
+  walk-through's `store` story, the video of the SMS permission by `video`.
 - Displaying money (`formatMoney`) must never throw: it runs during render,
   and amount fields hold partial input like "12.". `ResponsiveSheet` wraps its
   content in `SheetErrorBoundary`, so a crash in a form stays in its sheet;

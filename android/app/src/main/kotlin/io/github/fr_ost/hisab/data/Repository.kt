@@ -156,7 +156,10 @@ class Repository(context: Context, val preferences: Preferences, private val sto
     }
 
     /** The ledger with its totals as of now, for work without a screen: `book` may still be a change, or a day, behind. */
-    fun bookNow(): Book = Book(current, Dates.today(), preferences.hideAmounts.value).prepare()
+    fun bookNow(): Book {
+        val now = Book(current, Dates.today(), preferences.hideAmounts.value)
+        return book.value?.takeIf { it.all === now.all && it.today == now.today && it.hidden == now.hidden } ?: now.prepare()
+    }
 
     /**
      * The day may have changed (the app came back, midnight passed, another

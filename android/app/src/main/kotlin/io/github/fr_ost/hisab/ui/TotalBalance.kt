@@ -1,4 +1,4 @@
-package io.github.fr_ost.hisab.ui.overview
+package io.github.fr_ost.hisab.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -22,31 +23,31 @@ import io.github.fr_ost.hisab.core.BalanceTotals
 import io.github.fr_ost.hisab.core.ForeignCurrency
 import io.github.fr_ost.hisab.core.Money
 import io.github.fr_ost.hisab.core.Words
-import io.github.fr_ost.hisab.ui.LocalBook
-import io.github.fr_ost.hisab.ui.LocalNav
-import io.github.fr_ost.hisab.ui.Sheet
-import io.github.fr_ost.hisab.ui.Tab
+import io.github.fr_ost.hisab.data.Book
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.FitText
 import io.github.fr_ost.hisab.ui.kit.HButton
 import io.github.fr_ost.hisab.ui.kit.Note
 import io.github.fr_ost.hisab.ui.kit.NoteTone
+import io.github.fr_ost.hisab.ui.kit.outset
 import io.github.fr_ost.hisab.ui.theme.Hisab
 
+/** "$1 = ৳122.45": one unit of a currency in the main one. */
+internal fun Book.rateWords(currency: String, rate: String): String = "${Money.symbol(currency)}1 = ${Money.symbol(base)}$rate"
+
 /**
- * Everything the person holds, as one number in the main currency: every
- * account counts, also one that isn't used any more. Under it what is held in
- * each currency and at which rate it counts; a currency without a rate is
- * said to be left out, and gets one from here. `month`: the one the page
- * shows; the balance is always today's, and says so beside another month.
+ * What all accounts hold together, in the main currency. With more than one
+ * currency: what is held in each and at which rate it counts; a currency
+ * without a rate is said to be left out, and gets one from here. `month`: the
+ * one the page shows; the balance is always today's, and says so beside
+ * another month. `onOpen`: a tap leads to the accounts.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun TotalBalance(month: String, modifier: Modifier = Modifier) {
+fun TotalBalance(modifier: Modifier = Modifier, month: String = LocalBook.current.month, onOpen: (() -> Unit)? = null) {
     val c = Hisab.colors
     val book = LocalBook.current
-    val nav = LocalNav.current
     val totals = remember(book) { BalanceTotals.of(book.summaries, book.fx) }
     val held = totals.byCurrency
     val missing = held.filter { (_, _, rate) -> rate == null }.map { (currency, total, _) -> currency to total }
@@ -56,7 +57,7 @@ internal fun TotalBalance(month: String, modifier: Modifier = Modifier) {
             Modifier
                 .outset(8.dp)
                 .clip(Hisab.control)
-                .clickable(onClickLabel = "See your accounts", role = Role.Button) { nav.select(Tab.ACCOUNTS) }
+                .then(if (onOpen == null) Modifier.semantics(mergeDescendants = true) {} else Modifier.clickable(onClickLabel = "See your accounts", role = Role.Button, onClick = onOpen))
                 .padding(horizontal = 8.dp, vertical = 4.dp)
                 .fillMaxWidth(),
         ) {
@@ -95,8 +96,8 @@ private fun RateLine(foreign: ForeignCurrency) {
     val conversion = foreign.lastConversion?.takeIf { foreign.source == ForeignCurrency.Source.CONVERSION }
     Text(
         buildAnnotatedString {
-            append("${Money.symbol(foreign.currency)}1 = ${Money.symbol(book.base)}${foreign.rate}")
-            conversion?.let { (_, date) -> append(" (your conversion on ${if (date.take(4) == book.today.take(4)) Words.short(date) else Words.medium(date)})") }
+            append(book.rateWords(foreign.currency, foreign.rate.orEmpty()))
+            conversion?.let { (_, date) -> append(" (your conversion ${Words.within(date, book.today)})") }
             append(" · ")
             withStyle(SpanStyle(color = c.accentText, fontWeight = FontWeight.Medium)) { append("Change") }
         },

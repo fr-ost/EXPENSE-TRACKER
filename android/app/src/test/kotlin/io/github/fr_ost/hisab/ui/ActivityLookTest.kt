@@ -6,7 +6,6 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
@@ -131,6 +130,14 @@ class ActivityLookTest : ScreenTest() {
         shoot("a4-list-dark")
         tap("Filters")
         shoot("a5-filters-dark")
+        tap("This year")
+        tap("Any account")
+        tap("bKash")
+        tap("Show ", exact = false)
+        waitFor("Remove filter: bKash")
+        shoot("a5b-filtered-dark")
+        tap("Export")
+        shoot("a5c-export-dark")
     }
 
     @Test
@@ -236,6 +243,26 @@ class ActivityLookTest : ScreenTest() {
     }
 
     @Test
+    fun formDark() {
+        start(rich(), dark = true)
+        go("new")
+        tap("Transfer")
+        tap("Add transfer")
+        shoot("e31-problems-dark")
+        tap("Open the calculator")
+        for (key in listOf("1", "2", "0", "0", "Times", "3")) tap(key)
+        shoot("e32-calculator-dark")
+        tap("Equals")
+        tap("From, ", exact = false)
+        shoot("e33-accounts-dark")
+        tap("Salary account", exact = false)
+        bring("Count this transfer")
+        tap("Count this transfer as an expense")
+        bring("counted as spending")
+        shoot("e34-counted-dark")
+    }
+
+    @Test
     fun formSideways() {
         start(rich(), size = "w640dp-h360dp")
         go("new")
@@ -254,8 +281,30 @@ class ActivityLookTest : ScreenTest() {
         shoot("e20-new-twice")
         bring("Yesterday")
         shoot("e20b-new-twice")
+        bring("Don't change the balance")
+        shoot("e20d-new-twice")
         bring("Add a note")
         shoot("e20c-new-twice")
+    }
+
+    /** Android lets small text grow more than large text: what is made to fit must still fit. */
+    @Test
+    fun amountsFitWithLargerLetters() {
+        start(size = "w430dp-h700dp", letters = 1.3f)
+        tap("Activity")
+        waitFor("transactions")
+        shoot("a18-figures-larger")
+        go("new")
+        type("Amount", "12345678.95")
+        shoot("e29-amount-larger")
+    }
+
+    @Test
+    fun amountsFitWithTheLargestLetters() {
+        start(size = "w392dp-h700dp", letters = 2f)
+        go("new")
+        type("Amount", "12345678.95")
+        shoot("e30-amount-largest")
     }
 
     @Test
@@ -284,6 +333,41 @@ class ActivityLookTest : ScreenTest() {
     }
 
     @Test
+    fun longWordsAndAmounts() {
+        start(rich(), size = "w360dp-h640dp", letters = 1.3f)
+        tap("Activity")
+        waitFor("transactions")
+        tap("Filters")
+        tap("Account, Any account")
+        tap("Dutch-Bangla Bank Savings Account 2")
+        bring("Amount from")
+        type("Amount from", "1000000")
+        type("To", "99999999999")
+        shoot("a16-long-filters")
+        bring("From – to")
+        tap("From – to")
+        tap("From, Choose", exact = false)
+        tap("Choose")
+        bring("From – to")
+        shoot("a16b-long-filters")
+        tap("Clear from")
+        tap("Show ", exact = false)
+        waitFor("Remove filter")
+        shoot("a17-long-pills")
+        go("new")
+        type("Amount", "999999999999.99")
+        tap("Transfer")
+        tap("From, ", exact = false)
+        tap("Dutch-Bangla Bank Savings Account 2")
+        shoot("e28-long")
+        find("Swap accounts").performScrollTo()
+        shoot("e28b-long")
+        bring("Add a note")
+        find("Add a note").performScrollTo()
+        shoot("e28c-long")
+    }
+
+    @Test
     fun tablet() {
         start(rich(), size = "w900dp-h1200dp")
         tap("Activity")
@@ -308,6 +392,7 @@ class ActivityLookTest : ScreenTest() {
         shoot("e24-time")
         tap("Choose")
         tap("Yesterday")
+        bring("won't change the current balance")
         shoot("e25-hint")
         go("entry:next1")
         waitFor("Edit transaction")

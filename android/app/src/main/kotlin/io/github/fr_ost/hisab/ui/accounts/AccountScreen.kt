@@ -30,7 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -75,8 +74,10 @@ import io.github.fr_ost.hisab.ui.kit.HIconButton
 import io.github.fr_ost.hisab.ui.kit.Hairline
 import io.github.fr_ost.hisab.ui.kit.ListCard
 import io.github.fr_ost.hisab.ui.kit.Note
+import io.github.fr_ost.hisab.ui.kit.NoteTone
 import io.github.fr_ost.hisab.ui.kit.Segmented
 import io.github.fr_ost.hisab.ui.kit.TextLink
+import io.github.fr_ost.hisab.ui.kit.cramped
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import io.github.fr_ost.hisab.ui.title
 
@@ -158,8 +159,8 @@ private fun Day(date: String, entries: List<Transaction>, accountId: String) {
 
 // ---- What it holds ---------------------------------------------------------------
 
-/** "Balance checked today at 2:05 pm", or from an SMS: how the balance is known. */
-internal fun AccountSummary.checkedWords(today: String): String? = lastUpdate?.let { update ->
+/** "Balance checked today at 2:05 pm", or from an SMS: how the balance is known. One from before the opening balance no longer counts. */
+internal fun AccountSummary.checkedWords(today: String): String? = lastUpdate?.takeIf { it.date >= account.openingDate }?.let { update ->
     val sms = update.source == CheckpointSource.SMS
     val time = if (sms) update.messageTime else update.time ?: update.loggedTime?.take(5)
     "${if (sms) "Balance from an SMS" else "Balance checked"} ${Words.within(update.messageDate ?: update.date, today)}${time?.let { " at ${Words.time(it)}" }.orEmpty()}"
@@ -247,10 +248,11 @@ private fun BalanceCard(summary: AccountSummary, since: String) {
     fun money(minor: Long) = book.money(minor, account.currency)
 
     HCard {
-        CardTitle("Balance", "${if (from.take(4) == book.today.take(4)) Words.short(from) else Words.medium(from)} – today")
+        val began = if (from.take(4) == book.today.take(4)) Words.short(from) else Words.medium(from)
+        CardTitle("Balance", "$began – today")
         if (spans.size > 1) {
             Gap(12)
-            val short = LocalDensity.current.fontScale > 1.4f
+            val short = cramped()
             Segmented(spans, span, { spanName(it, short) }, { wanted = it })
         }
         Gap(16)
@@ -260,7 +262,7 @@ private fun BalanceCard(summary: AccountSummary, since: String) {
             c.palette(account.color ?: defaultColor(account.type)),
             axis = { book.short(it, account.currency) },
             label = label,
-            description = "Balance of ${account.name}: ${money(days.first().second)} on ${Words.short(from)}, ${money(days.last().second)} today, lowest ${money(lowest.second)}, highest ${money(highest.second)}",
+            description = "Balance of ${account.name}: ${money(days.first().second)} on $began, ${money(days.last().second)} today, lowest ${money(lowest.second)}, highest ${money(highest.second)}",
             tip = { i -> ChartTip(Words.day(days[i].first, book.today), listOf(ChartRow("Balance", money(days[i].second)))) },
         )
         if (lowest.second != highest.second) {
@@ -286,6 +288,9 @@ private fun Extreme(label: String, day: Pair<String, Long>, currency: String) {
 /** What moved a balance over some days: `start` + `inflow` − `outflow` + `updates` = `end`. */
 internal data class Flow(val start: Long, val inflow: Long, val outflow: Long, val updates: Long, val end: Long)
 
+/** Since the opening balance. */
+internal fun AccountSummary.sinceOpening() = Flow(account.openingBalance, inflow, outflow, corrections, balance)
+
 /** From the start of `from` to the end of `to`. */
 internal fun Ledger.flow(accountId: String, from: String, to: String): Flow {
     val within = entries(accountId).filter { it.date in from..to }
@@ -310,7 +315,7 @@ private fun FlowCard(summary: AccountSummary) {
     var ever by rememberSaveable { mutableStateOf(false) }
     val whole = ever || young
     val flow = remember(book, account.id, whole) {
-        if (whole) Flow(account.openingBalance, summary.inflow, summary.outflow, summary.corrections, summary.balance) else book.ledger.flow(account.id, monthStart, book.today)
+        if (whole) summary.sinceOpening() else book.ledger.flow(account.id, monthStart, book.today)
     }
     val filter = EntryFilter(accountId = account.id).let { if (whole) it else it.inMonth(book.month) }
     val open = { nav.open(Screen.Activity(filter)) }
@@ -321,7 +326,8 @@ private fun FlowCard(summary: AccountSummary) {
         CardTitle("Money in and out", modifier = side)
         if (!young) {
             Gap(12)
-            Segmented(listOf(false, true), ever, { if (it) "All time" else "This month" }, { ever = it }, side)
+            val short = cramped()
+            Segmented(listOf(false, true), ever, { if (it) "All time" else if (short) "Month" else "This month" }, { ever = it }, side)
         }
         Gap(8)
         MovedLine(if (whole) opened else "Start of ${Words.month(book.month).substringBefore(' ')}", money(flow.start), c.balance(flow.start))
@@ -338,5 +344,14 @@ private fun MovedLine(label: String, value: String, color: Color, note: String? 
     val whole = if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = "Show the transactions", onClick = onClick) else Modifier.semantics(mergeDescendants = true) {}
     Box(Modifier.fillMaxWidth().then(whole).padding(horizontal = 18.dp, vertical = 8.dp)) {
         FigureLine(label, value, strong = strong, valueColor = color, note = note)
+    }
+}
+
+/** A currency that isn't in the totals because its rate isn't known, with the way to add it. */
+@Composable
+private fun MissingRate(currency: String, modifier: Modifier = Modifier) {
+    val nav = LocalNav.current
+    Note("$currency isn't counted in your totals yet: Hisab doesn't know its rate.", NoteTone.WARNING, Lucide.Coins, modifier) {
+        HButton("Add rate", { nav.open(Sheet.EditRate(currency)) }, kind = ButtonKind.SECONDARY, compact = true)
     }
 }

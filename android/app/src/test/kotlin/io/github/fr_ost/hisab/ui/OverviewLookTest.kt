@@ -66,6 +66,7 @@ class OverviewLookTest : ScreenTest() {
 
     @Test fun nothingIsCut() = nothingIsCut(1f, null)
     @Test fun nothingIsCutInLargeLetters() = nothingIsCut(1.3f, null)
+    @Test fun nothingIsCutInVeryLargeLetters() = nothingIsCut(1.5f, null)
     @Test fun nothingIsCutInHugeLetters() = nothingIsCut(2f, null)
     @Test fun nothingIsCutInBudgets() = nothingIsCut(1f, "budgets")
     @Test fun nothingIsCutInBudgetsInLargeLetters() = nothingIsCut(1.3f, "budgets")

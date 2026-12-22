@@ -17,11 +17,15 @@ import io.github.fr_ost.hisab.ui.LocalNav
 import io.github.fr_ost.hisab.ui.MonthSwitcher
 import io.github.fr_ost.hisab.ui.Page
 import io.github.fr_ost.hisab.ui.Sheet
+import io.github.fr_ost.hisab.ui.Tab
+import io.github.fr_ost.hisab.ui.TotalBalance
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.EmptyState
 import io.github.fr_ost.hisab.ui.kit.HButton
 import io.github.fr_ost.hisab.ui.kit.HCard
 import io.github.fr_ost.hisab.ui.kit.TextLink
+import io.github.fr_ost.hisab.ui.welcome.ExampleCard
+import io.github.fr_ost.hisab.ui.welcome.isExample
 
 /**
  * The first page: what needs attention, everything the person holds, and one
@@ -48,6 +52,7 @@ fun OverviewScreen() {
 @Composable
 private fun OneMonth(figures: OverviewFigures, month: String, onChoose: (String) -> Unit) {
     val book = LocalBook.current
+    val nav = LocalNav.current
     val attention = rememberAttention(figures.changedAt)
     Page(
         "Overview",
@@ -59,8 +64,9 @@ private fun OneMonth(figures: OverviewFigures, month: String, onChoose: (String)
             }
         },
     ) {
+        if (book.isExample) item("example") { ExampleCard() }
         if (attention.items.isNotEmpty()) item("attention") { AttentionCard(attention, Modifier.animateItem()) }
-        item("total") { TotalBalance(month, Modifier.padding(vertical = 8.dp)) }
+        item("total") { TotalBalance(Modifier.padding(vertical = 8.dp), month) { nav.select(Tab.ACCOUNTS) } }
         if (figures.first == null) {
             item("first") { FirstTransaction() }
         } else {

@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -66,10 +67,9 @@ import io.github.fr_ost.hisab.ui.EntryRow
 import io.github.fr_ost.hisab.ui.LocalBook
 import io.github.fr_ost.hisab.ui.Navigator
 import io.github.fr_ost.hisab.ui.Sheet
-import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.iconKey
+import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
-import io.github.fr_ost.hisab.ui.kit.Chip
 import io.github.fr_ost.hisab.ui.kit.Gap
 import io.github.fr_ost.hisab.ui.kit.HButton
 import io.github.fr_ost.hisab.ui.kit.HCard
@@ -86,6 +86,7 @@ import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
 import io.github.fr_ost.hisab.ui.kit.framed
 import io.github.fr_ost.hisab.ui.scopeColor
 import io.github.fr_ost.hisab.ui.theme.Hisab
+import io.github.fr_ost.hisab.ui.title
 
 /** What the buttons of a card do. `show` opens something of one message over the page ("edit:<its key>"). */
 @Stable
@@ -142,7 +143,7 @@ internal fun SmsCard(message: ListedSms, on: SmsCardActions, modifier: Modifier 
                 message.finished -> Outcome(message, on)
                 else -> Pending(message, on)
             }
-            Gap(6)
+            Gap(4)
             SmsText(message)
             CardButtons(message, on)
         }
@@ -187,6 +188,13 @@ private fun Book.amountOf(message: ListedSms): String? {
     }
 }
 
+/** Why a message was skipped; the tag beside it says that it was. */
+private fun reasonOf(reason: IgnoreReason) = when (reason) {
+    IgnoreReason.OTP -> "Verification code"
+    IgnoreReason.REMINDER -> "A reminder or statement"
+    IgnoreReason.PROMO, IgnoreReason.FAILED, IgnoreReason.NO_AMOUNT -> reason.label
+}
+
 @Composable
 private fun StatusTag(message: ListedSms) {
     val (text, tone) = when {
@@ -216,7 +224,7 @@ private fun CardHead(message: ListedSms) {
     val skipped = message.status == SmsStatus.IGNORED && !message.balanceOnly
     val amount = book.amountOf(message)
     // Of a message that is no transaction it only matters why.
-    val reason = item.parsed.ignored?.label.takeIf { skipped }
+    val reason = item.parsed.ignored.takeIf { skipped }?.let(::reasonOf)
     val said = if (reason != null) listOf(reason) else listOfNotNull(provider?.name ?: message.from?.sender, Words.day(item.draft.date, book.today), item.draft.time?.let(Words::time))
     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) {
         when {
@@ -282,8 +290,11 @@ private fun Choices(message: ListedSms, on: SmsCardActions) {
         if (draft.type == EntryType.TRANSFER) {
             val credit = message.item.parsed.direction == Direction.CREDIT
             AccountFact(draft.accountId, if (credit) "other" else "own", "From")
-            Icon(Lucide.ArrowRight, contentDescription = "to", tint = c.textTertiary, modifier = Modifier.size(15.dp))
-            AccountFact(draft.toAccountId, if (credit) "own" else "other", "To")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Lucide.ArrowRight, contentDescription = null, tint = c.textTertiary, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(6.dp))
+                AccountFact(draft.toAccountId, if (credit) "own" else "other", "To")
+            }
         } else {
             AccountFact(draft.accountId, "own", "Account")
         }
@@ -308,7 +319,7 @@ private fun Choices(message: ListedSms, on: SmsCardActions) {
     }
 }
 
-/** Something Hisab filled in that a tap changes. */
+/** Something Hisab filled in that a tap changes, or one of the things it may be. */
 @Composable
 private fun Fact(
     text: String,
@@ -325,6 +336,8 @@ private fun Fact(
     Row(
         Modifier
             .minimumInteractiveComponentSize()
+            // One with a long name is as high as its target; it still doesn't touch the next.
+            .padding(vertical = 4.dp)
             .clip(Hisab.small)
             .background(c.surface)
             .border(1.dp, if (missing) c.warning.copy(alpha = 0.6f) else c.borderStrong, Hisab.small)
@@ -338,7 +351,8 @@ private fun Fact(
             Icon(icon, contentDescription = null, tint = tint ?: c.textSecondary, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(7.dp))
         }
-        Text(text, style = Hisab.type.label, color = if (missing) c.warningText else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        // Two accounts of one bank differ at the end of their names.
+        Text(text, style = Hisab.type.label, color = if (missing) c.warningText else c.text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         if (opens) {
             Spacer(Modifier.width(5.dp))
             Icon(Lucide.ChevronDown, contentDescription = null, tint = if (missing) c.warningText else c.textTertiary, modifier = Modifier.size(14.dp))
@@ -346,9 +360,9 @@ private fun Fact(
     }
 }
 
-/** The fee as its own expense, and the balance the message reports: each can be left out. */
+/** The fee as its own expense, and the balance the message reports: each can be left out. `feeField` changes the fee where there is room for it. */
 @Composable
-internal fun SmsExtras(message: ListedSms, list: SmsList, modifier: Modifier = Modifier) {
+internal fun SmsExtras(message: ListedSms, list: SmsList, modifier: Modifier = Modifier, feeField: (@Composable () -> Unit)? = null) {
     val c = Hisab.colors
     val book = LocalBook.current
     val item = message.item
@@ -361,6 +375,7 @@ internal fun SmsExtras(message: ListedSms, list: SmsList, modifier: Modifier = M
             Extra(item.includeFee, !message.busy, { on -> list.change(message.key) { it.copy(includeFee = on) } }) {
                 Sentence("Also record the ", fee.amount?.let { book.money(it, currency) }, if (fee.amount == null) "fee as an expense" else " fee as an expense")
             }
+            if (feeField != null && item.includeFee) Box(Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 14.dp)) { feeField() }
         }
         if (fee != null && reported != null) Hairline(inset = 14.dp)
         if (reported != null) {
@@ -423,7 +438,6 @@ private fun Extra(checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Uni
 }
 
 /** What to check first, and when that is which account, the likely ones to choose from. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Remarks(message: ListedSms, on: SmsCardActions) {
     val c = Hisab.colors
@@ -437,7 +451,10 @@ private fun Remarks(message: ListedSms, on: SmsCardActions) {
                 Text(remark, style = Hisab.type.small, color = c.warningText)
             }
         }
-        if (message.choices.isNotEmpty()) AccountChips(message, message.choices, message.choices.size < book.activeAccounts.size, on)
+        if (message.choices.isNotEmpty()) {
+            if (message.remarks.none { it.endsWith("?") || it.startsWith("Choose the account") || it.startsWith("Check the account") }) Text("Which account is it about?", style = Hisab.type.small, color = c.warningText)
+            AccountChips(message, message.choices, message.choices.size < book.activeAccounts.size, on)
+        }
     }
 }
 
@@ -445,18 +462,22 @@ private fun Remarks(message: ListedSms, on: SmsCardActions) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AccountChips(message: ListedSms, accounts: List<Account>, more: Boolean, on: SmsCardActions) {
+    val c = Hisab.colors
     val suggestion = message.suggestion?.takeIf { it.name.isNotBlank() }
+    val enabled = !message.busy
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         accounts.forEach { account ->
-            Chip(account.name, false, { on.list.pickAccount(message, account.id) }, icon = Lucide.ledger(account.icon ?: account.type.iconKey))
+            Fact(
+                account.name, "It is ${account.name}", { on.list.pickAccount(message, account.id) },
+                icon = Lucide.ledger(account.icon ?: account.type.iconKey), tint = c.palette(account.color ?: defaultColor(account.type)), action = "Choose", opens = false, enabled = enabled,
+            )
         }
-        if (suggestion != null) Chip("Add ${suggestion.name}", false, { on.newAccount(message, other = false) }, icon = Lucide.Plus)
-        if (more) Chip("Another", false, { on.pick("own", message) }, icon = Lucide.Ellipsis)
+        if (suggestion != null) Fact("Add ${suggestion.name}", "Add ${suggestion.name} as an account", { on.newAccount(message, other = false) }, icon = Lucide.Plus, action = "Add", opens = false, enabled = enabled)
+        if (more) Fact("Another", "Another account", { on.pick("own", message) }, icon = Lucide.Ellipsis, action = "Choose", opens = false, enabled = enabled)
     }
 }
 
 /** The account the message is about doesn't exist yet, or Cash for a withdrawal. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MissingAccount(message: ListedSms, on: SmsCardActions) {
     val c = Hisab.colors
@@ -465,17 +486,19 @@ private fun MissingAccount(message: ListedSms, on: SmsCardActions) {
     val suggestion = message.suggestion
     val name = suggestion?.name.orEmpty()
     val cash = missing == SmsImport.Missing.CASH
+    val parsed = message.item.parsed
     Column(Modifier.padding(top = 8.dp).fillMaxWidth().framed().padding(start = 14.dp, end = 14.dp, top = 11.dp, bottom = 4.dp)) {
         Text(
             when {
                 message.sleeping != null -> "$name is one of your accounts, but it isn't active."
-                cash && message.item.parsed.direction == Direction.CREDIT -> "No Cash account yet for where this came from."
+                cash && parsed.direction == Direction.CREDIT -> "No Cash account yet for where this came from."
                 cash -> "No Cash account yet for this withdrawal."
-                else -> "No account for ${message.item.parsed.provider?.name ?: "this message"} yet."
+                parsed.provider == null && parsed.accountDigits != null -> "No account ending ${parsed.accountDigits} yet."
+                else -> "No account for ${parsed.provider?.name ?: "this message"} yet."
             },
             style = Hisab.type.small, color = c.textSecondary,
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Buttons {
             HButton(
                 when {
                     message.sleeping != null -> "Use $name again"
@@ -490,7 +513,6 @@ private fun MissingAccount(message: ListedSms, on: SmsCardActions) {
 }
 
 /** Something like it is recorded already: that entry beside it, and whether it is the same one. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Duplicate(message: ListedSms, on: SmsCardActions) {
     val c = Hisab.colors
@@ -512,7 +534,7 @@ private fun Duplicate(message: ListedSms, on: SmsCardActions) {
             },
             style = Hisab.type.small, color = c.warningText,
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Buttons {
             HButton("Same, link it", { on.link(message, similar.id) }, compact = true, busy = message.busy)
             HButton("Add anyway", { on.addAnyway(message) }, kind = ButtonKind.SECONDARY, compact = true, enabled = !message.busy)
         }
@@ -567,9 +589,12 @@ private fun ColumnScope.Outcome(message: ListedSms, on: SmsCardActions) {
     if (entry != null) {
         val from = book.account(entry.accountId)?.name
         val to = book.account(entry.toAccountId)?.name
+        val fee = item.fee?.amount?.takeIf { item.addedIds.size > 1 }?.let { "Fee ${book.money(it, book.account(entry.accountId)?.currency ?: book.base)}" }
+        // Linked to one recorded before, under its own name.
+        val named = book.title(entry).takeIf { message.status == SmsStatus.EXISTS && it != item.draft.description }
         val words = when (entry.type) {
-            EntryType.TRANSFER -> listOfNotNull("$from → $to", if (entry.countAsExpense) book.category(entry.categoryId)?.name else "Transfer, not spending")
-            else -> listOfNotNull(from, book.category(entry.categoryId)?.name, entry.scope?.let(Words::scope))
+            EntryType.TRANSFER -> listOfNotNull(named, "$from → $to", if (entry.countAsExpense) book.category(entry.categoryId)?.name else "Transfer, not spending", fee)
+            else -> listOfNotNull(named, from, book.category(entry.categoryId)?.name, entry.scope?.let(Words::scope), fee)
         }
         Gap(6)
         Text(words.joinToString(" · "), style = Hisab.type.small, color = c.textSecondary)
@@ -617,7 +642,7 @@ internal fun SmsText(message: ListedSms, modifier: Modifier = Modifier) {
                 .fillMaxWidth()
                 .clip(Hisab.small)
                 .clickable(role = Role.Button, onClickLabel = if (open) "Hide the message" else "Show the message") { open = !open }
-                .heightIn(min = 44.dp),
+                .heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Its text says amounts too.
@@ -647,14 +672,19 @@ internal fun SmsText(message: ListedSms, modifier: Modifier = Modifier) {
     }
 }
 
+/** Buttons beside each other, or below where there is no room; with large letters they fill their targets and would touch. */
 @OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun Buttons(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(if (LocalDensity.current.fontScale > 1.3f) 6.dp else 0.dp)) { content() }
+
 @Composable
 private fun CardButtons(message: ListedSms, on: SmsCardActions) {
     val c = Hisab.colors
     val enabled = !message.busy
     val sender = message.from?.sender
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Buttons(Modifier.weight(1f)) {
             when {
                 message.finished -> {
                     val entry = message.item.addedIds.firstOrNull()
@@ -666,7 +696,7 @@ private fun CardButtons(message: ListedSms, on: SmsCardActions) {
                 }
                 message.balanceOnly -> {
                     if (message.reported != null) HButton("Save balance", { on.saveBalance(message) }, compact = true, busy = message.busy)
-                    HButton("Skip", { on.skip(message) }, kind = ButtonKind.GHOST, compact = true, enabled = enabled)
+                    HButton("Skip", { on.skip(message) }, kind = if (message.reported != null) ButtonKind.GHOST else ButtonKind.SECONDARY, compact = true, enabled = enabled)
                 }
                 else -> {
                     // A possible duplicate and a missing account have their own first step.

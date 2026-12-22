@@ -1,6 +1,7 @@
 package io.github.fr_ost.hisab.ui.sms
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -10,6 +11,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import io.github.fr_ost.hisab.core.AccountType
 import io.github.fr_ost.hisab.core.EntryDraft
 import io.github.fr_ost.hisab.core.Money
@@ -129,9 +131,7 @@ internal fun SmsEditSheet(message: ListedSms, complain: Boolean, on: SmsCardActi
             Gap(14)
         }
         EntryFields(draft, ::change, shown, tries, use = EntryUse.SMS)
-        SmsExtras(message, list, Modifier.then(Modifier))
-        if (fee != null && message.item.includeFee) {
-            Gap(14)
+        SmsExtras(message, list, Modifier.padding(top = 18.dp)) {
             AmountInput(
                 feeText,
                 { now ->

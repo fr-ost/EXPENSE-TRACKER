@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,21 +57,39 @@ import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import io.github.fr_ost.hisab.ui.title
 
-/** Reading the phone's messages by itself: off, on, or stopped because Android took the permission back; and what came of it lately. */
+/** Reading the phone's messages by itself: off, on, or stopped because Android took the permission back; and what came of it lately. With a list to look through (`slim`) only the switch. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun SmsReadingCard(access: SmsAccess, notifications: Access, lastAdded: Transaction?, addedLately: Int, onHelp: () -> Unit, onSenders: () -> Unit) {
+internal fun SmsReadingCard(access: SmsAccess, notifications: Access, lastAdded: Transaction?, addedLately: Int, slim: Boolean, onHelp: () -> Unit, onSenders: () -> Unit) {
     val c = Hisab.colors
     val app = LocalApp.current
     val progress by SmsReading.progress.collectAsStateWithLifecycle()
     val ignored by app.preferences.ignoredSenders.flow.collectAsStateWithLifecycle()
-    HCard(padding = PaddingValues(start = 18.dp, end = 18.dp, top = if (access.on) 10.dp else 18.dp, bottom = 8.dp)) {
+    val late by app.preferences.lateSms.flow.collectAsStateWithLifecycle()
+    var helping by rememberSaveable { mutableStateOf(false) }
+    val switch = access.on || slim && !access.lost
+    HCard(padding = PaddingValues(start = 18.dp, end = 18.dp, top = if (switch) 10.dp else 18.dp, bottom = if (slim) 2.dp else 8.dp)) {
         when {
-            access.on -> {
-                ToggleRow("Automatic reading", true, { access.turnOff() }, subtitle = "On · bank and wallet SMS are added as they arrive", icon = Lucide.MessageSquareText)
-                Hairline(Modifier.padding(top = 6.dp))
-                LastAdded(lastAdded, addedLately)
-                if (!notifications.allowed) {
+            switch -> {
+                ToggleRow(
+                    "Automatic reading", access.on, { if (it) access.turnOn() else access.turnOff() },
+                    subtitle = when {
+                        !access.on -> "Off · add bank and wallet SMS as they arrive"
+                        slim && lastAdded != null -> "On · last added: ${momentOf(lastAdded, LocalBook.current.today)}"
+                        else -> "On · bank and wallet SMS are added as they arrive"
+                    },
+                    icon = Lucide.MessageSquareText,
+                )
+                if (!slim) {
+                    Hairline(Modifier.padding(top = 6.dp))
+                    LastAdded(lastAdded, addedLately)
+                }
+                if (!slim && access.on && late >= SmsReading.LATE) {
+                    Note("This phone stops Hisab while it isn't open: $late messages were added only when you opened it.", NoteTone.WARNING, Lucide.TriangleAlert, Modifier.padding(vertical = 4.dp)) {
+                        HButton("What to do", { helping = true }, kind = ButtonKind.SECONDARY, compact = true)
+                    }
+                }
+                if (!slim && !notifications.allowed) {
                     Note("Notifications are off, so Hisab can't tell you what it adds or what needs a look.", icon = Lucide.BellOff, modifier = Modifier.padding(vertical = 4.dp)) {
                         HButton("Turn on notifications", { notifications.ask() }, kind = ButtonKind.SECONDARY, compact = true)
                     }
@@ -101,8 +122,10 @@ internal fun SmsReadingCard(access: SmsAccess, notifications: Access, lastAdded:
             if (reading == null) TextLink("Read the last ${SmsReading.RECENT_DAYS} days", { access.readRecent() })
             TextLink("How it works", onHelp)
             if (ignored.isNotEmpty()) TextLink("${Words.count(ignored.size, "sender")} ignored", onSenders)
+            if (slim && access.on && !notifications.allowed) TextLink("Turn on notifications", { notifications.ask() })
         }
     }
+    if (helping) BackgroundHelpSheet { helping = false }
 }
 
 /** How far the reading of the last 30 days is. */
@@ -116,6 +139,9 @@ private fun ColumnScope.RecentProgress(progress: SmsReading.Progress) {
     Gap(6)
 }
 
+/** "Yesterday, 7:05 pm". */
+private fun momentOf(entry: Transaction, today: String) = listOfNotNull(Words.day(entry.date, today), entry.time?.let(Words::time)).joinToString(", ")
+
 /** The last transaction that came from a message: a glance shows that reading works. It opens for a look. */
 @Composable
 private fun LastAdded(last: Transaction?, lately: Int) {
@@ -123,10 +149,7 @@ private fun LastAdded(last: Transaction?, lately: Int) {
     val book = LocalBook.current
     val nav = LocalNav.current
     if (last == null) {
-        Text(
-            "Nothing has been added from a message yet. For those already on this phone, tap “Read the last ${SmsReading.RECENT_DAYS} days”.",
-            style = Hisab.type.small, color = c.textTertiary, modifier = Modifier.padding(vertical = 10.dp),
-        )
+        Text("Nothing has been added from a message yet.", style = Hisab.type.small, color = c.textTertiary, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
         return
     }
     val currency = book.account(last.accountId)?.currency ?: book.base
@@ -140,7 +163,7 @@ private fun LastAdded(last: Transaction?, lately: Int) {
         words = {
             Column {
                 Text("Last added: ${book.title(last)}", style = Hisab.type.body, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val said = listOfNotNull(Words.day(last.date, book.today), last.time?.let(Words::time), "$lately in the last 7 days".takeIf { lately > 1 })
+                val said = listOfNotNull(momentOf(last, book.today), "$lately in the last 7 days".takeIf { lately > 1 })
                 Text(said.joinToString(" · "), style = Hisab.type.small, color = c.textTertiary)
             }
         },

@@ -19,12 +19,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import io.github.fr_ost.hisab.core.CategoryKind
 import io.github.fr_ost.hisab.core.Dates
+import io.github.fr_ost.hisab.core.EntryDraft
 import io.github.fr_ost.hisab.core.EntryFilter
 import io.github.fr_ost.hisab.core.EntryKind
 import io.github.fr_ost.hisab.core.EntrySort
@@ -36,6 +39,7 @@ import io.github.fr_ost.hisab.ui.AccountPicker
 import io.github.fr_ost.hisab.ui.CategoryBadge
 import io.github.fr_ost.hisab.ui.LocalBook
 import io.github.fr_ost.hisab.ui.MonthPicker
+import io.github.fr_ost.hisab.ui.entry.chipRows
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.AmountInput
 import io.github.fr_ost.hisab.ui.kit.Chip
@@ -64,8 +68,10 @@ import kotlinx.coroutines.withContext
 internal fun FilterSheet(filter: EntryFilter, shown: Listing, onApply: (EntryFilter) -> Unit, onClose: () -> Unit) {
     val book = LocalBook.current
     var draft by rememberSaveable(stateSaver = FilterSaver) { mutableStateOf(filter) }
-    var least by rememberSaveable { mutableStateOf(filter.min?.let(Money::editable).orEmpty()) }
-    var most by rememberSaveable { mutableStateOf(filter.max?.let(Money::editable).orEmpty()) }
+    var least by rememberSaveable { mutableStateOf(filter.min?.let(EntryDraft::typed).orEmpty()) }
+    var most by rememberSaveable { mutableStateOf(filter.max?.let(EntryDraft::typed).orEmpty()) }
+    // Whether dates are chosen one by one rather than as a month or a year.
+    var range by rememberSaveable { mutableStateOf((filter.from != null || filter.to != null) && filter.month == null && filter.year == null) }
     val wanted = draft.withAmounts(least, most)
 
     var count by remember { mutableIntStateOf(shown.entries.size) }
@@ -76,11 +82,12 @@ internal fun FilterSheet(filter: EntryFilter, shown: Listing, onApply: (EntryFil
         onClose,
         subtitle = among(draft),
         actions = {
-            if (wanted.count > 0 || wanted.sort != EntrySort.NEWEST) {
+            if (wanted.count > 0 || wanted.sort != EntrySort.NEWEST || range) {
                 TextLink("Clear all", {
                     draft = draft.cleared().copy(sort = EntrySort.NEWEST)
                     least = ""
                     most = ""
+                    range = false
                 }, Modifier.padding(end = 6.dp))
             }
         },
@@ -88,25 +95,33 @@ internal fun FilterSheet(filter: EntryFilter, shown: Listing, onApply: (EntryFil
             HButton(if (count == 0) "No transactions match" else "Show ${book.countOf(count)}", { onApply(wanted); close() }, Modifier.weight(1f), enabled = count > 0)
         },
     ) {
+        val focus = LocalFocusManager.current
+
+        /** A change by a tap: the keyboard, if an amount was being typed, has done its work. */
+        fun choose(to: EntryFilter) {
+            focus.clearFocus()
+            draft = to
+        }
+
         Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            PeriodChoice(draft) { draft = it }
-            AccountChoice(draft) { draft = it }
-            CategoryChoice(draft) { draft = it }
-            if (draft.kind != EntryKind.INCOME && draft.kind != EntryKind.ADJUSTMENT || draft.scope != null) ScopeChoice(draft) { draft = it }
+            PeriodChoice(draft, range, { range = it }, ::choose)
+            AccountChoice(draft, ::choose)
+            CategoryChoice(draft, ::choose)
+            if (draft.kind != EntryKind.INCOME && draft.kind != EntryKind.ADJUSTMENT || draft.scope != null) ScopeChoice(draft, ::choose)
             AmountChoice(least, most, { least = it }, { most = it })
             if (shown.hasCounted || shown.hasSms || draft.countedTransfers || draft.fromSms) {
                 HCard {
                     if (shown.hasCounted || draft.countedTransfers) {
                         ToggleRow("Only transfers counted as expense", draft.countedTransfers, { on ->
                             // Counted transfers are transfers and spending, never income.
-                            draft = draft.copy(countedTransfers = on, kind = if (on && draft.kind != EntryKind.SPENDING && draft.kind != EntryKind.TRANSFER) EntryKind.ALL else draft.kind)
+                            choose(draft.copy(countedTransfers = on, kind = if (on && draft.kind != EntryKind.SPENDING && draft.kind != EntryKind.TRANSFER) EntryKind.ALL else draft.kind))
                         }, subtitle = "Transfers you marked as spending")
                     }
-                    if (shown.hasSms || draft.fromSms) ToggleRow("Only from SMS", draft.fromSms, { draft = draft.copy(fromSms = it) }, subtitle = "Added from a bank or wallet message")
+                    if (shown.hasSms || draft.fromSms) ToggleRow("Only from SMS", draft.fromSms, { choose(draft.copy(fromSms = it)) }, subtitle = "Added from a bank or wallet message")
                 }
             }
             Choice("Sort") {
-                EntrySort.entries.forEach { sort -> Chip(sort.title, draft.sort == sort, { draft = draft.copy(sort = sort) }) }
+                EntrySort.entries.forEach { sort -> Chip(sort.title, draft.sort == sort, { choose(draft.copy(sort = sort)) }) }
             }
         }
     }
@@ -134,37 +149,59 @@ private fun Label(text: String) = Text(text, style = Hisab.type.label, color = H
 private fun Choice(label: String, after: @Composable ColumnScope.() -> Unit = {}, chips: @Composable () -> Unit) {
     Column {
         Label(label)
-        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) { chips() }
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = chipRows()) { chips() }
         after()
     }
 }
 
+/** Where a range starts and ends, side by side; with large letters one under the other. */
 @Composable
-private fun PeriodChoice(draft: EntryFilter, onChange: (EntryFilter) -> Unit) {
+private fun FromTo(from: @Composable (Modifier) -> Unit, to: @Composable (Modifier) -> Unit, modifier: Modifier = Modifier) {
+    if (LocalDensity.current.fontScale > 1.2f) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            from(Modifier)
+            to(Modifier)
+        }
+    } else {
+        Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            from(Modifier.weight(1f))
+            to(Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun PeriodChoice(draft: EntryFilter, range: Boolean, onRange: (Boolean) -> Unit, onChange: (EntryFilter) -> Unit) {
     val book = LocalBook.current
     val thisMonth = book.month
     val lastMonth = Dates.shiftMonth(thisMonth, -1)
     val thisYear = book.today.take(4).toInt()
+    val focus = LocalFocusManager.current
     var picking by rememberSaveable { mutableStateOf<String?>(null) }
     val month = draft.month
     val year = draft.year
-    var range by rememberSaveable { mutableStateOf((draft.from != null || draft.to != null) && month == null && year == null) }
 
     fun choose(to: EntryFilter) {
-        range = false
+        onRange(false)
         onChange(to)
+    }
+
+    fun pick(what: String) {
+        focus.clearFocus()
+        picking = what
     }
 
     Choice(
         "Period",
         after = {
             AnimatedVisibility(range) {
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    // Neither can pass the other: the earlier is always where it starts.
-                    fun set(from: String?, to: String?) = onChange(if (from != null && to != null && from > to) draft.copy(from = to, to = from) else draft.copy(from = from, to = to))
-                    DateInput(draft.from, { set(it, draft.to) }, book.today, Modifier.weight(1f), label = "From", onClear = { set(null, draft.to) })
-                    DateInput(draft.to, { set(draft.from, it) }, book.today, Modifier.weight(1f), label = "To", onClear = { set(draft.from, null) })
-                }
+                // Neither can pass the other: the earlier is always where it starts.
+                fun set(from: String?, to: String?) = onChange(if (from != null && to != null && from > to) draft.copy(from = to, to = from) else draft.copy(from = from, to = to))
+                FromTo(
+                    { DateInput(draft.from, { set(it, draft.to) }, book.today, it, label = "From", onClear = { set(null, draft.to) }) },
+                    { DateInput(draft.to, { set(draft.from, it) }, book.today, it, label = "To", onClear = { set(draft.from, null) }) },
+                    Modifier.padding(top = 8.dp),
+                )
             }
         },
     ) {
@@ -173,10 +210,10 @@ private fun PeriodChoice(draft: EntryFilter, onChange: (EntryFilter) -> Unit) {
         Chip("Last month", !range && month == lastMonth, { choose(draft.inMonth(lastMonth)) })
         Chip("This year", !range && year == thisYear, { choose(draft.inYear(thisYear)) })
         val otherMonth = month?.takeIf { !range && it != thisMonth && it != lastMonth }
-        Chip(otherMonth?.let(Words::month) ?: "Another month", otherMonth != null, { picking = "month" }, icon = Lucide.Calendar)
+        Chip(otherMonth?.let(Words::month) ?: "Another month", otherMonth != null, { pick("month") }, icon = Lucide.Calendar)
         val otherYear = year?.takeIf { !range && it != thisYear }
-        Chip(otherYear?.toString() ?: "Another year", otherYear != null, { picking = "year" }, icon = Lucide.CalendarDays)
-        Chip("From – to", range, { range = true }, icon = Lucide.ArrowLeftRight)
+        Chip(otherYear?.toString() ?: "Another year", otherYear != null, { pick("year") }, icon = Lucide.CalendarDays)
+        Chip("From – to", range, { onRange(true) }, icon = Lucide.ArrowLeftRight)
     }
     when (picking) {
         "month" -> MonthPicker(month ?: thisMonth, onPick = { choose(draft.inMonth(it)); picking = null }, onDismiss = { picking = null }, latest = Dates.shiftMonth(thisMonth, 12))
@@ -239,10 +276,10 @@ private fun ScopeChoice(draft: EntryFilter, onChange: (EntryFilter) -> Unit) {
 private fun AmountChoice(least: String, most: String, onLeast: (String) -> Unit, onMost: (String) -> Unit) {
     val book = LocalBook.current
     Column {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AmountInput(least, onLeast, Modifier.weight(1f), label = "Amount from", currency = book.base, imeAction = ImeAction.Next)
-            AmountInput(most, onMost, Modifier.weight(1f), label = "To", currency = book.base, imeAction = ImeAction.Done)
-        }
+        FromTo(
+            { AmountInput(least, onLeast, it, label = "Amount from", currency = book.base, imeAction = ImeAction.Next) },
+            { AmountInput(most, onMost, it, label = "To", currency = book.base, imeAction = ImeAction.Done) },
+        )
         if (book.accounts.any { it.currency != book.base }) {
             Text("Other currencies are compared in ${book.base}, at your rates.", style = Hisab.type.small, color = Hisab.colors.textTertiary, modifier = Modifier.padding(top = 5.dp))
         }

@@ -20,9 +20,11 @@ import io.github.fr_ost.hisab.core.sms.SmsImport
 import io.github.fr_ost.hisab.core.sms.SmsStatus
 import io.github.fr_ost.hisab.data.Outcome
 import io.github.fr_ost.hisab.data.WaitingSms
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
@@ -83,8 +85,8 @@ class SmsListTest {
     fun end() = page.cancel()
 
     private suspend fun shown(until: (SmsListState) -> Boolean = { true }): SmsListState = try {
-        withTimeout(20_000) { list.state.first { it.loaded && until(it) } }
-    } catch (e: Exception) {
+        withTimeout(20_000) { list.state.first { state -> state.loaded && try { until(state) } catch (_: RuntimeException) { false } } }
+    } catch (e: TimeoutCancellationException) {
         throw AssertionError("The list never got there: ${list.state.value.messages.map { "${it.status} ${it.item.text.take(30)} ${it.item.issues} ${it.item.doubts} ${it.item.error}" }}", e)
     }
 
@@ -106,7 +108,7 @@ class SmsListTest {
         // In the order they were pasted.
         assertEquals(listOf(cashOut, payment, received, code, balance), state.messages.map { it.item.text })
         assertEquals(listOf(SmsStatus.READY, SmsStatus.READY, SmsStatus.READY, SmsStatus.IGNORED, SmsStatus.IGNORED), state.messages.map { it.status })
-        assertEquals("Read 5 messages · 1 to check · 1 not a transaction", state.result)
+        assertEquals("Read 5 messages · 1 not a transaction", state.result)
         // The balance still has to be saved; the code needs nothing.
         assertEquals(4, state.toReview)
         assertEquals(listOf(cashOut, payment, received).map(::keyOf), state.ready)
@@ -229,7 +231,10 @@ class SmsListTest {
         app.repository.bringBack(listOf(waiting(cashOut)))
         val key = keyOf(cashOut)
         shown { it.messages.size == 1 }
-        repeat(3) {
+        // All the while its card is there, and says what is so.
+        val odd = CopyOnWriteArrayList<List<SmsStatus>>()
+        page.launch { list.state.collect { state -> state.messages.map { it.status }.let { if (it.size != 1 || it[0] == SmsStatus.EXISTS) odd += it } } }
+        repeat(25) {
             assertEquals("Transaction added", list.add(listOf(key))!!.text)
             assertTrue(shown { it.messages.single().status == SmsStatus.ADDED }.messages.single().canUndo)
             assertEquals(2, entries.size)
@@ -241,6 +246,7 @@ class SmsListTest {
             assertEquals(253_700, balanceOf(bkash))
             assertEquals(listOf(key), app.repository.waiting.value.map { it.fingerprint })
         }
+        assertEquals(emptyList<List<SmsStatus>>(), odd.toList())
     }
 
     @Test
@@ -344,6 +350,51 @@ class SmsListTest {
         assertFalse(app.repository.data.value!!.accounts.single { it.id == old.id }.isActive)
     }
 
+    @Test
+    fun theOtherSideOfATransferCanBeAnAccountMadeForIt() = runBlocking<Unit> {
+        val addMoney = "Add Money Tk 1,000.00 from City Bank successful. Fee Tk 0.00. Balance Tk 3,537.00. TrxID BIU9EF7G8H at ${day(yesterday)} 12:05"
+        list.read(addMoney, auto = false)
+        val card = shown { it.messages.size == 1 }.messages.single()
+        assertNull(card.item.draft.accountId)
+        assertEquals(bkash, card.ownId)
+        assertEquals(listOf("Choose the account the money came from (City Bank)."), card.remarks)
+        val bank = account("City Bank 4567", AccountType.BANK, 5_000_000)
+        app.repository.commit(listOf(bank))
+        list.accountMade(bank.id, card.key, other = true)
+        val done = shown { it.ready.size == 1 }.messages.single()
+        assertEquals(bank.id to bkash, done.item.draft.accountId to done.item.draft.toAccountId)
+        assertEquals(bank.id, done.otherId)
+    }
+
+    @Test
+    fun aCategoryMadeForAMessageIsItsCategory() = runBlocking<Unit> {
+        list.read(payment, auto = false)
+        shown { it.messages.size == 1 }
+        val made = app.repository.data.value!!.categories.first { it.kind == CategoryKind.EXPENSE }.copy(id = Ids.new(), name = "Presents")
+        app.repository.commit(listOf(made))
+        list.categoryMade(made.id, keyOf(payment))
+        assertEquals(made.id, shown { it.messages.single().item.draft.categoryId == made.id }.messages.single().form.categoryId)
+    }
+
+    @Test
+    fun whichOfTwoAccountsIsAskedOnTheCard() = runBlocking<Unit> {
+        val second = account("bKash 2", AccountType.MOBILE_WALLET, 100_000)
+        app.repository.commit(listOf(second))
+        list.read("$payment\n\n$balance", auto = true)
+        val (paid, reported) = shown { s -> s.messages.size == 2 && s.messages.all { it.choices.size == 2 } }.messages
+        assertEquals(SmsStatus.REVIEW, paid.status)
+        assertEquals(setOf(bkash, second.id), paid.choices.map { it.id }.toSet())
+        assertNull(paid.missing)
+        assertTrue(reported.balanceOnly)
+        list.pickAccount(paid, second.id)
+        list.pickAccount(reported, bkash)
+        val state = shown { s -> s.messages.all { it.choices.isEmpty() } }
+        assertEquals(SmsStatus.READY, state.messages[0].status)
+        assertEquals(second.id, state.messages[0].item.draft.accountId)
+        assertEquals(bkash, state.messages[1].reported!!.first.id)
+        assertEquals(emptyList<Transaction>(), entries)
+    }
+
     // ---- Recorded already ----------------------------------------------------------------------
 
     private fun spend(amount: Long, description: String, accountId: String = bkash): Transaction {
@@ -360,8 +411,7 @@ class SmsListTest {
     fun aRecordedOneIsShownBesideItAndCanBeLinked() = runBlocking<Unit> {
         val typed = spend(35_000, "New shoes")
         list.read(payment, auto = true)
-        val card = shown { it.messages.size == 1 }.messages.single()
-        assertEquals(SmsStatus.DUPLICATE, card.status)
+        val card = shown { it.messages.singleOrNull()?.status == SmsStatus.DUPLICATE }.messages.single()
         assertEquals(typed.id, card.item.similar!!.id)
         assertFalse(card.joins)
         assertEquals(1, entries.size)
@@ -402,9 +452,8 @@ class SmsListTest {
         spend(100_000, "Transfer", bank.id)
         val addMoney = "Add Money Tk 1,000.00 from City Bank successful. Fee Tk 0.00. Balance Tk 3,537.00. TrxID BIU9EF7G8H at ${day(yesterday)} 12:05"
         list.read(addMoney, auto = false)
-        val card = shown { it.messages.size == 1 }.messages.single()
+        val card = shown { it.messages.singleOrNull()?.status == SmsStatus.DUPLICATE }.messages.single()
         assertEquals(EntryType.TRANSFER, card.item.draft.type)
-        assertEquals(SmsStatus.DUPLICATE, card.status)
         assertTrue(card.joins)
         assertEquals("The two are one transfer now", list.add(listOf(card.key), sameAs = card.item.similar!!.id)!!.text)
         val transfer = entries.single()
@@ -474,6 +523,29 @@ class SmsListTest {
         assertEquals(ExpenseScope.FAMILY, entries.single { it.amount == 35_000L }.scope)
         // The fee is 40, and the balance of the cash out was left out; the payment's own counts.
         assertEquals(15_000, balanceOf(bkash))
+    }
+
+    @Test
+    fun anAmountInAnotherCurrencyIsAskedFor() = runBlocking<Unit> {
+        val card = account("City Bank Card 9876", AccountType.CARD)
+        val dollars = account("Dollar account", AccountType.BANK, 100_000).copy(currency = "USD")
+        app.repository.commit(listOf(card, dollars))
+        list.read("Dear Customer, USD 50.00 spent on your Credit Card ending 9876 at NETFLIX.COM on ${day(yesterday)}. City Bank", auto = true)
+        val message = shown { it.messages.singleOrNull()?.form?.accountId == card.id }.messages.single()
+        val why = "The message is in USD; City Bank Card 9876 uses BDT. Enter the amount in BDT."
+        assertEquals("", message.form.amount)
+        assertEquals(listOf(why), message.remarks)
+        assertEquals(why, list.foreignTo(message.form, message))
+        assertFalse(message.complete)
+        // On an account in dollars the message's amount counts, and away from it no longer.
+        val there = list.fitted(message.form.withAccount(dollars.id), message)
+        assertEquals("50", there.amount)
+        assertNull(list.foreignTo(there, message))
+        assertEquals("", list.fitted(there.withAccount(card.id), message).amount)
+        // What the person typed stays.
+        list.change(message.key) { it.copy(form = message.form.copy(amount = "6100"), checked = true) }
+        list.add(shown { it.ready.size == 1 }.ready)
+        assertEquals(610_000L to card.id, entries.single().let { it.amount to it.accountId })
     }
 
     @Test
@@ -579,6 +651,13 @@ class SmsListTest {
         tellsUndo(told)
         shown { it.messages.size == 3 }
         assertFalse(app.preferences.ignores("SHOP"))
+        // From the list of those left out, any time later.
+        list.ignoreSender("SHOP")
+        val again = list.readSender("SHOP")
+        assertEquals("Messages from “SHOP” are read again", again.text)
+        assertFalse(app.preferences.ignores("SHOP"))
+        tellsUndo(again)
+        assertTrue(app.preferences.ignores("SHOP"))
     }
 
     @Test
@@ -593,6 +672,13 @@ class SmsListTest {
         tellsUndo(told)
         assertEquals(listOf(cashOut, payment, balance), shown { it.messages.size == 3 }.messages.map { it.item.text })
         assertEquals(emptyList<Transaction>(), entries)
+        // Only what is dealt with can be taken off by itself.
+        list.clearFinished(only = keyOf(payment))
+        assertEquals(3, shown().messages.size)
+        list.add(listOf(keyOf(payment)))
+        shown { it.messages[1].finished }
+        list.clearFinished(only = keyOf(payment))
+        assertEquals(listOf(cashOut, balance), shown { it.messages.size == 2 }.messages.map { it.item.text })
     }
 
     @Test
@@ -613,21 +699,22 @@ class SmsListTest {
         page.cancel()
         val messages = (1..400).map { "Payment Tk ${100 + it}.00 to Shop $it (01712345678) successful. Balance Tk ${90_000 - it}.00. TrxID BIU1EF${1000 + it} at ${day(yesterday)} 10:${10 + it % 50}" }
         app.repository.bringBack(messages.mapIndexed { index, text -> waiting(text, minutesAgo = 1_000L - index) })
-        val sizes = mutableListOf<Int>()
+        val sizes = CopyOnWriteArrayList<Int>()
         val again = SmsList(app.repository, app.preferences)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        scope.launch { again.state.collect { sizes += it.messages.size } }
-        val begin = System.nanoTime()
-        scope.launch { again.follow() }
-        withTimeout(60_000) { again.state.first { it.loaded && it.messages.size == 400 } }
-        println("400 messages: ${(System.nanoTime() - begin) / 1_000_000} ms, in steps of $sizes")
-        // Once read, a change is worked out from what is known.
-        val changed = System.nanoTime()
-        again.change(keyOf(messages[0])) { it.copy(includeBalance = false) }
-        withTimeout(10_000) { again.state.first { state -> state.messages.any { !it.item.includeBalance } } }
-        println("one change: ${(System.nanoTime() - changed) / 1_000_000} ms")
-        delay(10)
-        scope.cancel()
-        assertNotNull(again.state.value.lastAdded.let { it == null })
+        try {
+            scope.launch { again.state.collect { state -> if (sizes.lastOrNull() != state.messages.size) sizes += state.messages.size } }
+            scope.launch { again.follow() }
+            withTimeout(60_000) { again.state.first { it.loaded && it.messages.size == 400 } }
+            // The first are there before the last is read, and none goes away again.
+            withTimeout(10_000) { while (sizes.last() != 400) delay(5) }
+            assertEquals(sizes.sorted(), sizes.toList())
+            // Once read, a change is worked out from what is known.
+            again.change(keyOf(messages[0])) { it.copy(includeBalance = false) }
+            withTimeout(10_000) { again.state.first { state -> state.messages.any { !it.item.includeBalance } } }
+            assertEquals(400, again.state.value.toReview)
+        } finally {
+            scope.cancel()
+        }
     }
 }

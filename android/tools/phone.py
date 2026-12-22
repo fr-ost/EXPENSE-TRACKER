@@ -90,6 +90,7 @@ class Phone:
         self.shots = shots
         shots.mkdir(parents=True, exist_ok=True)
         self.api = int(self.shell("getprop ro.build.version.sdk"))
+        self.errors: list[str] = []
         self.measure()
 
     def measure(self) -> None:
@@ -108,20 +109,39 @@ class Phone:
     # -- Looking ---------------------------------------------------------------
 
     def nodes(self) -> list[Node]:
-        for _ in range(8):
+        for _ in range(12):
             raw = self.adb("exec-out", "uiautomator dump /dev/tty 2>/dev/null", check=False).decode(errors="replace")
             end = raw.find("</hierarchy>")
             if end > 0:
                 root = ElementTree.fromstring(raw[raw.index("<hierarchy") : end + len("</hierarchy>")])
-                return [
+                nodes = [
                     Node(
                         n.get("text", ""), n.get("content-desc", ""), n.get("resource-id", ""), n.get("class", "").rsplit(".", 1)[-1], n.get("package", ""),
                         tuple(int(x) for x in re.findall(r"-?\d+", n.get("bounds", "[0,0][0,0]")))[:4], n.get("enabled") == "true", n.get("checked") == "true",
                     )
                     for n in root.iter("node")
                 ]
+                if not self.shut_error(nodes):
+                    return nodes
             time.sleep(0.7)
         raise Problem("The screen can't be read.")
+
+    def shut_error(self, nodes: list[Node]) -> bool:
+        """Android's box that an app stopped or doesn't answer. Hisab's is what this is all looking for; another app's
+        (on a slow machine the phone's own parts give up) is shut, with a line in the log about why it stopped."""
+        buttons = {n.id.rsplit("/", 1)[-1]: n for n in nodes if "/aerr_" in n.id}
+        button = buttons.get("aerr_wait") or buttons.get("aerr_close") or buttons.get("aerr_restart")
+        if not button:
+            return False
+        said = " | ".join(n.text for n in nodes if n.text and n is not button)
+        if "Hisab" in said:
+            raise Problem(f"Android says: {said}\n{self.crashes()}")
+        print(f"    (Android says: {said})", flush=True)
+        if said not in self.errors:
+            self.errors.append(said)
+            print("    " + self.adb("logcat", "-d", "-b", "crash", check=False).decode(errors="replace")[-3500:].replace("\n", "\n    "), flush=True)
+        self.shell(f"input tap {button.middle[0]} {button.middle[1]}")
+        return True
 
     def seen(self, wanted: str, exact: bool = False) -> list[Node]:
         return [n for n in self.nodes() if (n.id.endswith(wanted[3:]) if wanted.startswith("id:") else n.has(wanted, exact)) and n.box[2] > n.box[0] and n.box[3] > n.box[1]]
@@ -179,6 +199,12 @@ class Phone:
 
     def tap_at(self, x: int, y: int) -> None:
         self.shell(f"input tap {x} {y}")
+        time.sleep(0.6)
+
+    def hold(self, *wanted: str, exact: bool = False) -> None:
+        """A long press."""
+        x, y = self.reach(*wanted, exact=exact).middle
+        self.shell(f"input swipe {x} {y} {x} {y} 900")
         time.sleep(0.6)
 
     def reach(self, *wanted: str, exact: bool = False, down: bool = True, swipes: int = 14) -> Node:
@@ -253,6 +279,13 @@ class Phone:
     def inbox(self) -> str:
         """The SMS Android has kept."""
         return self.shell("content query --uri content://sms/inbox --projection address:body:date", check=False)
+
+    def empty_inbox(self) -> None:
+        """Every SMS on the phone goes, so a story only meets its own."""
+        said = self.shell("content delete --uri content://sms", check=False)
+        left = self.inbox()
+        if "Row:" in left:
+            raise Problem(f"The phone's SMS can't be deleted: {said} {left[:400]}")
 
     def notifications(self) -> str:
         """What the notifications of Hisab say."""

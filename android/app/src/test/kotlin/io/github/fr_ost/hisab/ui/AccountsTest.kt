@@ -1,5 +1,8 @@
 package io.github.fr_ost.hisab.ui
 
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -11,6 +14,7 @@ import io.github.fr_ost.hisab.core.AccountType
 import io.github.fr_ost.hisab.core.BalanceTotals
 import io.github.fr_ost.hisab.core.Checkpoint
 import io.github.fr_ost.hisab.core.Dates
+import io.github.fr_ost.hisab.core.Demo
 import io.github.fr_ost.hisab.core.EntryFilter
 import io.github.fr_ost.hisab.core.EntryType
 import io.github.fr_ost.hisab.core.ExpenseScope
@@ -18,8 +22,10 @@ import io.github.fr_ost.hisab.core.Ledger
 import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.Transaction
 import io.github.fr_ost.hisab.core.Words
+import io.github.fr_ost.hisab.data.Book
 import io.github.fr_ost.hisab.ui.accounts.flow
 import io.github.fr_ost.hisab.ui.accounts.moved
+import io.github.fr_ost.hisab.ui.accounts.sinceOpening
 import io.github.fr_ost.hisab.ui.accounts.typeOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,6 +82,11 @@ class AccountsTest : LedgerFormsTest() {
         // What says no more than the opening balance isn't listed as a balance update.
         assertFalse(shows("Balance updates"))
         assertTrue(shows("No transactions yet"))
+        // Added by mistake: everything of it goes, and so does its page.
+        tap("Undo")
+        rule.waitUntil(10_000) { shows("Your accounts") }
+        assertEquals(listOf("Cash", "bKash"), saved.accounts.map { it.name })
+        assertTrue(saved.checkpoints.isEmpty())
     }
 
     @Test
@@ -340,7 +351,7 @@ class AccountsTest : LedgerFormsTest() {
         assertEquals(6_040_00L, totals.total)
         assertTrue(shows("৳6,040"))
         assertTrue(shows("€250 in EUR (not counted)", exact = false))
-        tap("Add rate")
+        tap("Add EUR rate")
         type("1 EUR is worth", "133.5")
         tap("Save rate")
         // 250 × 133.5 = 33,375.
@@ -413,6 +424,24 @@ class AccountsTest : LedgerFormsTest() {
         assertTrue(shows("+৳700") && shows("−৳80") && shows("−৳20"))
     }
 
+    @Test
+    fun moneyInAndOutAddsUpForEveryAccountOfAYear() {
+        val demo = Demo.ledger(today, 1)
+        val shown = Book(demo, today)
+        // Also with something recorded from before the account was opened.
+        val early = Transaction("early", EntryType.EXPENSE, 75_00, Dates.addDays(demo.accounts.first().openingDate, -5), accountId = demo.accounts.first().id, categoryId = demo.categories.first().id, createdAt = 1)
+        listOf(shown, Book(demo.copy(transactions = demo.transactions + early), today)).forEach { book ->
+            book.summaries.forEach { summary ->
+                val account = summary.account
+                listOf(summary.sinceOpening(), book.ledger.flow(account.id, Dates.monthStart(book.month), today)).forEach { flow ->
+                    assertEquals(account.name, summary.balance, flow.end)
+                    assertEquals(account.name, flow.end, flow.start + flow.inflow - flow.outflow + flow.updates)
+                    assertTrue(account.name, flow.inflow >= 0 && flow.outflow >= 0)
+                }
+            }
+        }
+    }
+
     // ---- Correcting a balance -------------------------------------------------------------
 
     @Test
@@ -477,6 +506,46 @@ class AccountsTest : LedgerFormsTest() {
     }
 
     @Test
+    fun aSecondTapCorrectsNothingTwice() {
+        host(small, Screen.Account("cash"), Sheet.UpdateBalance("cash"))
+        type("What it holds, ৳", "640")
+        press("Unrecorded spending")
+        press("Choose a category")
+        tap("Food")
+        rule.mainClock.autoAdvance = false
+        find("Update balance · ৳640").performClick()
+        find("Update balance · ৳640").performClick()
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(1, saved.checkpoints.size)
+        assertEquals(1, saved.transactions.size)
+        assertEquals(640_00L, holds("cash"))
+    }
+
+    @Test
+    fun nothingIsGivenAwayWhileAmountsAreHidden() {
+        val known = Checkpoint("cp", "cash", daysAgo(1), time = "18:30", balance = 900_00, createdAt = 90)
+        host(small.copy(transactions = listOf(spent("a", 200_00, daysAgo(2)), spent("b", 40_00, Dates.addDays(today, 4))), checkpoints = listOf(known)), Screen.Accounts)
+        app.preferences.hideAmounts.value = true
+        rule.waitForIdle()
+        fun look(page: String) = assertEquals(page, emptyList<String>(), rule.onAllNodes(SemanticsMatcher("anything") { true }).fetchSemanticsNodes().flatMap { it.words() }.filter { AMOUNT.containsMatchIn(it) })
+        look("accounts")
+        nav.open(Screen.Account("cash"))
+        rule.waitForIdle()
+        look("account")
+        listOf("Money in and out", "Balance updates", "History").forEach { reach(it); look(it) }
+        tap("Remove the balance update", exact = false)
+        look("asking")
+        tap("Cancel")
+        nav.open(Sheet.UpdateBalance("cash"))
+        rule.waitForIdle()
+        look("balance")
+    }
+
+    private fun SemanticsNode.words(): List<String> =
+        config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() } + config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text }
+
+    @Test
     fun aLaterKnownBalanceIsSaidAndStays() {
         val known = Checkpoint("cp", "cash", daysAgo(1), time = "18:30", balance = 900_00, createdAt = 90)
         // Known since before the day that is picked below.
@@ -495,6 +564,22 @@ class AccountsTest : LedgerFormsTest() {
     }
 
     @Test
+    fun aBalanceFromBeforeTheOpeningOneIsHistory() {
+        val early = Checkpoint("cp", "cash", Dates.addDays(cash.openingDate, -20), balance = 200_00, createdAt = 90)
+        host(small.copy(transactions = listOf(spent("a", 60_00, Dates.addDays(cash.openingDate, -10))), checkpoints = listOf(early)), Screen.Account("cash"))
+        assertTrue(shows("৳1,000"))
+        assertFalse(shows("Balance checked"))
+        // The line starts there, and the entry before the opening balance changes nothing after it.
+        val began = if (early.date.take(4) == today.take(4)) Words.short(early.date) else Words.medium(early.date)
+        assertTrue(shows("৳200 on $began, ৳1,000 today, lowest ৳140, highest ৳1,000"))
+        reach("Earliest balance")
+        tap("Remove the balance update", exact = false)
+        assertTrue(shows("A later balance is known, so the account still holds ৳1,000 now."))
+        tap("Remove")
+        assertEquals(1_000_00L, holds("cash"))
+    }
+
+    @Test
     fun aBalanceUpdateIsRemovedOnlyAfterAskingAndComesBack() {
         val known = Checkpoint("cp", "cash", daysAgo(1), time = "18:30", balance = 900_00, note = "Counted", createdAt = 90)
         start(small.copy(checkpoints = listOf(known)), open = "accounts")
@@ -510,5 +595,10 @@ class AccountsTest : LedgerFormsTest() {
         assertEquals(1_000_00L, holds("cash"))
         tap("Undo")
         assertEquals(900_00L, holds("cash"))
+    }
+
+    private companion object {
+        /** A figure of money: "৳1,000", "$20". */
+        val AMOUNT = Regex("[৳$€] ?[\\d]")
     }
 }

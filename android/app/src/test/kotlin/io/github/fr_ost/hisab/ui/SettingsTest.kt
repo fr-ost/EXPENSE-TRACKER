@@ -1,10 +1,14 @@
 package io.github.fr_ost.hisab.ui
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlarmManager
+import android.app.NotificationManager
+import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.Settings
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -24,6 +28,7 @@ import io.github.fr_ost.hisab.core.Edits
 import io.github.fr_ost.hisab.core.ExpenseScope
 import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.NumberFormat
+import io.github.fr_ost.hisab.phone.Notifier
 import io.github.fr_ost.hisab.ui.theme.ThemeChoice
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -69,12 +74,12 @@ class SettingsTest : ScreenTest() {
         shadowOf(it).receiveResult(asked.intent, Activity.RESULT_OK, Intent().setData(Uri.fromFile(file)))
     }
 
-    /** What the person says to Android's own question. */
-    private fun androidAsks(allow: Boolean) = activity {
+    /** What the person says to Android's own question; `forGood`: Android doesn't ask again. */
+    private fun androidAsks(allow: Boolean, forGood: Boolean = false) = activity {
         val asked = shadowOf(it).lastRequestedPermission
         // Android's own way back would do this; without it a second question is refused unasked.
         ReflectionHelpers.setField(Activity::class.java, it, "mHasCurrentPermissionsRequest", false)
-        if (allow) shadowOf(app).grantPermissions(*asked.requestedPermissions) else shadowOf(app.packageManager).setShouldShowRequestPermissionRationale(asked.requestedPermissions.first(), true)
+        if (allow) shadowOf(app).grantPermissions(*asked.requestedPermissions) else shadowOf(app.packageManager).setShouldShowRequestPermissionRationale(asked.requestedPermissions.first(), !forGood)
         it.onRequestPermissionsResult(asked.requestCode, asked.requestedPermissions, IntArray(asked.requestedPermissions.size) { if (allow) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED })
     }
 
@@ -103,18 +108,19 @@ class SettingsTest : ScreenTest() {
     fun numbersAndUsualCurrenciesAreSavedAsChosen() {
         open()
         tap("100,000")
-        rule.waitUntil(20_000) { book.settings.numberFormat == NumberFormat.INTERNATIONAL }
-        assertTrue(shows("Thousands and millions: ৳1,250,000"))
+        waitFor("Thousands and millions: ৳1,250,000")
+        assertEquals(NumberFormat.INTERNATIONAL, book.settings.numberFormat)
         reach("Income usually in")
         tap("Income usually in,", exact = false)
         shoot("settings-pick-income")
         tap("US dollar", exact = false)
-        rule.waitUntil(20_000) { book.settings.incomeCurrency == "USD" }
-        assertTrue(shows("Income usually in, USD US dollar"))
+        waitFor("Income usually in, USD US dollar")
+        assertEquals("USD", book.settings.incomeCurrency)
         assertNull("Spending stays as it was", book.settings.expenseCurrency)
         tap("Income usually in,", exact = false)
         tap("Bangladeshi taka", exact = false)
-        rule.waitUntil(20_000) { book.settings.incomeCurrency == null }
+        waitFor("Income usually in, BDT Bangladeshi taka")
+        assertNull(book.settings.incomeCurrency)
         reach("Spending usually in")
         tap("Spending usually in,", exact = false)
         tap("British pound", exact = false)
@@ -146,6 +152,15 @@ class SettingsTest : ScreenTest() {
         rule.waitUntil(20_000) { book.base == "BDT" }
         assertEquals("122.5", book.fx.rates["USD"])
         assertNull(book.fx.rates["GBP"])
+    }
+
+    @Test
+    fun theRatesAreOneTapAway() {
+        open()
+        tap("Exchange rates")
+        assertFalse(shows("Each choice is saved"))
+        back()
+        assertTrue(shows("Each choice is saved"))
     }
 
     @Test
@@ -187,7 +202,7 @@ class SettingsTest : ScreenTest() {
         tap("Remind me to record the day")
         androidAsks(allow = true)
         assertEquals("21:00", app.preferences.reminder.value)
-        assertEquals("Android wakes Hisab for it", 1, alarms.size)
+        assertTrue("Android wakes Hisab for it", alarms.isNotEmpty())
         reach("Budget alerts")
         shoot("settings-reminder-on")
         tap("At, ", exact = false)
@@ -199,6 +214,44 @@ class SettingsTest : ScreenTest() {
         tap("Remind me to record the day")
         assertNull(app.preferences.reminder.value)
         assertEquals(0, alarms.size)
+        tap("Remind me to record the day")
+        assertEquals("The time chosen last", "09:00", app.preferences.reminder.value)
+    }
+
+    @Test
+    fun whatAndroidBlockedIsTurnedOnOnceItAllowsIt() {
+        open()
+        reach("Remind me to record the day")
+        tap("Remind me to record the day")
+        androidAsks(allow = false, forGood = true)
+        assertTrue(shows("Notifications are off"))
+        shoot("settings-notifications-off")
+        tap("Open settings")
+        activity { assertEquals(Settings.ACTION_APP_NOTIFICATION_SETTINGS, shadowOf(it).nextStartedActivity.action) }
+        assertNull(app.preferences.reminder.value)
+        away { shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS) }
+        assertEquals("21:00", app.preferences.reminder.value)
+        // Two alarms for the one moment: see Reminder.
+        assertEquals(1, alarms.map { it.triggerAtMs }.distinct().size)
+        assertFalse(shows("Notifications are off"))
+    }
+
+    @Test
+    fun theWidgetAndTheButtonAreAddedByAndroid() {
+        shadowOf(app.getSystemService(AppWidgetManager::class.java)).setRequestPinAppWidgetSupported(true)
+        open()
+        reach("Add the button")
+        shoot("settings-home-screen")
+        tap("Add the widget")
+        tap("Add the button")
+    }
+
+    @Test
+    fun withoutThatItSaysHowToAddThem() {
+        open()
+        reach("Quick settings")
+        assertTrue(shows("hold an empty place on the home screen"))
+        assertFalse(shows("Add the widget"))
     }
 
     @Test
@@ -222,8 +275,13 @@ class SettingsTest : ScreenTest() {
     fun erasingTakesAWordAndLeavesNothing() {
         app.lock.setPin("2580")
         app.lock.unlockedByDevice()
-        app.repository.receive(listOf(IncomingSms("SOMEBANK", "Your A/C 1234 was debited BDT 500.00 maybe", System.currentTimeMillis())))
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val notifications = app.getSystemService(NotificationManager::class.java)
         open()
+        app.repository.receive(listOf(IncomingSms("SOMEBANK", "Your A/C 1234 was debited BDT 500.00 maybe", System.currentTimeMillis())))
+        Notifier(app).budget(7, "Personal budget at 80%", "৳2,000 left")
+        assertEquals(1, notifications.activeNotifications.size)
+        rule.waitForIdle()
         assertEquals(1, app.repository.waiting.value.size)
         reach("Erase everything…")
         tap("Erase everything…")
@@ -245,6 +303,7 @@ class SettingsTest : ScreenTest() {
         assertTrue(app.repository.data.value!!.isEmpty())
         assertEquals(0, app.repository.waiting.value.size)
         assertEquals(AppLock.Method.NONE, app.lock.method)
+        assertEquals("Nor does a notification still tell of it", 0, notifications.activeNotifications.size)
         assertTrue("What was saved first can come back", Backup.read(kept.readText()) is Backup.Read.Ok)
 
         tap("Start")

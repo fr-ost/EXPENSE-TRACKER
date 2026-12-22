@@ -1,10 +1,7 @@
 package io.github.fr_ost.hisab.ui.welcome
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,21 +14,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import io.github.fr_ost.hisab.core.Account
 import io.github.fr_ost.hisab.core.AccountType
 import io.github.fr_ost.hisab.core.Money
 import io.github.fr_ost.hisab.core.Words
@@ -44,19 +40,24 @@ import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.Gap
 import io.github.fr_ost.hisab.ui.kit.GroupTitle
 import io.github.fr_ost.hisab.ui.kit.HButton
-import io.github.fr_ost.hisab.ui.kit.HRow
 import io.github.fr_ost.hisab.ui.kit.Hairline
 import io.github.fr_ost.hisab.ui.kit.IconBadge
 import io.github.fr_ost.hisab.ui.kit.ListCard
 import io.github.fr_ost.hisab.ui.kit.TextInput
 import io.github.fr_ost.hisab.ui.kit.TextLink
+import io.github.fr_ost.hisab.ui.kit.Tick
+import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
 import io.github.fr_ost.hisab.ui.theme.Hisab
 
 /** Where the person's money is: the accounts found in the messages, filled in, then the usual ones to tick. All of them are made at once. */
 @Composable
 internal fun AccountsStep(welcome: Welcoming) {
-    val book = LocalBook.current
     val focus = LocalFocusManager.current
+    // As it was until all of it is recorded: an account whose messages are still being read doesn't hold yet what it holds.
+    val now = LocalBook.current
+    val before = remember { arrayOf(now) }
+    if (!welcome.busy) before[0] = now
+    val book = before[0]
     val offers = welcome.offers(book)
     val found = offers.filter { it.found != null }
     val usual = offers.filter { it.found == null }
@@ -69,6 +70,9 @@ internal fun AccountsStep(welcome: Welcoming) {
         "Where is your money?",
         "Tick what you use, and say what it holds now if you know. There is always time to add more.",
         buttons = {
+            welcome.recording?.takeIf { it.total >= WORTH_SHOWING }?.let {
+                Column(Modifier.padding(bottom = 6.dp)) { HowFar(it, "Recording from your messages, ${it.done} of ${it.total}") }
+            }
             if (ticked.isEmpty()) {
                 HButton(if (book.accounts.isEmpty()) "Go on without accounts" else "Continue", { welcome.addAccounts(emptyList()) }, Modifier.fillMaxWidth(), kind = if (book.accounts.isEmpty()) ButtonKind.SECONDARY else ButtonKind.PRIMARY, busy = welcome.busy)
             } else {
@@ -79,10 +83,9 @@ internal fun AccountsStep(welcome: Welcoming) {
         if (book.accounts.isNotEmpty()) {
             GroupTitle("Added already", Modifier.padding(bottom = 8.dp))
             ListCard {
-                book.accounts.forEach { account ->
-                    HRow(account.name, leading = { AccountBadge(account) }, trailing = {
-                        Text(book.money(book.summary(account.id)?.balance ?: 0L, account.currency), style = Hisab.type.amount, color = Hisab.colors.text, maxLines = 1, softWrap = false)
-                    })
+                book.accounts.forEachIndexed { index, account ->
+                    if (index > 0) Hairline(inset = 18.dp)
+                    AddedRow(account)
                 }
             }
             Gap(20)
@@ -96,6 +99,23 @@ internal fun AccountsStep(welcome: Welcoming) {
             GroupTitle(if (found.isEmpty() && book.accounts.isEmpty()) "What do you use?" else "What else do you use?", Modifier.padding(bottom = 8.dp))
             Offers(usual, welcome, views)
         }
+    }
+}
+
+/** An account that is there already, with what it holds. */
+@Composable
+private fun AddedRow(account: Account) {
+    val c = Hisab.colors
+    val book = LocalBook.current
+    val holds = book.summary(account.id)?.balance ?: 0L
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 18.dp, vertical = 9.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+        AccountBadge(account)
+        Spacer(Modifier.width(13.dp))
+        WordsAndAmount(
+            Modifier.weight(1f),
+            words = { Text(account.name, style = Hisab.type.bodyStrong, color = c.text) },
+            amount = { Text(book.money(holds, account.currency), style = Hisab.type.amount, color = c.balance(holds), maxLines = 1, softWrap = false) },
+        )
     }
 }
 
@@ -166,15 +186,8 @@ private fun OfferRow(offer: Offer, welcome: Welcoming, modifier: Modifier) {
     }
 }
 
+/** Fewer messages are read before anyone wonders. */
+private const val WORTH_SHOWING = 15
+
 /** As many bank accounts as the step offers; more can be added in Hisab itself. */
 private const val MOST_BANKS = 8
-
-/** The square mark of something that can be ticked. */
-@Composable
-private fun Tick(on: Boolean) {
-    val c = Hisab.colors
-    val shape = RoundedCornerShape(7.dp)
-    Box(Modifier.size(22.dp).clip(shape).then(if (on) Modifier.background(c.ink) else Modifier.border(1.5.dp, c.borderStrong, shape)), contentAlignment = Alignment.Center) {
-        if (on) Icon(Lucide.Check, contentDescription = null, tint = c.onInk, modifier = Modifier.size(15.dp))
-    }
-}

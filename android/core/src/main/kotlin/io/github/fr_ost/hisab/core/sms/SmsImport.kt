@@ -145,6 +145,21 @@ object SmsImport {
         return remembered
     }
 
+    /**
+     * An entry keeps its message but not who sent it. Where only the sender
+     * says which bank it is, `rememberedAccounts` knows the account by its
+     * digits alone: here it counts for this bank too, unless it is named
+     * after another one, whose accounts can end in the same digits.
+     */
+    private fun withSender(parsed: ParsedSms, accounts: List<Account>, remembered: Map<String, String>): Map<String, String> {
+        val provider = parsed.provider ?: return remembered
+        val key = SmsSuggest.rememberKey(parsed) ?: return remembered
+        val id = remembered["?:${parsed.accountDigits}"]
+        if (id == null || key in remembered || Providers.detect(SmsParser.normalize(parsed.text)).first != null) return remembered
+        val account = accounts.firstOrNull { it.id == id } ?: return remembered
+        return if (Providers.ALL.any { it.id != provider.id && SmsSuggest.nameMatches(account, it) }) remembered else remembered + (key to id)
+    }
+
     /** How the same description was recorded last time, to repeat the person's own choices. */
     fun learned(data: LedgerData, description: String): LearnedEntry? {
         if (description.isEmpty()) return null
@@ -175,11 +190,12 @@ object SmsImport {
         val live = data.live()
         val parsed = SmsCheck.read(text, today, receivedAt, sender)
         val learned = learned(live, parsed.description)
-        val suggestion = SmsSuggest.suggest(parsed, live.accounts, live.categories, today, remembered, learned)
+        val known = remembered
+        val suggestion = SmsSuggest.suggest(parsed, live.accounts, live.categories, today, known, learned)
         val (existing, balanceSaved) = existing(live, text)
         val draft = suggestion.draft
         val ownId = if (draft.type == EntryType.TRANSFER && parsed.direction == Direction.CREDIT) draft.toAccountId else draft.accountId
-        val doubts = SmsCheck.doubts(parsed, live.accounts.firstOrNull { it.id == ownId }, live.accounts, remembered, sender, today)
+        val doubts = SmsCheck.doubts(parsed, live.accounts.firstOrNull { it.id == ownId }, live.accounts, known, sender, today)
         val status = when {
             existing.isNotEmpty() -> SmsStatus.EXISTS
             parsed.ignored != null -> SmsStatus.IGNORED

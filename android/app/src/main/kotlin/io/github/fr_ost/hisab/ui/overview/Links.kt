@@ -4,18 +4,20 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import io.github.fr_ost.hisab.ui.kit.TextLink
+import io.github.fr_ost.hisab.ui.kit.outset
 import io.github.fr_ost.hisab.ui.theme.Hisab
 
-// What keeps the words of a card in line: links need more room for a finger than their words take.
+// What keeps the parts of a card in line at every size of letters; links need more room for a finger than their words take.
 
-/** What is tapped reaches a little beyond its words on both sides, so the mark of a touch doesn't cling to them. */
-internal fun Modifier.outset(by: Dp): Modifier = layout { measurable, constraints ->
-    val extra = by.roundToPx()
-    val placeable = measurable.measure(constraints.copy(minWidth = constraints.minWidth + 2 * extra, maxWidth = constraints.maxWidth + 2 * extra))
-    layout(placeable.width - 2 * extra, placeable.height) { placeable.place(-extra, 0) }
+/** Whether half the width holds a name or an amount at the chosen size of letters. If not, what stands side by side goes one under the other. */
+@Composable
+internal fun twoColumnsFit(): Boolean {
+    val density = LocalDensity.current
+    return with(density) { LocalWindowInfo.current.containerSize.width.toDp() } / density.fontScale >= 260.dp
 }
 
 /** Words that stay on one line together when a text has to break. */

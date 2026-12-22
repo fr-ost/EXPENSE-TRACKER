@@ -87,7 +87,8 @@ fun BrandMark(modifier: Modifier = Modifier, size: Dp = 28.dp) {
  * rows go in `content` as list items, `gap` apart; on a wide screen they
  * keep to a column of 640 dp. `mark` stands before the title (an account's
  * badge). `header` takes the title's place at the top (the overview's
- * greeting); the title then only names the page in the bar.
+ * greeting); the title then only names the page in the bar. `foot` stands
+ * under the list, however far that is scrolled.
  */
 @Composable
 fun Page(
@@ -99,6 +100,7 @@ fun Page(
     lead: (@Composable ColumnScope.() -> Unit)? = null,
     header: (@Composable ColumnScope.() -> Unit)? = null,
     mark: (@Composable () -> Unit)? = null,
+    foot: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val c = Hisab.colors
@@ -141,6 +143,7 @@ fun Page(
                 content()
             }
         }
+        foot?.invoke()
     }
 }
 

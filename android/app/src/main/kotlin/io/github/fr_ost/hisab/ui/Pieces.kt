@@ -3,6 +3,7 @@ package io.github.fr_ost.hisab.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -67,6 +69,7 @@ import io.github.fr_ost.hisab.ui.kit.NoteTone
 import io.github.fr_ost.hisab.ui.kit.Pick
 import io.github.fr_ost.hisab.ui.kit.PickSheet
 import io.github.fr_ost.hisab.ui.kit.Tag
+import io.github.fr_ost.hisab.ui.kit.Tick
 import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
 import io.github.fr_ost.hisab.ui.kit.framed
 import io.github.fr_ost.hisab.ui.theme.Hisab
@@ -208,7 +211,9 @@ fun EntryBadge(t: Transaction, modifier: Modifier = Modifier, size: Dp = 38.dp) 
  * One transaction in a list, as on the website: income green with a plus,
  * spending with a minus, a transfer plain — or in and out when the list is
  * one account's (`accountId`). `onClick` opens it for editing by default.
- * `upcoming` off: a heading over the rows says it already.
+ * `upcoming` off: a heading over the rows says it already. `onHold`: a long
+ * press, which begins choosing several; while they are being chosen `ticked`
+ * says whether this one is.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -220,6 +225,8 @@ fun EntryRow(
     padding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 9.dp),
     onClick: (() -> Unit)? = null,
     upcoming: Boolean = true,
+    onHold: (() -> Unit)? = null,
+    ticked: Boolean? = null,
 ) {
     val c = Hisab.colors
     val book = LocalBook.current
@@ -241,7 +248,16 @@ fun EntryRow(
         else -> { amount = book.money(t.amount, from?.currency ?: book.base); tone = if (t.countAsExpense) c.text else c.textSecondary }
     }
 
-    Row(modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).heightIn(min = 56.dp).padding(padding), verticalAlignment = Alignment.CenterVertically) {
+    val press = when {
+        ticked != null -> Modifier.background(if (ticked) c.surfaceMuted else Color.Transparent).toggleable(value = ticked, role = Role.Checkbox) { open() }
+        onHold != null -> Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "Select", onLongClick = onHold, onClick = open)
+        else -> Modifier.clickable(role = Role.Button, onClick = open)
+    }
+    Row(modifier.fillMaxWidth().then(press).heightIn(min = 56.dp).padding(padding), verticalAlignment = Alignment.CenterVertically) {
+        if (ticked != null) {
+            Tick(ticked)
+            Spacer(Modifier.width(13.dp))
+        }
         EntryBadge(t)
         Spacer(Modifier.width(13.dp))
         WordsAndAmount(

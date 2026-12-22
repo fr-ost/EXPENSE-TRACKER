@@ -9,6 +9,7 @@ import io.github.fr_ost.hisab.core.ExpenseScope.FAMILY
 import io.github.fr_ost.hisab.core.ExpenseScope.PERSONAL
 import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.Recurrings
+import io.github.fr_ost.hisab.core.ReportPeriod
 import io.github.fr_ost.hisab.core.Transaction
 import io.github.fr_ost.hisab.data.Backups
 import io.github.fr_ost.hisab.data.Book
@@ -23,6 +24,7 @@ import io.github.fr_ost.hisab.ui.overview.Others
 import io.github.fr_ost.hisab.ui.overview.OverviewFigures
 import io.github.fr_ost.hisab.ui.overview.greeting
 import io.github.fr_ost.hisab.ui.overview.share
+import io.github.fr_ost.hisab.ui.reports.ReportView
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.system.measureNanoTime
@@ -47,7 +49,7 @@ class OverviewFiguresTest {
 
     @Test
     fun aMonthInSeveralCurrencies() {
-        val f = figures(mixed().earn(500, "2026-08-31"))
+        val f = figures(mixed().earn(500, "2026-08-01"))
         assertEquals(2_225_00L, f.now.income)
         assertEquals(listOf("USD" to 10_00L), f.now.foreignIncome)
         assertEquals(1_145_00L, f.now.expenses)
@@ -59,15 +61,35 @@ class OverviewFiguresTest {
         assertEquals(listOf("EUR" to 7_00L), f.uncountedSpending)
         assertEquals(9, f.count)
 
-        assertEquals(500_00L, f.before.income)
-        assertEquals(0L, f.before.expenses)
-        assertEquals(Change.By(up = true, good = true, size = "345%"), Change.of(f.now.income, f.before.income, upIsGood = true))
-        assertEquals(Change.NothingBefore, Change.of(f.now.expenses, f.before.expenses, upIsGood = false))
+        val before = f.before!!.summary
+        assertEquals(500_00L, before.income)
+        assertEquals(0L, before.expenses)
+        assertEquals(Change.By(up = true, good = true, size = "345%"), Change.of(f.now.income, before.income, upIsGood = true))
+        assertEquals(Change.NothingBefore, Change.of(f.now.expenses, before.expenses, upIsGood = false))
 
         assertEquals(mapOf(PERSONAL to 545_00L, FAMILY to 600_00L), f.scopes.associate { it.scope to it.total })
         assertEquals(listOf("Food" to 545_00L, "Housing" to 200_00L), f.categories.map { it.category.name to it.total })
         assertEquals("the transfer has no category, and isn't lost", Others(0, 400_00L), f.others)
         assertEquals("the parts are all of the spending", f.now.expenses, f.categories.sumOf { it.total } + f.others!!.total)
+    }
+
+    @Test
+    fun aRunningMonthIsComparedWithTheSameDaysOfTheOneBefore() {
+        val ledger = ledger().spend(100, "2026-07-01").spend(40, "2026-08-01").spend(60, "2026-08-18").spend(5_000, "2026-08-19").spend(150, "2026-09-10")
+        figures(ledger).before!!.let {
+            assertEquals("not with the rent of the 19th, which is still to come this month", 100_00L, it.summary.expenses)
+            assertEquals("1–18\u00A0Aug", it.span.name)
+        }
+        figures(ledger, "2026-08").before!!.let {
+            assertEquals("a month that is over is compared with all of the one before", 100_00L, it.summary.expenses)
+            assertEquals("Jul", it.span.name)
+        }
+        assertNull("the ledger begins there", figures(ledger, "2026-07").before)
+        assertNull("nothing can be said of days before the first entry", figures(ledger().spend(40, "2026-08-15").spend(150, "2026-09-10")).before)
+        for (month in listOf("2026-07", "2026-08", "2026-09")) {
+            val book = Book(ledger.data(), today)
+            assertEquals("the report compares the same", ReportView.of(book, ReportPeriod.Month(month)).before?.span, OverviewFigures.of(book, month).before?.span)
+        }
     }
 
     @Test
@@ -87,11 +109,11 @@ class OverviewFiguresTest {
         assertEquals(Change.Same, moved(80, 80))
         assertEquals("too little to say", Change.Same, moved(100_001, 100_000))
         assertEquals(Change.By(true, true, "29.4%"), moved(1_19_016, 92_000))
-        assertEquals("more spending isn't good", Change.By(true, false, "10.0%"), moved(110, 100, upIsGood = false))
-        assertEquals(Change.By(false, true, "3.0%"), moved(97, 100, upIsGood = false))
+        assertEquals("more spending isn't good", Change.By(true, false, "10%"), moved(110, 100, upIsGood = false))
+        assertEquals(Change.By(false, true, "3%"), moved(97, 100, upIsGood = false))
         assertEquals("all of it gone", Change.By(false, false, "100%"), moved(0, 100))
         assertEquals("from minus to plus is up", Change.By(true, true, "150%"), moved(50, -100))
-        assertEquals("deeper below zero is down", Change.By(false, false, "50.0%"), moved(-150, -100))
+        assertEquals("deeper below zero is down", Change.By(false, false, "50%"), moved(-150, -100))
         assertEquals("rounded up to a hundred, without a decimal", Change.By(true, true, "100%"), moved(19_999, 10_000))
         assertEquals("after next to nothing", Change.By(true, true, "over 999%"), moved(1_23_94_658, 2_000))
         assertEquals(Change.By(true, true, "15.9 pts"), Change.ofRate(52.4, 36.5))
@@ -226,9 +248,11 @@ class OverviewFiguresTest {
     fun whatNeedsAttentionComesInOrderAndNeverMoreThanThree() {
         val due = Recurrings.Due(3, "2026-01-01")
         val old = Attention.BackupOld(null)
-        assertEquals(emptyList<Attention>(), Attention.of(0, false, null, false, 0, null))
-        assertEquals(listOf(Attention.Unreadable(2), Attention.Overdue(due), Attention.SmsLost), Attention.of(2, true, due, true, 5, old))
-        assertEquals(listOf(Attention.Damaged, Attention.Waiting(5), old), Attention.of(0, true, null, false, 5, old))
+        assertEquals(emptyList<Attention>(), Attention.of(0, false, null, false, 0, 0, null))
+        assertEquals(listOf(Attention.Unreadable(2), Attention.Overdue(due), Attention.SmsLost), Attention.of(2, true, due, true, 5, 9, old))
+        assertEquals(listOf(Attention.Damaged, Attention.Waiting(5), old), Attention.of(0, true, null, false, 5, 0, old))
+        assertEquals(listOf(Attention.Late(2), old), Attention.of(0, false, null, false, 0, 2, old))
+        assertEquals("one can be late by chance", emptyList<Attention>(), Attention.of(0, false, null, false, 0, 1, null))
     }
 
     @Test
@@ -236,7 +260,7 @@ class OverviewFiguresTest {
         val place = Backups.Place("content://x", "Hisab", isFolder = true)
         fun on(day: String): Long = Dates.parse(day).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val now = Instant.now().toEpochMilli()
-        fun said(state: Backups.State, changedAt: Long = now, transactions: Int = 100) = Attention.ofBackup(state, today, changedAt, transactions)
+        fun said(state: Backups.State, changedAt: Long = now, transactions: Int = 100, byHand: Long? = null) = Attention.ofBackup(state, byHand, today, changedAt, transactions)
 
         assertNull("just begun", said(Backups.State(), transactions = 29))
         assertEquals(Attention.BackupOld(null), said(Backups.State(), transactions = 30))
@@ -245,6 +269,9 @@ class OverviewFiguresTest {
         assertNull("a month isn't over", said(Backups.State(place, on("2026-08-20"))))
         assertEquals(Attention.BackupOld("2026-08-19"), said(Backups.State(place, on("2026-08-19"))))
         assertNull("nothing was recorded since", said(Backups.State(place, on("2026-08-01")), changedAt = on("2026-07-30")))
+        assertNull("a file saved by hand is one, too", said(Backups.State(), byHand = on("2026-08-20")))
+        assertEquals(Attention.BackupOld("2026-08-19"), said(Backups.State(), byHand = on("2026-08-19")))
+        assertNull("the newest of them counts", said(Backups.State(place, on("2026-08-01")), byHand = on(today)))
     }
 
     /** The page is worked out again after every change: with 20,000 transactions that must not be felt. */

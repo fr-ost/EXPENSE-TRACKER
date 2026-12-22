@@ -39,6 +39,7 @@ import io.github.fr_ost.hisab.ui.LocalNav
 import io.github.fr_ost.hisab.ui.Sheet
 import io.github.fr_ost.hisab.ui.entry.EntryFields
 import io.github.fr_ost.hisab.ui.entry.EntryUse
+import io.github.fr_ost.hisab.ui.entry.OnMade
 import io.github.fr_ost.hisab.ui.entry.standing
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.DateInput
@@ -115,24 +116,28 @@ fun RecurringForm(rule: Recurring?, start: EntryDraft, onClose: () -> Unit, afte
     var deleting by rememberSaveable { mutableStateOf(false) }
     var history by rememberSaveable { mutableStateOf(false) }
 
+    // A new account made from here comes back under this name.
+    val accountKey = rememberSaveable { Ids.new() }
+
     val today = book.today
     val began = rule == null && draft.date < today && Dates.isValid(draft.date)
+    val counted = remember(draft.date, frequency, today) { countedFrom(draft.date, after, frequency, today) }
     val from = remember(book, draft.date, frequency, past) {
         when {
-            rule == null -> if (began && past) 0 else Recurrings.firstIndexOnOrAfter(draft.date, frequency, today)
+            rule == null -> if (began && past) 0 else Recurrings.firstIndexOnOrAfter(counted, frequency, today)
             rule.startDate == draft.date && rule.frequency == frequency -> rule.occurrenceIndex
             else -> Recurrings.firstIndexOnOrAfter(draft.date, frequency, today, book.live.transactions.filter { it.recurringId == rule.id }.mapNotNull { it.occurrenceDate }.maxOrNull())
         }
     }
     // Switched on again, it goes on from today: what was missed while it was paused stays out.
-    val index = if (rule != null && active && !rule.isActive) maxOf(from, Recurrings.firstIndexOnOrAfter(draft.date, frequency, today)) else from
-    val until = if (ends) end ?: Recurrings.occurrenceDate(draft.date, frequency, index + if (frequency == Frequency.YEARLY) 2 else 11) else null
-    val plan = remember(draft.date, frequency, until, today, index) { Plan(draft.date, frequency, until, today, index) }
+    val index = if (rule != null && active && !rule.isActive) maxOf(from, Recurrings.firstIndexOnOrAfter(counted, frequency, today)) else from
+    val until = if (ends) end ?: Recurrings.occurrenceDate(counted, frequency, index + if (frequency == Frequency.YEARLY) 2 else 11) else null
+    val plan = remember(counted, frequency, until, today, index) { Plan(counted, frequency, until, today, index) }
 
     fun input() = draft.toInput(book.live).let {
         RecurringInput(
             type = it.type, amount = it.amount, accountId = it.accountId, toAccountId = it.toAccountId, toAmount = it.toAmount, categoryId = it.categoryId,
-            countAsExpense = it.countAsExpense, scope = it.scope, description = it.description, notes = it.notes, frequency = frequency, startDate = draft.date, endDate = until,
+            countAsExpense = it.countAsExpense, scope = it.scope, description = it.description, notes = it.notes, frequency = frequency, startDate = counted, endDate = until,
         )
     }
 
@@ -209,7 +214,7 @@ fun RecurringForm(rule: Recurring?, start: EntryDraft, onClose: () -> Unit, afte
         if (rule == null && book.activeAccounts.isEmpty()) {
             EmptyState(
                 Lucide.Wallet, "Add an account first", "What repeats is added to one of your accounts: cash, a bank account, a mobile wallet.",
-                action = { HButton("Add an account", { nav.open(Sheet.NewAccount()) }, icon = Lucide.Plus) },
+                action = { HButton("Add an account", { nav.open(Sheet.NewAccount(resultKey = accountKey)) }, icon = Lucide.Plus) },
             )
             return@HSheet
         }
@@ -223,7 +228,7 @@ fun RecurringForm(rule: Recurring?, start: EntryDraft, onClose: () -> Unit, afte
                 problems - END, tries, use = EntryUse.RECURRING, existing = rule?.entry(),
             )
             Column(Modifier.framed().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                HowOften(frequency, draft.date) {
+                HowOften(frequency, counted) {
                     // Its first date follows, unless another one was picked by hand.
                     if (draft.date == following(frequency)) following(it)?.let { next -> draft = draft.copy(date = next) }
                     frequency = it
@@ -240,6 +245,7 @@ fun RecurringForm(rule: Recurring?, start: EntryDraft, onClose: () -> Unit, afte
         if (deleting) DeleteRule(id) { deleting = false }
         if (history && rule != null) AddedSheet(rule) { history = false }
     }
+    OnMade(accountKey, { book.account(it) != null }) { draft = draft.withAccount(it) }
 }
 
 /** How often, in a word and in full. */

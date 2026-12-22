@@ -99,7 +99,7 @@ dependencies {
     debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(libs.json)
 
-    // On a phone: the ledger's own tests, and what only exists there (CI, tools/phone.py).
+    // On a phone: the ledger's own tests, and what only exists there (CI, tools/walkthrough.py).
     androidTestImplementation(project(mapOf("path" to ":core", "configuration" to "tests")))
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.kotlin.test)

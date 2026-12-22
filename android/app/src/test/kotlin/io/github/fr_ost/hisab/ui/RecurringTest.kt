@@ -31,6 +31,7 @@ import io.github.fr_ost.hisab.ui.kit.Notices
 import io.github.fr_ost.hisab.ui.recurring.RecurringSheet
 import io.github.fr_ost.hisab.ui.recurring.comingDay
 import io.github.fr_ost.hisab.ui.recurring.comingOn
+import io.github.fr_ost.hisab.ui.recurring.countedFrom
 import io.github.fr_ost.hisab.ui.theme.HisabTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -130,6 +131,7 @@ class RecurringTest : ScreenTest() {
         type("Amount", "1250.50")
         choose("Category", "Bills")
         type("Description", "Internet bill")
+        if (shows("Add a note")) press("Add a note")
         type("Notes", "Line 3")
         press("Weekly")
         shoot("recurring-typed")
@@ -222,6 +224,33 @@ class RecurringTest : ScreenTest() {
         assertEquals(1, live.transactions.size)
     }
 
+    @Test
+    fun aLastDayStaysALastDay() {
+        val monthly = Frequency.MONTHLY
+        // A salary of 31 August: 30 September, then 31 October again.
+        assertEquals("2026-08-31", countedFrom("2026-09-30", "2026-08-31", monthly, "2026-09-05"))
+        assertEquals("2025-12-31", countedFrom("2026-02-28", "2025-12-31", monthly, "2026-02-01"))
+        assertEquals("2024-02-29", countedFrom("2025-02-28", "2024-02-29", Frequency.YEARLY, "2025-01-10"))
+        // Its own day, another day picked by hand, or nothing earlier: counted from the first one itself.
+        assertEquals("2026-10-31", countedFrom("2026-10-31", "2026-08-31", monthly, "2026-10-05"))
+        assertEquals("2026-09-29", countedFrom("2026-09-29", "2026-08-31", monthly, "2026-09-05"))
+        assertEquals("2026-09-30", countedFrom("2026-09-30", null, monthly, "2026-09-05"))
+        assertEquals("2026-09-07", countedFrom("2026-09-07", "2026-08-31", Frequency.WEEKLY, "2026-09-05"))
+
+        // And as the form saves it, on whatever day this runs.
+        val at = Dates.monthEnd(Dates.shiftMonth(Dates.monthOf(today), -1))
+        val paid = EntryInput(EntryType.INCOME, 60_000_00, at, accountId = bank.id, categoryId = category("Salary", CategoryKind.INCOME), description = "Salary")
+        start(nothing.withRecords(listOf(Edits.addTransaction(nothing, paid, Clock(today), "salary"))))
+        sheet(Sheet.NewRecurring(like = "salary"))
+        press("Add ৳60,000 every month")
+        val made = live.recurring.single()
+        val coming = (1..4).map { Dates.addMonths(at, it.toLong()) }.filter { it > today }
+        assertEquals(coming[0], made.nextOccurrence)
+        // When one falls on this very day it is left out, and the next one is where counting begins.
+        if (Dates.addMonths(at, 1) != today) assertEquals(coming[1], Recurrings.occurrenceDate(made.startDate, monthly, made.occurrenceIndex + 1))
+        assertEquals(1, live.transactions.size)
+    }
+
     /** One of its sheets by itself, as the app opens it. */
     private fun sheet(sheet: Sheet) = activity {
         it.setContent {
@@ -252,7 +281,7 @@ class RecurringTest : ScreenTest() {
 
     // ---- Changing one -----------------------------------------------------------------------
 
-    private fun rent() = nothing.with("rent", expense("House rent", 24_000_00, day(-65), Frequency.MONTHLY), past = true)
+    private fun rent() = nothing.with("rent", expense("House rent", 24_000_00, day(-65), Frequency.MONTHLY).copy(notes = "To the landlord"), past = true)
 
     @Test
     fun pausedItAddsNothingAndGoesOnLater() {
@@ -322,6 +351,7 @@ class RecurringTest : ScreenTest() {
         rule.onAllNodes(hasSetTextAction() and hasText("Description", substring = true)).onFirst().performTextInput("New ")
         press("Save changes")
         assertEquals("New House rent".length, rule("rent")!!.description.length)
+        assertEquals("To the landlord", rule("rent")!!.notes)
         assertEquals(3, live.transactions.count { it.description == "House rent" })
         assertEquals(3, live.transactions.size)
     }
@@ -366,6 +396,15 @@ class RecurringTest : ScreenTest() {
         press("New recurring transaction")
         assertTrue(shows("Add an account first"))
         shoot("recurring-no-account")
+        press("Add an account")
+        type("Name", "Wallet")
+        press("Add account")
+        // Back on the form, with the new account chosen.
+        soon("Repeats", exact = true)
+        type("Amount", "300")
+        choose("Category", "Bills")
+        press("Add ৳300 every month")
+        assertEquals(live.accounts.single().id, live.recurring.single().accountId)
     }
 
     @Test
@@ -388,8 +427,32 @@ class RecurringTest : ScreenTest() {
         tap("Undo")
         soon("7 recurring transactions came due")
         press("Add them")
-        rule.waitUntil(5_000) { live.transactions.size == 7 }
-        soon("Added what came due.")
+        soon("Added 7 transactions")
+        assertEquals(7, live.transactions.size)
         rule.waitUntil(5_000) { !shows("came due since") }
+        // Taken back, they are gone, and the rent goes on from its next date.
+        tap("Undo")
+        rule.waitUntil(5_000) { rule.waitForIdle(); live.transactions.isEmpty() }
+        rule.waitUntil(5_000) { rule.waitForIdle(); rule("rent")!!.nextOccurrence!! > today }
+        assertFalse(shows("came due since"))
+    }
+
+    /** Its account was made inactive meanwhile: that is said, and why stands beside it. */
+    @Test
+    fun whatCantBeAddedIsPausedAndSaysSo() {
+        val old = nothing.with("rent", expense("House rent", 24_000_00, day(1), Frequency.MONTHLY)).let { data ->
+            data.withRecords(listOf(data.recurring.single().copy(startDate = day(-200), nextOccurrence = day(-200), occurrenceIndex = 0), data.accounts.first { it.id == data.recurring.single().accountId }.copy(isActive = false)))
+        }
+        start(old)
+        app.repository.newDay()
+        tap("More")
+        tap("Recurring")
+        soon("7 recurring transactions came due since")
+        press("Add them")
+        soon("Nothing could be added")
+        assertTrue(shows("1 recurring transaction couldn't go on and is paused now."))
+        assertTrue(live.transactions.isEmpty())
+        reach("It can't be added:")
+        assertTrue(shows("Paused"))
     }
 }

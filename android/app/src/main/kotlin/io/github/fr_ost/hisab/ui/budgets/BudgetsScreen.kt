@@ -31,6 +31,7 @@ import io.github.fr_ost.hisab.core.EntryFilter
 import io.github.fr_ost.hisab.core.EntryKind
 import io.github.fr_ost.hisab.core.Words
 import io.github.fr_ost.hisab.ui.CategoryBadge
+import io.github.fr_ost.hisab.ui.LeftOutNote
 import io.github.fr_ost.hisab.ui.LocalBook
 import io.github.fr_ost.hisab.ui.LocalNav
 import io.github.fr_ost.hisab.ui.MonthSwitcher
@@ -47,11 +48,10 @@ import io.github.fr_ost.hisab.ui.kit.HButton
 import io.github.fr_ost.hisab.ui.kit.HCard
 import io.github.fr_ost.hisab.ui.kit.Hairline
 import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
+import io.github.fr_ost.hisab.ui.kit.outset
 import io.github.fr_ost.hisab.ui.overview.ENDS_IN_LINK
 import io.github.fr_ost.hisab.ui.overview.EndLink
-import io.github.fr_ost.hisab.ui.overview.LeftOutNote
 import io.github.fr_ost.hisab.ui.overview.Worked
-import io.github.fr_ost.hisab.ui.overview.outset
 import io.github.fr_ost.hisab.ui.scopeColor
 import io.github.fr_ost.hisab.ui.theme.Hisab
 

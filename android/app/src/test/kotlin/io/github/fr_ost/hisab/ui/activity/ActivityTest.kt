@@ -5,13 +5,19 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.Demo
 import io.github.fr_ost.hisab.core.EntryFilter
@@ -31,6 +37,9 @@ import io.github.fr_ost.hisab.ui.entry.entryLedger
 import io.github.fr_ost.hisab.ui.entry.isField
 import io.github.fr_ost.hisab.ui.entry.recorded
 import io.github.fr_ost.hisab.ui.theme.HisabTheme
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -108,7 +117,7 @@ class ActivityTest : ScreenTest() {
         open()
         for ((words, found) in listOf(
             "rafi" to setOf("lunch"), "1,250.50" to setOf("bazaar"), "1250" to setOf("bazaar"), "৳350" to setOf("lunch"), "RICE" to setOf("bazaar"), "city" to setOf("bazaar", "pay", "atm", "home"),
-            "house" to setOf("home"), "$20" to setOf("abroad"), "city sent" to setOf("home"), "৩৫০" to setOf("lunch"),
+            "house" to setOf("home"), "$20" to setOf("abroad"), "city sent" to setOf("home"), "৩৫০" to setOf("lunch"), "Tk 1,250.50" to setOf("bazaar"),
         )) {
             search(words)
             waitForOnly(*found.toTypedArray())
@@ -141,6 +150,30 @@ class ActivityTest : ScreenTest() {
         rule.onNode(hasText("Family") and hasText("৳3,250.50")).performClick()
         waitForOnly("bazaar", "home")
         assertTrue(shows("Remove filter: Family"))
+        tap("Clear all")
+        press("Transfers")
+        waitForOnly("atm", "home")
+        rule.onAllNodes(hasText("Counted as expense") and hasText("৳2,000")).onFirst().performClick()
+        waitForOnly("home")
+        assertTrue(shows("Remove filter: Counted as expense"))
+    }
+
+    @Test
+    fun aTapPutsTheKeyboardAway() {
+        open()
+        search("a")
+        waitFor("transactions match")
+        rule.onNode(isField("Search transactions")).assertIsFocused()
+        press("Expenses")
+        rule.onNode(isField("Search transactions")).assertIsNotFocused()
+        waitForOnly("lunch", "bazaar", "home")
+    }
+
+    @Test
+    fun opensNothingFromAFigureOfNothing() {
+        open(entryLedger(recorded("lunch", amount = 350_00, daysAgo = 0, words = "Lunch with Rafi")))
+        rule.onNode(hasText("Spending") and hasText("৳350")).assertHasClickAction()
+        rule.onNode(hasText("Income") and hasText("৳0")).assertHasNoClickAction()
     }
 
     @Test
@@ -191,6 +224,20 @@ class ActivityTest : ScreenTest() {
     }
 
     @Test
+    fun clearsEverythingOnTheSheet() {
+        open()
+        tap("Filters")
+        press("From – to")
+        press("Lowest amount")
+        assertFalse(isChosen("Any time"))
+        tap("Clear all")
+        assertTrue(isChosen("Any time") && isChosen("Newest first"))
+        assertFalse("nothing left to clear", shows("Clear all"))
+    }
+
+    private fun isChosen(name: String) = rule.onAllNodes(hasText(name) and isSelected()).fetchSemanticsNodes().isNotEmpty()
+
+    @Test
     fun sortsByAmount() {
         open()
         tap("Filters")
@@ -218,6 +265,28 @@ class ActivityTest : ScreenTest() {
         assertTrue("still unfolded", shows("Bill 5"))
         tap("Show fewer")
         assertFalse(shows("Bill 5"))
+    }
+
+    @Test
+    fun goesToADate() {
+        // Every third day has three transactions; five more are still to come, folded to three.
+        val behind = (0L..75L step 3).flatMap { day -> (1..3).map { recorded("day$day no$it", amount = it * 100L, daysAgo = day, words = "Number $it, $day days ago") } }
+        val ahead = (1L..5L).map { recorded("next$it", amount = 100, daysAgo = -it, words = "Bill $it") }
+        start(entryLedger(*(behind + ahead).toTypedArray()))
+        tap("Activity")
+        waitFor("transactions")
+        tap("Go to a date")
+        tap("Change to previous month")
+        val chosen = LocalDate.parse(today).minusMonths(1).withDayOfMonth(15)
+        tap(chosen.format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US)), exact = false)
+        tap("Choose")
+        // That day, or the last one before it that has any, at the top of the list.
+        val there = behind.map { it.date }.filter { it <= "$chosen" }.max()
+        rule.waitUntil(20_000) { shows(dayName(there, today), exact = true) }
+        val list = rule.onAllNodes(hasScrollToNodeAction()).onFirst().fetchSemanticsNode().boundsInRoot
+        assertEquals(list.top, find(dayName(there, today)).fetchSemanticsNode().boundsInRoot.top, with(rule.density) { 7.dp.toPx() })
+        recreate()
+        rule.waitUntil(20_000) { shows(dayName(there, today), exact = true) }
     }
 
     @Test

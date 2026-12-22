@@ -18,6 +18,7 @@ import io.github.fr_ost.hisab.core.Backup
 import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.Words
+import io.github.fr_ost.hisab.phone.Alerts
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -180,8 +181,9 @@ class Backups(context: Context, private val repository: Repository) {
             }
             if (!force && !prefs.getBoolean("ours", false)) other(place, data)?.let { return fail(place, it, held = true) }
             synchronized(lock) {
+                if (!isStill(place)) return null
                 // Taken back once it is whole: should Hisab be stopped half way, it is written again.
-                if (isStill(place)) prefs.edit(commit = true) { remove("digest") }
+                prefs.edit(commit = true) { remove("digest") }
                 status.value = status.value.copy(saving = true)
             }
             val text = repository.backupText(BuildConfig.VERSION_NAME, data = data)
@@ -352,16 +354,19 @@ class Backups(context: Context, private val repository: Repository) {
         .mapNotNull { file -> COPY.matchEntire(file.name)?.let { Copy(it.groupValues[1], file.lastModified(), file) } }
         .sortedByDescending { it.date }
 
-    private fun keepCopy(data: LedgerData, digest: String) = synchronized(copying) {
-        if (digest == prefs.getString("copyDigest", null)) return
-        runCatching {
-            val today = Dates.today()
-            writeCopy(File(folder.apply { mkdirs() }, "copy-$today.json.gz"), data)
-            prefs.edit { putString("copyDigest", digest) }
-            val stay = newest(findCopies().map { it.date }, today)
-            findCopies().filter { it.date !in stay }.forEach { it.file.delete() }
+    private fun keepCopy(data: LedgerData, digest: String) {
+        synchronized(copying) {
+            // Nothing of a ledger that was erased meanwhile comes back.
+            if (digest == prefs.getString("copyDigest", null) || repository.data.value?.isEmpty() != false) return
+            runCatching {
+                val today = Dates.today()
+                writeCopy(File(folder.apply { mkdirs() }, "copy-$today.json.gz"), data)
+                prefs.edit { putString("copyDigest", digest) }
+                val stay = newest(findCopies().map { it.date }, today)
+                findCopies().filter { it.date !in stay }.forEach { it.file.delete() }
+            }
+            kept.value = findCopies()
         }
-        kept.value = findCopies()
     }
 
     /** Whole or not at all: written beside it first, then put in its place. */
@@ -409,6 +414,8 @@ class Backups(context: Context, private val repository: Repository) {
             if (hasAnything(now)) writeCopy(present, now)
             beforeRestore.renameTo(earlier)
             present.renameTo(beforeRestore)
+            // Budgets that are used up in the backup are no news.
+            runCatching { Alerts.reset(context, Book(backup.data, Dates.today())) }
             try {
                 repository.restore(backup)
             } catch (e: Exception) {

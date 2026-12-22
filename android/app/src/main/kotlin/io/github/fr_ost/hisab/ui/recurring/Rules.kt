@@ -1,8 +1,7 @@
 package io.github.fr_ost.hisab.ui.recurring
 
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
@@ -106,6 +105,18 @@ fun comingOn(date: String, today: String): String = when (val day = comingDay(da
 }
 
 /**
+ * The day a schedule is counted from when its first payment is on `first`.
+ * That day itself, unless it goes on from an earlier transaction (`after`)
+ * and only a shorter month brought it there: a salary of 31 August comes on
+ * 30 September and then on 31 October again, not on the 30th for ever.
+ */
+fun countedFrom(first: String, after: String?, frequency: Frequency, today: String): String {
+    if (after == null || after >= today || frequency == Frequency.WEEKLY) return first
+    val next = Recurrings.occurrenceDate(after, frequency, Recurrings.firstIndexOnOrAfter(after, frequency, today))
+    return if (next == first && first.takeLast(2) != after.takeLast(2)) after else first
+}
+
+/**
  * What a schedule comes to from its occurrence number `from` on, seen from
  * today: counted the way the ledger does it when the rule is saved.
  */
@@ -132,9 +143,8 @@ fun AddedSheet(rule: Recurring, onClose: () -> Unit) {
         if (added.isEmpty()) {
             EmptyState(Lucide.History, "Nothing yet", "What this adds on its dates is listed here.")
         } else {
-            LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth()) {
+            LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth(), contentPadding = PaddingValues(bottom = 12.dp)) {
                 items(added, key = { it.id }) { EntryRow(it, showDate = true) }
-                item { Column(Modifier.padding(bottom = 12.dp)) {} }
             }
         }
     }

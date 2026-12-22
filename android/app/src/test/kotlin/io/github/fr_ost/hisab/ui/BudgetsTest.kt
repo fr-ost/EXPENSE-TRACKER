@@ -1,10 +1,13 @@
 package io.github.fr_ost.hisab.ui
 
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import io.github.fr_ost.hisab.core.Dates
@@ -76,6 +79,22 @@ class BudgetsTest : ScreenTest() {
         rule.waitUntil(10_000) { budgets().isEmpty() }
     }
 
+    /** Sideways the button is below the amount: what is wrong with it must not stay out of sight. */
+    @Test
+    fun whatIsWrongComesIntoSight() {
+        val spent = (1L..3L).fold(ledger().budget(PERSONAL, 9_000, earlier(2))) { all, months -> all.spend(800, Dates.monthStart(earlier(months))) }
+        start(spent.data(), "w640dp-h360dp", letters = 1.3f, open = "budgets")
+        rule.waitUntil(10_000) { shows("A monthly limit for Personal and for Family spending.") }
+        reach("Edit", exact = true)
+        tap("Edit")
+        type("")
+        find("Save changes").performScrollTo()
+        rule.waitForIdle()
+        find("Monthly budget, ৳").assertIsNotDisplayed()
+        tap("Save changes")
+        find("Enter a monthly amount.").assertIsDisplayed()
+    }
+
     @Test
     fun aChangeKeepsTheMonthsBefore() {
         open(ledger().budget(FAMILY, 50_000, earlier(4)))
@@ -106,9 +125,25 @@ class BudgetsTest : ScreenTest() {
         repeat(2) { tap("Previous month", exact = false) }
         rule.waitUntil(10_000) { shows("1% used · ৳49,300 left") }
         tap("Edit")
-        assertShows("From ${Words.month(later(2))} on ৳60,000 is planned already.")
+        assertShows("Counts from ${Words.month(month)} until ${Words.month(later(2))}, when it becomes ৳60,000. The months before keep ৳50,000.")
         tap("Stop this budget")
-        assertShows("There is no limit for family spending from ${Words.month(month)} until ${Words.month(later(2))}, when ৳60,000 is planned. The months before keep theirs.")
+        assertShows("There is no limit for family spending from ${Words.month(month)} until ${Words.month(later(2))}, when it becomes ৳60,000. The months before keep theirs.")
+    }
+
+    /** A month that is over can be put right without touching the ones after it. */
+    @Test
+    fun anEarlierMonthIsPutRight() {
+        open(ledger().budget(FAMILY, 50_000, earlier(2)).budget(FAMILY, 0, month))
+        repeat(2) { tap("Previous month", exact = false) }
+        rule.waitUntil(10_000) { shows("Set this month") }
+        tap("Edit")
+        assertShows("In ${Words.month(earlier(2))}", "Counts from ${Words.month(earlier(2))} until ${Words.month(month)}, when it stops.")
+        type("52000")
+        tap("Save changes")
+        assertEquals(52_000_00L, budget(earlier(2)))
+        assertEquals(52_000_00L, budget(earlier(1)))
+        assertNull(budget(month))
+        assertNull(budget(earlier(3)))
     }
 
     @Test

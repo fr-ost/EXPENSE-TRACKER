@@ -1,6 +1,8 @@
 package io.github.fr_ost.hisab.ui
 
+import android.Manifest
 import android.content.Context
+import android.provider.Settings
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -17,17 +19,21 @@ import io.github.fr_ost.hisab.core.ExpenseScope
 import io.github.fr_ost.hisab.core.Frequency
 import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.Recurring
+import io.github.fr_ost.hisab.core.ReportPeriod
 import io.github.fr_ost.hisab.core.Words
 import io.github.fr_ost.hisab.data.Store
 import io.github.fr_ost.hisab.data.WaitingSms
 import io.github.fr_ost.hisab.ui.overview.OverviewScreen
 import io.github.fr_ost.hisab.ui.overview.Worked
+import io.github.fr_ost.hisab.ui.overview.unbroken
+import io.github.fr_ost.hisab.ui.reports.Before
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 
 /** The overview, used as a person would. Whatever the date, the ledgers count from it. */
 class OverviewTest : ScreenTest() {
@@ -56,7 +62,8 @@ class OverviewTest : ScreenTest() {
         open(mixed().data())
         // Cash 1000+500+1000-300-200-400 = 1600 and old 500+400 = 900; dollars 100+10-2 = 108, at 122.50 13,230.
         assertShows("৳15,730", "Across 3 accounts", "৳2,500 in BDT", "$108 in USD", "€43 in EUR (not counted)", "$1 = ৳122.5 · Change", "€43 isn't in this total")
-        assertShows("৳2,225", "345%", "incl. $10", "৳1,145", "Nothing last month", "incl. ৳400 transfers", "incl. $2", "without €7: no rate", "৳1,080", "48.5%")
+        val then = Before.Span.of(ReportPeriod.Month(month), today)
+        assertShows("৳2,225", "345%", "vs ${then.name}".unbroken(), "incl. $10", "৳1,145", "Nothing ${then.without}", "incl. ৳400 transfers", "incl. $2", "without €7: no rate", "৳1,080", "48.5%")
         assertShows("Personal · 48%", "৳545", "Family · 52%", "৳600", "Without a category", "35%")
         assertShows("Nothing was spent in ${Words.month(before)}", "Set budgets", "Lunch")
         assertFalse("an account that isn't used any more isn't listed", shows("Old", exact = true))
@@ -239,6 +246,46 @@ class OverviewTest : ScreenTest() {
     }
 
     @Test
+    fun messagesThePhoneHeldBackAreSaidWithWhatToDo() {
+        shadowOf(app).grantPermissions(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS)
+        app.preferences.readsSms.value = true
+        app.preferences.lateSms.value = 1
+        open(mixed().data())
+        assertFalse("one alone can be chance", shows("Bank SMS are added late"))
+        app.preferences.lateSms.value = 3
+        rule.waitUntil(10_000) { shows("Bank SMS are added late") }
+        assertShows("3 messages were added only when you opened it")
+        shoot("overview-late")
+        tap("What to do")
+        assertShows("Let Hisab run in the background", "On this phone")
+        shoot("overview-late-help")
+        tap("Open the setting")
+        assertEquals("Hisab's page in Android's settings", Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(app).nextStartedActivity.action)
+        assertEquals("seen to: said again only if it goes on", 0, app.preferences.lateSms.value)
+        rule.waitUntil(10_000) { !shows("Bank SMS are added late") }
+        assertShows("Let Hisab run in the background", "On this phone")
+        tap("Close")
+        rule.waitUntil(10_000) { !shows("Let Hisab run in the background") }
+    }
+
+    @Test
+    fun whatIsLateCanBePutOff() {
+        shadowOf(app).grantPermissions(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS)
+        app.preferences.readsSms.value = true
+        app.preferences.lateSms.value = 3
+        open(mixed().data())
+        rule.waitUntil(10_000) { shows("Bank SMS are added late") }
+        tap("Not now")
+        rule.waitUntil(10_000) { !shows("Bank SMS are added late") }
+        app.preferences.lateSms.value = 5
+        rule.waitForIdle()
+        assertFalse("not for two weeks", shows("Bank SMS are added late"))
+        app.preferences.remember("overview.smsLater", today)
+        recreate()
+        rule.waitUntil(10_000) { shows("Bank SMS are added late") }
+    }
+
+    @Test
     fun recordsThatCannotBeReadAreNeverSilent() {
         rule.waitUntil(20_000) { app.repository.data.value != null }
         Store(app).use { store -> repeat(2) { store.writableDatabase.execSQL("INSERT INTO records VALUES ('transaction', 'broken$it', 1, '{broken')") } }
@@ -304,6 +351,7 @@ class OverviewTest : ScreenTest() {
         val usual = Locale.getDefault()
         Locale.setDefault(Locale.forLanguageTag("bn-BD"))
         try {
+            assertEquals("what formatting in the phone's language would write", "\u09EB", "%d".format(5))
             fun noOtherDigits(where: String) {
                 val said = rule.onAllNodes(hasText("", substring = true) or hasContentDescription("", substring = true)).fetchSemanticsNodes().flatMap { node -> node.config.map { it.value.toString() } }
                 assertTrue(where, said.size > 10)

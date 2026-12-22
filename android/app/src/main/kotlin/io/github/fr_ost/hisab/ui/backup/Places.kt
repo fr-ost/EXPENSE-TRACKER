@@ -80,8 +80,11 @@ fun moment(millis: Long, today: String): String {
         date.take(4) == today.take(4) -> Words.short(date)
         else -> Words.medium(date)
     }
-    return "$day, ${Words.time(time)}"
+    return "$day, ${clock(time)}"
 }
+
+/** "2:05 pm", never with the "pm" alone on the next line. */
+fun clock(time: String): String = Words.time(time).replace(' ', '\u00a0')
 
 /** How long ago a day was: "today", "yesterday", "41 days ago". Null for a day that hasn't come. */
 fun ago(date: String, today: String): String? = when (val days = Dates.daysBetween(today, date)) {

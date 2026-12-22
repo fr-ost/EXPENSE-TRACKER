@@ -47,13 +47,16 @@ class HomeWidget : AppWidgetProvider() {
             receiver.work(app) {
                 if (!app.repository.ready()) return@work
                 app.repository.newDay()
-                update(app, app.repository.bookNow())
+                update(app)
             }
         }
 
-        fun update(app: HisabApplication, book: Book) {
+        /** Always as of now, and one at a time: a change that comes in between must not be painted over with what was before it. */
+        @Synchronized
+        fun update(app: HisabApplication) {
             val ids = idsOf(app)
             if (ids.isEmpty()) return
+            val book = app.repository.bookNow()
             val hidden = book.hidden || app.lock.method != AppLock.Method.NONE
             val shown = if (hidden) Book(book.all, book.today, hidden = true) else book
             val views = RemoteViews(app.packageName, R.layout.widget)

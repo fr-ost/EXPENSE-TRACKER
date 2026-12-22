@@ -8,9 +8,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,7 +35,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -50,7 +50,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -73,9 +72,10 @@ data class ChartRow(val label: String, val value: String, val color: Color? = nu
 
 data class ChartTip(val title: String, val rows: List<ChartRow>)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChartLegend(items: List<Pair<String, Color>>, modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         items.forEach { (name, color) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ColorDot(color)
@@ -114,7 +114,12 @@ private fun spots(widths: List<Int?>, plot: Plot, right: Float, gap: Float, over
     fun clear(a: Int, b: Int) = lefts[a] + named[a].second + gap <= lefts[b]
     val last = named.lastIndex
     val every = (1..last).firstOrNull { step -> (step..last step step).all { clear(it - step, it) } } ?: named.size
-    return named.indices.filter { it == last || (it % every == 0 && clear(it, last)) }.associate { named[it].first to lefts[it] }
+    val shown = named.indices.filter { it == last || (it % every == 0 && clear(it, last)) }
+    // Among many days, one more or less between two names isn't seen, but a wide gap before the last one is: spread them out then.
+    val spread = if (last < 24 || last % every == 0) null else {
+        (last / 6 downTo 1).map { gaps -> (0..gaps).map { (2 * it * last + gaps) / (2 * gaps) } }.firstOrNull { it.zipWithNext().all { (a, b) -> clear(a, b) } }
+    }
+    return (spread ?: shown).associate { named[it].first to lefts[it] }
 }
 
 /**

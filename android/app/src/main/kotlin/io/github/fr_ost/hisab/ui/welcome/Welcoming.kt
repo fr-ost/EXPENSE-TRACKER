@@ -26,6 +26,7 @@ import io.github.fr_ost.hisab.core.defaultColor
 import io.github.fr_ost.hisab.core.sms.Received
 import io.github.fr_ost.hisab.core.sms.ReceivedAt
 import io.github.fr_ost.hisab.core.sms.SmsImport
+import io.github.fr_ost.hisab.data.Backups
 import io.github.fr_ost.hisab.data.Book
 import io.github.fr_ost.hisab.data.Files
 import io.github.fr_ost.hisab.data.Outcome
@@ -97,13 +98,17 @@ internal class Offer(
  */
 @Stable
 internal class Welcoming(private val app: HisabApplication) {
-    var draft by mutableStateOf(app.preferences.recall(KEY)?.let { runCatching { Json.decodeFromString<Draft>(it) }.getOrNull() } ?: Draft())
+    var draft by mutableStateOf(leftOff())
         private set
 
     /** What is being saved or read just now; its button shows it, and the others wait. */
     var doing by mutableStateOf<Work?>(null)
         private set
     val busy: Boolean get() = doing != null
+
+    /** How far the waiting messages are, while they are read into the new accounts. */
+    var recording by mutableStateOf<SmsReading.Progress?>(null)
+        private set
 
     /** What went wrong, until it has been said. */
     var problem by mutableStateOf<String?>(null)
@@ -119,6 +124,14 @@ internal class Welcoming(private val app: HisabApplication) {
 
     /** The backup file that was picked, as it was read. */
     var backup by mutableStateOf<Backup.Read?>(null)
+
+    /** Where it was left. */
+    private fun leftOff(): Draft {
+        val kept = app.preferences.recall(KEY)
+        // Closed just as a backup had come back: only the last step is left.
+        if (kept == null && app.repository.data.value?.isEmpty() == false) return Draft(step = Step.SAFE, restored = true)
+        return kept?.let { runCatching { Json.decodeFromString<Draft>(it) }.getOrNull() } ?: Draft()
+    }
 
     fun change(edit: (Draft) -> Draft) {
         draft = edit(draft)
@@ -140,6 +153,7 @@ internal class Welcoming(private val app: HisabApplication) {
                 Log.w("Hisab", "The first start: $sorry", e)
                 problem = sorry
             } finally {
+                recording = null
                 doing = null
             }
         }
@@ -156,12 +170,18 @@ internal class Welcoming(private val app: HisabApplication) {
     fun lookAround() = work(Work.EXAMPLE, "The example couldn't be made. This phone's storage may be full.") {
         // An invented person's budgets are no reason for a notification. (startOver puts this back.)
         app.preferences.budgetAlerts.value = false
+        // Before the example is there: closed just then, it isn't taken for a ledger that was begun.
+        app.preferences.welcoming.value = false
         withContext(Dispatchers.IO) { app.repository.commit(Demo.ledger(Dates.today(), System.currentTimeMillis()).records()) }
         done()
     }
 
     fun openBackup(uri: Uri) = work(Work.OPEN_BACKUP, "That file couldn't be read.") {
         backup = withContext(Dispatchers.IO) { Backup.read(Files.read(app, uri)) }
+    }
+
+    fun openCopy(copy: Backups.Copy) = work(Work.OPEN_BACKUP, "That copy couldn't be read.") {
+        backup = withContext(Dispatchers.IO) { app.backups.read(copy) }
     }
 
     fun restore(read: Backup.Read.Ok) = work(Work.RESTORE, "The backup couldn't be restored. This phone's storage may be full.") {
@@ -175,7 +195,7 @@ internal class Welcoming(private val app: HisabApplication) {
     // ---- SMS -----------------------------------------------------------------------
 
     fun readRecent() = work(Work.READ_SMS, "The messages couldn't be read.") {
-        val summary = SmsReading.readRecent(app)
+        val summary = withContext(Dispatchers.IO) { SmsReading.readRecent(app) }
         lookForAccounts(app.repository.waiting.value)
         change { it.copy(read = summary.read) }
     }
@@ -274,7 +294,7 @@ internal class Welcoming(private val app: HisabApplication) {
             return@work
         }
         val waiting = app.repository.waiting.value.map { IncomingSms(it.sender, it.text, it.receivedAt) }
-        val outcomes = if (waiting.isEmpty()) emptyList() else withContext(Dispatchers.Default) { SmsReading.read(app, waiting, notify = false) }
+        val outcomes = if (waiting.isEmpty()) emptyList() else withContext(Dispatchers.IO) { SmsReading.read(app, waiting, notify = false) { recording = SmsReading.Progress(it, waiting.size) } }
         change { it.copy(step = Step.SAFE, made = made(ticked.size, outcomes)) }
     }
 
@@ -329,15 +349,18 @@ internal class Welcoming(private val app: HisabApplication) {
         done()
     }
 
-    private fun done() {
+    /** The first start is over: the app itself shows. */
+    fun done() {
+        // The widget or a notification, tapped before there was anything to open. What was shared with Hisab still counts.
+        if (app.sharedText.value == null) app.opens.value = null
+        app.preferences.welcoming.value = false
         app.preferences.remember(KEY, null)
         app.desk.remove(DESK)
-        app.preferences.welcoming.value = false
     }
 
     companion object {
         private const val KEY = "welcome"
-        private const val DESK = "welcome"
+        const val DESK = "welcome"
         private val WALLETS = listOf("bKash" to "rose", "Nagad" to "orange", "Rocket" to "violet", "Upay" to "amber")
 
         fun of(app: HisabApplication): Welcoming = app.desk.getOrPut(DESK) { Welcoming(app) } as Welcoming

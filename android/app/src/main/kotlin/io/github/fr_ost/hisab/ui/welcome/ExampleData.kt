@@ -1,5 +1,6 @@
 package io.github.fr_ost.hisab.ui.welcome
 
+import android.database.sqlite.SQLiteException
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +22,7 @@ import io.github.fr_ost.hisab.ui.kit.Gap
 import io.github.fr_ost.hisab.ui.kit.HButton
 import io.github.fr_ost.hisab.ui.kit.HCard
 import io.github.fr_ost.hisab.ui.kit.IconBadge
+import io.github.fr_ost.hisab.ui.kit.LocalNotices
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -38,6 +40,7 @@ fun ExampleCard(modifier: Modifier = Modifier) {
     val c = Hisab.colors
     val app = LocalApp.current
     val context = LocalContext.current
+    val notices = LocalNotices.current
     var asking by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     HCard(modifier) {
@@ -55,16 +58,27 @@ fun ExampleCard(modifier: Modifier = Modifier) {
             text = "Everything in the example goes, also what you added or changed in it. Then Hisab starts with your own money.",
             confirm = "Remove and start",
             danger = false,
-            onConfirm = { asking = false; busy = true; app.leaveExample(if (context.getsSms()) Step.SMS else Step.YOU) },
+            onConfirm = {
+                asking = false
+                busy = true
+                app.leaveExample(if (context.getsSms()) Step.SMS else Step.YOU) { why ->
+                    busy = false
+                    notices.problem("The example couldn't be removed. This phone's storage may be full.", why)
+                }
+            },
             onDismiss = { asking = false },
         )
     }
 }
 
 /** On to the first start's own steps: hello has been said. */
-private fun HisabApplication.leaveExample(next: Step) {
-    scope.launch {
-        withContext(Dispatchers.IO) { startOver() }
-        withContext(Dispatchers.Main) { Welcoming.of(this@leaveExample).begin(next) }
+private fun HisabApplication.leaveExample(next: Step, onProblem: (String?) -> Unit) {
+    scope.launch(Dispatchers.Main) {
+        try {
+            withContext(Dispatchers.IO) { startOver { Welcoming.of(this@leaveExample).begin(next) } }
+        } catch (e: SQLiteException) {
+            Welcoming.of(this@leaveExample).done()
+            onProblem(e.message)
+        }
     }
 }

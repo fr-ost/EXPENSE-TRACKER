@@ -1,5 +1,6 @@
 package io.github.fr_ost.hisab.core
 
+import kotlin.math.absoluteValue
 import kotlinx.serialization.Serializable
 
 /** Which entries: by what they count as. Spending includes transfers counted as spending. */
@@ -81,7 +82,7 @@ class Entries(data: LedgerData) {
     }
 
     fun select(filter: EntryFilter, fx: Conversion): List<Transaction> {
-        val words = plain(filter.query).split(' ', '\n', '\t').filter { it.isNotEmpty() }
+        val words = words(filter.query)
         val found = newest.filter { t ->
             when (filter.kind) {
                 EntryKind.ALL -> true
@@ -99,7 +100,7 @@ class Entries(data: LedgerData) {
                 (!filter.fromSms || t.smsKey != null) &&
                 (filter.min == null || worth(t, fx) >= filter.min) &&
                 (filter.max == null || worth(t, fx) <= filter.max) &&
-                words.all { word -> word in text.getValue(t.id) || amountIs(t, word) }
+                words.all { word -> word.text in text.getValue(t.id) || word.isAmountOf(t) }
         }
         return when (filter.sort) {
             EntrySort.NEWEST -> found
@@ -141,15 +142,26 @@ class Entries(data: LedgerData) {
             .toList()
     }
 
-    /** An entry's amount in the main currency, or as it is when its currency has no rate. */
-    private fun worth(t: Transaction, fx: Conversion): Long = accounts[t.accountId]?.let { fx.convert(t.amount, it.currency) } ?: t.amount
+    /** How large an entry is, in the main currency, or as it is when its currency has no rate. An adjustment downwards is as large as one upwards. */
+    private fun worth(t: Transaction, fx: Conversion): Long = (accounts[t.accountId]?.let { fx.convert(t.amount, it.currency) } ?: t.amount).absoluteValue
 
-    /** "1250", "1,250" and "৳1250.50" find an amount of 1,250 (and with no decimals typed, 1,250.50 too). */
-    private fun amountIs(t: Transaction, word: String): Boolean {
-        val digits = word.trimStart('৳', '$', '€', '£', '₹').replace(",", "")
-        val typed = Money.parse(digits)?.takeIf { it > 0 } ?: return false
-        fun same(amount: Long) = amount == typed || ('.' !in digits && amount / 100 == typed / 100)
-        return same(t.amount) || t.toAmount?.let(::same) == true
+    /** What is searched for. In "৳ 1,250" and "Tk 1,250" what only names the currency of the amount isn't. */
+    private fun words(query: String): List<Word> {
+        val all = plain(query).split(' ', '\n', '\t').filter { it.isNotEmpty() }.map(::Word)
+        return if (all.any { it.amount != null }) all.filter { it.bare.isNotEmpty() } else all
+    }
+
+    /** One word of a search, and the amount it is, however that is written: "1250", "1,250", "−৳1250.50", "Tk1,250". */
+    private class Word(val text: String) {
+        /** Without what stands before an amount: its sign, and its currency's. */
+        val bare: String = text.trimStart('+', '-', '−').let { word -> word.removePrefix(CURRENCIES.firstOrNull(word::startsWith).orEmpty()) }
+        private val digits = bare.replace(",", "")
+        val amount: Long? = Money.parse(digits)?.takeIf { it > 0 }
+
+        /** With no decimals typed, 1250 finds 1,250.50 too. */
+        private fun same(found: Long): Boolean = amount != null && found.absoluteValue.let { it == amount || ('.' !in digits && it / 100 == amount / 100) }
+
+        fun isAmountOf(t: Transaction): Boolean = same(t.amount) || t.toAmount?.let(::same) == true
     }
 
     /** Lower case, with Bengali digits as 0-9. */
@@ -158,6 +170,9 @@ class Entries(data: LedgerData) {
     }
 
     companion object {
+        /** What people write before an amount. */
+        private val CURRENCIES = listOf("tk.", "tk", "bdt", "৳", "$", "€", "£", "₹")
+
         private val NEWEST: Comparator<Transaction> = compareByDescending<Transaction> { it.date }
             .thenByDescending { it.time ?: it.loggedTime ?: Ledger.END_OF_DAY }
             .thenByDescending { it.createdAt }
@@ -167,6 +182,9 @@ class Entries(data: LedgerData) {
 
 /** An expense, or a transfer counted as one. */
 val Transaction.isSpending: Boolean get() = type == EntryType.EXPENSE || (type == EntryType.TRANSFER && countAsExpense)
+
+/** The kind of category an entry has; null for one that has none (a plain transfer, an adjustment). */
+val Transaction.categoryKind: CategoryKind? get() = if (type == EntryType.INCOME) CategoryKind.INCOME else if (isSpending) CategoryKind.EXPENSE else null
 
 /** What an entry does to one account: money in is positive (a transfer in, as received), out is negative. */
 fun Transaction.movement(accountId: String): Long = when {

@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -17,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.SpanStyle
@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.fr_ost.hisab.core.EntryFilter
 import io.github.fr_ost.hisab.core.EntryKind
 import io.github.fr_ost.hisab.core.ScopeTotal
@@ -45,6 +46,7 @@ import io.github.fr_ost.hisab.ui.kit.IconBadge
 import io.github.fr_ost.hisab.ui.kit.Meter
 import io.github.fr_ost.hisab.ui.kit.StackedBar
 import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
+import io.github.fr_ost.hisab.ui.kit.outset
 import io.github.fr_ost.hisab.ui.scopeColor
 import io.github.fr_ost.hisab.ui.theme.Hisab
 
@@ -78,9 +80,10 @@ internal fun BreakdownCard(figures: OverviewFigures, modifier: Modifier = Modifi
         val colors = figures.scopes.map { scopeColor(it.scope) }
         // The two amounts under it say the same in words.
         StackedBar(figures.scopes.mapIndexed { i, it -> colors[i] to it.total }, Modifier.padding(top = 16.dp, bottom = 8.dp).clearAndSetSemantics {}, height = 10.dp)
-        Row(Modifier.fillMaxWidth().outset(8.dp)) {
-            figures.scopes.forEachIndexed { i, it -> ScopePart(it, colors[i], share(it.total, spent)) { nav.open(Screen.Activity(spending.copy(scope = it.scope))) } }
+        val scopes: @Composable (Modifier) -> Unit = { size ->
+            figures.scopes.forEachIndexed { i, it -> ScopePart(it, colors[i], share(it.total, spent), size) { nav.open(Screen.Activity(spending.copy(scope = it.scope))) } }
         }
+        if (twoColumnsFit()) Row(Modifier.fillMaxWidth().outset(8.dp)) { scopes(Modifier.weight(1f)) } else Column(Modifier.fillMaxWidth().outset(8.dp)) { scopes(Modifier.fillMaxWidth()) }
         Gap(8)
         Hairline()
         Gap(6)
@@ -101,11 +104,11 @@ internal fun BreakdownCard(figures: OverviewFigures, modifier: Modifier = Modifi
     }
 }
 
-/** Personal or Family: half of the row under the bar. */
+/** Personal or Family, under the bar. */
 @Composable
-private fun RowScope.ScopePart(part: ScopeTotal, color: Color, percent: String, onClick: () -> Unit) {
+private fun ScopePart(part: ScopeTotal, color: Color, percent: String, modifier: Modifier, onClick: () -> Unit) {
     val c = Hisab.colors
-    Column(Modifier.weight(1f).clip(Hisab.control).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp)) {
+    Column(modifier.clip(Hisab.control).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ColorDot(color)
             Spacer(Modifier.width(6.dp))
@@ -131,7 +134,7 @@ private fun Part(name: String, note: String?, total: Long, whole: Long, color: C
                     Text(
                         buildAnnotatedString {
                             append(name)
-                            if (note != null) withStyle(SpanStyle(color = c.textTertiary, fontWeight = FontWeight.Normal)) { append(" · ${note.unbroken()}") }
+                            if (note != null) withStyle(SpanStyle(color = c.textTertiary, fontWeight = FontWeight.Normal)) { append(" (${note.unbroken()})") }
                         },
                         style = Hisab.type.bodyStrong, color = c.text,
                     )
@@ -140,7 +143,7 @@ private fun Part(name: String, note: String?, total: Long, whole: Long, color: C
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Meter(total.toFloat() / whole, color, Modifier.weight(1f).clearAndSetSemantics {}, height = 4.dp)
-                Text(percent, style = Hisab.type.small, color = c.textTertiary, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 40.dp))
+                Text(percent, style = Hisab.type.small, color = c.textTertiary, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 8.dp).widthIn(min = with(LocalDensity.current) { 32.sp.toDp() }))
             }
         }
     }

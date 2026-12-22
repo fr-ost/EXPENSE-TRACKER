@@ -258,6 +258,7 @@ fun HisabTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () ->
         onSurface = c.text,
         surfaceVariant = c.surfaceMuted,
         onSurfaceVariant = c.textSecondary,
+        // Raised surfaces keep their colour. (Transparent is black to Material, which sets an alpha of its own.)
         surfaceTint = c.surface,
         surfaceBright = c.surface,
         surfaceDim = c.surfaceSunken,

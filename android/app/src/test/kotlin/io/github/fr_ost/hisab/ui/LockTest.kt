@@ -1,7 +1,8 @@
 package io.github.fr_ost.hisab.ui
 
 import android.appwidget.AppWidgetManager
-import android.content.Context
+import android.appwidget.AppWidgetProviderInfo
+import android.content.ComponentName
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.widget.TextView
@@ -16,7 +17,6 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
-import androidx.core.content.edit
 import io.github.fr_ost.hisab.AppLock
 import io.github.fr_ost.hisab.R
 import io.github.fr_ost.hisab.core.Pin
@@ -62,13 +62,13 @@ class LockTest : ScreenTest() {
 
     /** The time wrong PINs cost has gone by. */
     private fun theWaitIsOver() {
-        app.getSharedPreferences("hisab.lock", Context.MODE_PRIVATE).edit(commit = true) { putLong("waitUntil", System.currentTimeMillis() - 1) }
+        ShadowSystemClock.advanceBy(Duration.ofMillis(app.lock.waitUntil - System.currentTimeMillis() + 1))
         rule.mainClock.advanceTimeBy(1_000)
         rule.waitForIdle()
     }
 
-    private fun lockPage(ledger: Boolean = true) {
-        if (ledger) start() else start(null)
+    private fun lockPage() {
+        start()
         tap("More")
         tap("App lock")
     }
@@ -274,7 +274,7 @@ class LockTest : ScreenTest() {
         type("1111")
         tap("Continue")
         waitFor("Incorrect PIN.")
-        back()
+        tap("Close")
         assertEquals("Not without the PIN", AppLock.Method.PIN, app.lock.method)
 
         tap("This phone's screen lock")
@@ -335,9 +335,9 @@ class LockTest : ScreenTest() {
 
     @Test
     fun outsideHisabNothingIsSaidUnlessChosen() {
-        val widgets = AppWidgetManager.getInstance(app)
-        val id = shadowOf(widgets).createWidget(HomeWidget::class.java, R.layout.widget)
-        fun widget() = shadowOf(widgets).getViewFor(id).findViewById<TextView>(R.id.widget_total).text.toString()
+        val widgets = shadowOf(AppWidgetManager.getInstance(app))
+        widgets.addBoundWidget(1, AppWidgetProviderInfo().apply { provider = ComponentName(app, HomeWidget::class.java) })
+        fun widget() = widgets.getViewFor(1)?.findViewById<TextView>(R.id.widget_total)?.text.toString()
         phoneHasScreenLock(true)
         lockPage()
         assertFalse("Only with a lock", shows("Show amounts and names in notifications"))
@@ -345,6 +345,9 @@ class LockTest : ScreenTest() {
         tap("This phone's screen lock")
         screenLockSays(true)
         rule.waitUntil(20_000) { '•' in widget() }
+        waitFor("App lock is on")
+        rule.mainClock.advanceTimeBy(5_000)
+        assertFalse("What was said goes by itself", shows("App lock is on"))
         reach("Show amounts and names in notifications")
         shoot("lock-settings-below")
         assertFalse(app.preferences.notifyDetails.value)
@@ -392,9 +395,11 @@ class LockTest : ScreenTest() {
         assertEquals(0L, app.lock.waitUntil)
         assertEquals(Pin.Check.Correct, app.lock.verify("4711"))
 
+        // Locked again before Hisab was even drawn: what was shown then doesn't count any more.
         app.lock.lockNow()
         rule.waitForIdle()
         tap("Forgot your PIN?")
+        assertFalse(shows("Turn the app lock off"))
         tap("Use the phone's screen lock")
         screenLockSays(true)
         tap("Turn the app lock off")

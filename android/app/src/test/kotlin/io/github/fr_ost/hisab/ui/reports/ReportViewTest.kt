@@ -148,19 +148,19 @@ class ReportViewTest {
     // ---- Compared with before ----------------------------------------------------
 
     /** A day in a name has a space that no line breaks at. */
-    private fun span(period: ReportPeriod, until: String) = Before.Span.of(period, until).run { listOf(from, to, name.replace('\u00A0', ' ')) }
+    private fun span(period: ReportPeriod, until: String) = Before.Span.of(period, until).run { listOf(from, to, name, without).map { it.replace('\u00A0', ' ') } }
 
     @Test
     fun aPeriodThatIsntOverIsComparedWithTheSameDays() {
-        assertEquals(listOf("2026-08-01", "2026-08-31", "Aug"), span(month("2026-09"), "2026-09-30"))
-        assertEquals(listOf("2026-08-01", "2026-08-20", "1–20 Aug"), span(month("2026-09"), "2026-09-20"))
-        assertEquals(listOf("2026-08-01", "2026-08-01", "1 Aug"), span(month("2026-09"), "2026-09-01"))
-        assertEquals(listOf("2025-12-01", "2025-12-05", "1–5 Dec"), span(month("2026-01"), "2026-01-05"))
+        assertEquals(listOf("2026-08-01", "2026-08-31", "Aug", "in Aug"), span(month("2026-09"), "2026-09-30"))
+        assertEquals(listOf("2026-08-01", "2026-08-20", "1–20 Aug", "by 20 Aug"), span(month("2026-09"), "2026-09-20"))
+        assertEquals(listOf("2026-08-01", "2026-08-01", "1 Aug", "on 1 Aug"), span(month("2026-09"), "2026-09-01"))
+        assertEquals(listOf("2025-12-01", "2025-12-05", "1–5 Dec", "by 5 Dec"), span(month("2026-01"), "2026-01-05"))
         // February has no 30th: by then March has run as long as all of it.
-        assertEquals(listOf("2026-02-01", "2026-02-28", "Feb"), span(month("2026-03"), "2026-03-30"))
-        assertEquals(listOf("2025-01-01", "2025-12-31", "2025"), span(ReportPeriod.Year(2026), "2026-12-31"))
-        assertEquals(listOf("2025-01-01", "2025-09-20", "2025 to 20 Sep"), span(ReportPeriod.Year(2026), "2026-09-20"))
-        assertEquals(listOf("2027-01-01", "2027-02-28", "2027 to 28 Feb"), span(ReportPeriod.Year(2028), "2028-02-29"))
+        assertEquals(listOf("2026-02-01", "2026-02-28", "Feb", "in Feb"), span(month("2026-03"), "2026-03-30"))
+        assertEquals(listOf("2025-01-01", "2025-12-31", "2025", "in 2025"), span(ReportPeriod.Year(2026), "2026-12-31"))
+        assertEquals(listOf("2025-01-01", "2025-09-20", "2025 to 20 Sep", "by 20 Sep 2025"), span(ReportPeriod.Year(2026), "2026-09-20"))
+        assertEquals(listOf("2027-01-01", "2027-02-28", "2027 to 28 Feb", "by 28 Feb 2027"), span(ReportPeriod.Year(2028), "2028-02-29"))
     }
 
     @Test

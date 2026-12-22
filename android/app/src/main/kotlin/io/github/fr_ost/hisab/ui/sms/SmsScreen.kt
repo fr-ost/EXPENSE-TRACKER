@@ -1,6 +1,7 @@
 package io.github.fr_ost.hisab.ui.sms
 
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -129,17 +130,21 @@ fun SmsScreen() {
             phones.mapTo(this) { Entry.Message(it) }
         }
     }
+    // One account for one message: its card has the offer itself.
+    val offers = state.accounts.size > 1 || state.accounts.any { it.messages > 1 } || accountless
     // The page's title and the cards above the list come first.
-    val heading = 3 + (if (accountless || state.accounts.isNotEmpty()) 1 else 0)
+    val heading = 3 + (if (offers) 1 else 0)
 
-    // A new reading: to its first message, or to the one that was on the list already.
+    // A new reading: to the accounts it needs, else its first message, or the one that was on the list already.
     val page = rememberLazyListState()
     var shownTurn by rememberSaveable { mutableIntStateOf(state.turn) }
     LaunchedEffect(state.turn, state.messages.isEmpty()) {
-        if (state.turn == shownTurn || state.messages.isEmpty()) return@LaunchedEffect
+        val earlier = state.turn <= shownTurn
+        if (!earlier && state.messages.isEmpty()) return@LaunchedEffect
         shownTurn = state.turn
+        if (earlier) return@LaunchedEffect
         val at = state.focus?.let { key -> rows.indexOfFirst { it is Entry.Message && it.message.key == key } } ?: -1
-        page.animateScrollToItem(if (at < 0) heading else heading + 1 + at)
+        page.animateScrollToItem(if (at >= 0) heading + 1 + at else if (offers) heading - 1 else heading)
     }
 
     val cards = remember(actions, nav) { SmsCardActions(actions, nav) { open = it } }
@@ -148,10 +153,11 @@ fun SmsScreen() {
     )
 
     Page("Import from SMS", subtitle = if (nothing) "Paste a transaction message from your bank or mobile wallet. Hisab reads the amount, bank, type, date and time, and adds it for you." else null, list = page) {
-        if (accountless) item(key = "accounts") { SmsAccountsCard(state.accounts, first = true, actions, onReview = ::newAccount) }
-        item(key = "reading") { SmsReadingCard(access, notifications, state.lastAdded, state.addedLately, onHelp = { open = "help" }, onSenders = { open = "senders" }) }
-        item(key = "paste") { SmsPasteCard(actions, state.reading, roomy = nothing, prominent = access.on) }
-        if (!accountless && state.accounts.isNotEmpty()) item(key = "accounts") { SmsAccountsCard(state.accounts, first = false, actions, onReview = ::newAccount) }
+        // Without an account nothing can be added: that comes first, until there are messages to say which.
+        if (accountless && nothing) item(key = "accounts") { SmsAccountsCard(state.accounts, first = true, actions, onReview = ::newAccount) }
+        item(key = "reading") { SmsReadingCard(access, notifications, state.lastAdded, state.addedLately, slim = !nothing, onHelp = { open = "help" }, onSenders = { open = "senders" }) }
+        item(key = "paste") { SmsPasteCard(actions, state.reading, roomy = nothing, prominent = access.on || !nothing) }
+        if (offers && !nothing) item(key = "accounts") { SmsAccountsCard(state.accounts, first = accountless, actions, onReview = ::newAccount) }
         if (state.messages.isNotEmpty()) {
             item(key = "heading") { ListHeading(state, actions, onSkipAll = { open = "skip" }, onSenders = { open = "senders" }) }
             items(
@@ -172,13 +178,18 @@ fun SmsScreen() {
 
     val message = open?.substringAfter(':', "")?.ifEmpty { null }?.let { key -> state.messages.firstOrNull { it.key == key } }
     val close = { open = null }
+
+    // Of a message that has left the list there is nothing to show; right after a restart the list isn't there yet.
+    @Composable
+    fun Gone() = LaunchedEffect(state.loaded) { if (state.loaded) open = null }
+
     when (val what = open?.substringBefore(':')) {
         null -> Unit
         "help" -> SmsHelpSheet(close)
         "senders" -> SmsSendersSheet(actions, close)
         "skip" -> {
             val keys = state.messages.filter { !it.finished }.map { it.key }
-            ConfirmDialog(
+            if (keys.isEmpty()) Gone() else ConfirmDialog(
                 title = "Skip ${if (keys.size == 1) "this message" else "all ${keys.size} messages"}?",
                 text = "Hisab takes them off this list and doesn't offer them again. Your ledger stays as it is.",
                 confirm = if (keys.size == 1) "Skip" else "Skip all",
@@ -186,8 +197,7 @@ fun SmsScreen() {
                 onDismiss = close,
             )
         }
-        // Of a message that has left the list there is nothing to show; right after a restart the list isn't there yet.
-        else -> if (message == null) LaunchedEffect(state.loaded) { if (state.loaded) open = null } else SmsMessageSheet(what, message, cards, close)
+        else -> if (message == null) Gone() else SmsMessageSheet(what, message, cards, close)
     }
 }
 
@@ -214,8 +224,8 @@ private fun ListHeading(state: SmsListState, actions: SmsActions, onSkipAll: () 
         }
         if (said != null) Text(said, style = Hisab.type.small, color = c.textSecondary, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         val bulk = adding
-        if (state.ready.size > 1 || state.hasFinished || bulk != null) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (state.loaded && (state.ready.size > 1 || state.hasFinished) || bulk != null) {
+            Buttons {
                 if (bulk != null) {
                     HButton("Adding ${bulk.done + 1} of ${bulk.total}", {}, busy = true, compact = true)
                 } else if (state.ready.size > 1) {
@@ -241,7 +251,7 @@ private fun ListMenu(canSkip: Boolean, onSkipAll: () -> Unit, onSenders: () -> U
 
 @Composable
 internal fun SmsMenu(open: Boolean, onDismiss: () -> Unit, items: @Composable () -> Unit) {
-    DropdownMenu(open, onDismiss, containerColor = Hisab.colors.surface, shape = Hisab.control) { items() }
+    DropdownMenu(open, onDismiss, containerColor = Hisab.colors.surface, shape = Hisab.control, border = BorderStroke(1.dp, Hisab.colors.border)) { items() }
 }
 
 @Composable

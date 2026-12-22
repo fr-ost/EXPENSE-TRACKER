@@ -1,5 +1,6 @@
 package io.github.fr_ost.hisab.ui.activity
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,12 +15,14 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -115,6 +118,7 @@ private const val DAY = "day "
  * added up. Opened from a figure somewhere else it starts with `filter`; the
  * tab itself keeps its own search, filters and place in the list.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ActivityScreen(filter: EntryFilter) {
     val book = LocalBook.current
@@ -124,6 +128,8 @@ fun ActivityScreen(filter: EntryFilter) {
     var sheet by rememberSaveable { mutableStateOf<String?>(null) }
     var jumpFrom by rememberSaveable { mutableStateOf<String?>(null) }
     var unfolded by rememberSaveable { mutableStateOf(false) }
+    // Which are ticked while several are being chosen; null when they aren't.
+    var ticked by rememberSaveable(stateSaver = TickedSaver) { mutableStateOf<Set<String>?>(null) }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -132,6 +138,12 @@ fun ActivityScreen(filter: EntryFilter) {
     fun open(name: String) {
         focus.clearFocus()
         sheet = name
+    }
+
+    /** A change by a tap: what was searched for is typed, and the list has the room again. */
+    fun narrow(to: EntryFilter) {
+        focus.clearFocus()
+        asked = to
     }
 
     LaunchedEffect(typed) {
@@ -148,6 +160,12 @@ fun ActivityScreen(filter: EntryFilter) {
         return
     }
     val nothing = book.entries.newest.isEmpty()
+    val chosen = remember(shown, ticked) { ticked?.let { ids -> shown.entries.filter { it.id in ids } } }
+    BackHandler(enabled = chosen != null) { ticked = null }
+    fun tick(id: String) {
+        val before = ticked.orEmpty()
+        ticked = if (id in before) before - id else before + id
+    }
 
     Page(
         title = "Transactions",
@@ -156,17 +174,29 @@ fun ActivityScreen(filter: EntryFilter) {
         gap = 0.dp,
         actions = {
             if (!nothing) {
-                if (shown.byDay) HIconButton(Lucide.CalendarDays, "Go to a date", { jumpFrom = list.topDay(shown) }, enabled = shown.days.isNotEmpty())
+                if (shown.byDay) HIconButton(Lucide.CalendarDays, "Go to a date", { focus.clearFocus(); jumpFrom = list.topDay(shown) }, enabled = shown.days.isNotEmpty())
                 HIconButton(Lucide.Download, "Export", { open("export") }, enabled = shown.entries.isNotEmpty())
             }
         },
         lead = if (nothing) null else ({
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SearchLine(typed, { typed = it }, asked.count) { open("filter") }
-                Kinds(asked.kind, withAdjustments = shown.hasAdjustments || asked.kind == EntryKind.ADJUSTMENT) { asked = asked.copy(kind = it) }
-                ActiveFilters(asked) { asked = it }
-                if (shown.entries.isNotEmpty()) Totals(shown) { asked = it(asked) }
+                Segmented(EntryKind.entries.filter { it != EntryKind.ADJUSTMENT || shown.hasAdjustments || asked.kind == it }, asked.kind, { it.title }, { narrow(asked.copy(kind = it)) })
+                ActiveFilters(asked, ::narrow)
+                if (shown.entries.isNotEmpty()) {
+                    Totals(shown, onSelect = if (ticked != null) null else ({ focus.clearFocus(); ticked = emptySet() })) { narrow(it(asked)) }
+                }
             }
+        }),
+        // The keyboard needs the room more.
+        foot = if (chosen == null || WindowInsets.isImeVisible) null else ({
+            SeveralBar(
+                chosen, shown.entries.size,
+                // All of them, also those that are folded away: then they are shown.
+                onAll = { unfolded = true; ticked = shown.entries.mapTo(HashSet()) { it.id } },
+                onNone = { ticked = emptySet() },
+                onDone = { ticked = null },
+            )
         }),
     ) {
         when {
@@ -186,12 +216,12 @@ fun ActivityScreen(filter: EntryFilter) {
                     action = {
                         HButton("Clear filters", {
                             typed = ""
-                            asked = EntryFilter(sort = asked.sort)
+                            narrow(EntryFilter(sort = asked.sort))
                         }, kind = ButtonKind.SECONDARY)
                     },
                 )
             }
-            else -> transactions(shown, unfolded) { unfolded = !unfolded }
+            else -> transactions(shown, unfolded, { unfolded = !unfolded }, ticked, ::tick)
         }
     }
 
@@ -220,38 +250,45 @@ private fun rememberListing(book: Book, filter: EntryFilter): Listing? {
 // ---- The list -------------------------------------------------------------------
 
 /** The rows, by day. What `positionOf` counts must stay the same as what is put here. */
-private fun LazyListScope.transactions(shown: Listing, unfolded: Boolean, onUnfold: () -> Unit) {
+private fun LazyListScope.transactions(shown: Listing, unfolded: Boolean, onUnfold: () -> Unit, ticked: Set<String>?, onTick: (String) -> Unit) {
     val account = shown.filter.accountId
+    fun rows(entries: List<Transaction>, dated: Boolean, upcoming: Boolean = true) = items(entries, key = { it.id }, contentType = { "transaction" }) { t ->
+        EntryRow(
+            t, Modifier.wider(ROOM).clip(Hisab.control), accountId = account, showDate = dated, padding = PaddingValues(horizontal = ROOM, vertical = 9.dp), upcoming = upcoming,
+            onClick = if (ticked != null) ({ onTick(t.id) }) else null, onHold = { onTick(t.id) }, ticked = ticked?.contains(t.id),
+        )
+    }
+
+    /** What is dated later than today, on top (or, oldest first, at the end), folded when there is a lot of it. */
+    fun upcoming() {
+        if (shown.upcoming.isEmpty()) return
+        stickyHeader(key = "upcoming", contentType = "day") { DayHeading("Upcoming", shown.upcomingNet) }
+        rows(if (unfolded) shown.upcoming else shown.upcoming.take(UPCOMING_SHOWN), dated = true, upcoming = false)
+        if (shown.upcoming.size > UPCOMING_SHOWN) {
+            item(key = "upcoming-more", contentType = "more") {
+                HButton(
+                    if (unfolded) "Show fewer" else "Show all ${shown.upcoming.size} upcoming",
+                    onUnfold, kind = ButtonKind.GHOST, compact = true, icon = if (unfolded) Lucide.ChevronUp else Lucide.ChevronDown,
+                )
+            }
+        }
+    }
+
     if (!shown.byDay) {
-        rows(shown.entries, account, dated = true)
+        rows(shown.entries, dated = true)
     } else {
-        if (shown.filter.sort == EntrySort.NEWEST) upcoming(shown, unfolded, onUnfold)
+        if (shown.filter.sort == EntrySort.NEWEST) upcoming()
         shown.days.forEach { day ->
             stickyHeader(key = "$DAY${day.date}", contentType = "day") { DayHeading(dayName(day.date, shown.book.today), day.net) }
-            rows(day.entries, account, dated = false)
+            rows(day.entries, dated = false)
         }
-        if (shown.filter.sort == EntrySort.OLDEST) upcoming(shown, unfolded, onUnfold)
+        if (shown.filter.sort == EntrySort.OLDEST) upcoming()
     }
     if (shown.entries.size > 8) {
         item(key = "end", contentType = "end") {
             Text(
                 "That's all ${shown.book.countOf(shown.entries.size)}.",
                 style = Hisab.type.small, color = Hisab.colors.textTertiary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 22.dp),
-            )
-        }
-    }
-}
-
-/** What is dated later than today, on top (or, oldest first, at the end), folded when there is a lot of it. */
-private fun LazyListScope.upcoming(shown: Listing, unfolded: Boolean, onUnfold: () -> Unit) {
-    if (shown.upcoming.isEmpty()) return
-    stickyHeader(key = "upcoming", contentType = "day") { DayHeading("Upcoming", shown.upcomingNet) }
-    rows(if (unfolded) shown.upcoming else shown.upcoming.take(UPCOMING_SHOWN), shown.filter.accountId, dated = true, upcoming = false)
-    if (shown.upcoming.size > UPCOMING_SHOWN) {
-        item(key = "upcoming-more", contentType = "more") {
-            HButton(
-                if (unfolded) "Show fewer" else "Show all ${shown.upcoming.size} upcoming",
-                onUnfold, kind = ButtonKind.GHOST, compact = true, icon = if (unfolded) Lucide.ChevronUp else Lucide.ChevronDown,
             )
         }
     }
@@ -272,10 +309,6 @@ private fun Listing.positionOf(date: String, unfolded: Boolean): Int {
         at += 1 + day.entries.size
     }
     return at
-}
-
-private fun LazyListScope.rows(entries: List<Transaction>, accountId: String?, dated: Boolean, upcoming: Boolean = true) = items(entries, key = { it.id }, contentType = { "transaction" }) { t ->
-    EntryRow(t, Modifier.wider(ROOM).clip(Hisab.control), accountId = accountId, showDate = dated, padding = PaddingValues(horizontal = ROOM, vertical = 9.dp), upcoming = upcoming)
 }
 
 /** How far a row reaches past the column on both sides, so its press has room around the words. */
@@ -317,23 +350,11 @@ private fun SearchLine(typed: String, onTyped: (String) -> Unit, filters: Int, o
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         TextInput(
             typed, { onTyped(it.take(100)) }, Modifier.weight(1f).semantics { contentDescription = "Search transactions" },
-            placeholder = "Search by word or amount", icon = Lucide.Search,
+            placeholder = "Find a word or amount", icon = Lucide.Search,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
             suffix = if (typed.isEmpty()) null else ({ HIconButton(Lucide.X, "Clear the search", { onTyped("") }, size = 36.dp) }),
         )
         FilterButton(filters, onFilter)
-    }
-}
-
-/** Expenses, income, transfers: across the whole line where they fit, otherwise one line to scroll sideways. */
-@Composable
-private fun Kinds(selected: EntryKind, withAdjustments: Boolean, onSelect: (EntryKind) -> Unit) {
-    val kinds = if (withAdjustments) EntryKind.entries else EntryKind.entries - EntryKind.ADJUSTMENT
-    val measurer = rememberTextMeasurer()
-    BoxWithConstraints {
-        val widest = kinds.maxOf { measurer.measure(it.title, Hisab.type.button, maxLines = 1, softWrap = false).size.width }
-        val each = widest + with(LocalDensity.current) { 24.dp.roundToPx() }
-        Segmented(kinds, selected, { it.title }, onSelect, fill = each * kinds.size <= constraints.maxWidth)
     }
 }
 
@@ -389,20 +410,22 @@ private fun figures(shown: Listing): List<Figure> {
     val c = Hisab.colors
     val book = shown.book
     val totals = shown.totals
-    fun kind(kind: EntryKind): (EntryFilter) -> EntryFilter = { it.copy(kind = kind) }
-    fun scope(scope: ExpenseScope): (EntryFilter) -> EntryFilter = { it.copy(scope = scope) }
+    // Nothing to open where there is nothing.
+    fun part(label: String, amount: Long, color: Color = c.text, only: (EntryFilter) -> EntryFilter) = Figure(label, book.money(amount), color, only.takeIf { amount != 0L })
     return when (shown.filter.kind) {
         EntryKind.ALL -> listOf(
-            Figure("Income", book.money(totals.income), c.positiveText, kind(EntryKind.INCOME)),
-            Figure("Spending", book.money(totals.spending), c.text, kind(EntryKind.SPENDING)),
+            part("Income", totals.income, c.positiveText) { it.copy(kind = EntryKind.INCOME) },
+            part("Spending", totals.spending) { it.copy(kind = EntryKind.SPENDING) },
             Figure("Net", book.money(totals.income - totals.spending, sign = Money.Sign.ALWAYS), c.signed(totals.income - totals.spending)),
         )
         EntryKind.SPENDING -> listOf(Figure("Spending", book.money(totals.spending), c.text)) + if (shown.filter.scope != null) emptyList() else listOf(
-            Figure("Personal", book.money(totals.spending - shown.family), c.text, scope(ExpenseScope.PERSONAL)),
-            Figure("Family", book.money(shown.family), c.text, scope(ExpenseScope.FAMILY)),
+            part("Personal", totals.spending - shown.family) { it.copy(scope = ExpenseScope.PERSONAL) },
+            part("Family", shown.family) { it.copy(scope = ExpenseScope.FAMILY) },
         )
         EntryKind.INCOME -> listOf(Figure("Income", book.money(totals.income), c.positiveText))
-        EntryKind.TRANSFER -> listOf(Figure("Moved", book.money(totals.transfers + totals.spending), c.text), Figure("Counted as expense", book.money(totals.spending), c.text))
+        EntryKind.TRANSFER -> listOf(Figure("Moved", book.money(totals.transfers + totals.spending), c.text)) + if (shown.filter.countedTransfers) emptyList() else listOf(
+            part("Counted as expense", totals.spending) { it.copy(countedTransfers = true) },
+        )
         EntryKind.ADJUSTMENT -> emptyList()
     }
 }
@@ -410,18 +433,22 @@ private fun figures(shown: Listing): List<Figure> {
 /**
  * How many transactions are shown and what they come to. A figure that is
  * part of the whole opens that part: a tap on Income shows the income alone.
+ * `onSelect` begins choosing several of them; null while that is going on.
  */
 @Composable
-private fun Totals(shown: Listing, onNarrow: ((EntryFilter) -> EntryFilter) -> Unit) {
+private fun Totals(shown: Listing, onSelect: (() -> Unit)?, onNarrow: ((EntryFilter) -> EntryFilter) -> Unit) {
     val c = Hisab.colors
     val book = shown.book
     val nav = LocalNav.current
     val figures = figures(shown)
     Column(Modifier.fillMaxWidth().clip(Hisab.control).background(c.surfaceSubtle).border(1.dp, c.border, Hisab.control)) {
-        Text(
-            if (shown.filter.narrows) "${book.countOf(shown.entries.size)} ${if (shown.entries.size == 1) "matches" else "match"}" else book.countOf(shown.entries.size),
-            style = Hisab.type.label, color = c.textSecondary, modifier = Modifier.padding(horizontal = INSET, vertical = 9.dp).semantics { liveRegion = LiveRegionMode.Polite },
-        )
+        Row(Modifier.fillMaxWidth().padding(start = INSET, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (shown.filter.narrows) "${book.countOf(shown.entries.size)} ${if (shown.entries.size == 1) "matches" else "match"}" else book.countOf(shown.entries.size),
+                style = Hisab.type.label, color = c.textSecondary, modifier = Modifier.weight(1f).padding(vertical = 9.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            if (onSelect != null) TextLink("Select", onSelect)
+        }
         if (figures.isNotEmpty()) {
             Hairline()
             Figures(figures, onNarrow)
@@ -442,6 +469,7 @@ private val INSET = 14.dp
 @Composable
 private fun Figures(figures: List<Figure>, onNarrow: ((EntryFilter) -> EntryFilter) -> Unit) {
     val c = Hisab.colors
+    val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val style = Hisab.type.amount.copy(fontSize = Hisab.type.section.fontSize)
 
@@ -449,16 +477,18 @@ private fun Figures(figures: List<Figure>, onNarrow: ((EntryFilter) -> EntryFilt
     fun Modifier.narrows(figure: Figure): Modifier = figure.only?.let { only -> clickable(onClickLabel = "Show only these", role = Role.Button) { onNarrow(only) } } ?: semantics(mergeDescendants = true) {}
 
     BoxWithConstraints {
-        val room = constraints.maxWidth / figures.size - with(LocalDensity.current) { (INSET * 2 + 1.dp).roundToPx() }
+        val room = constraints.maxWidth / figures.size - with(density) { (INSET * 2 + 1.dp).roundToPx() }
         val widest = figures.maxOf { measurer.measure(it.value, style, maxLines = 1, softWrap = false).size.width }
         val size = if (widest <= room) 1f else room.toFloat() / widest
         if (size >= 0.72f) {
+            // Of the size in pixels: with the phone's larger letters, small text grows more than large text.
+            val fitting = style.copy(fontSize = with(density) { (style.fontSize.toPx() * size).toSp() })
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                 figures.forEachIndexed { index, figure ->
                     if (index > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(c.border))
                     Column(Modifier.weight(1f).fillMaxHeight().narrows(figure).padding(horizontal = INSET, vertical = 10.dp)) {
                         Text(figure.label, style = Hisab.type.small, color = c.textTertiary)
-                        Text(figure.value, style = style.copy(fontSize = style.fontSize * size), color = figure.color, maxLines = 1, softWrap = false)
+                        Text(figure.value, style = fitting, color = figure.color, maxLines = 1, softWrap = false)
                     }
                 }
             }

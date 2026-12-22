@@ -1,13 +1,20 @@
 package io.github.fr_ost.hisab.ui.entry
 
 import androidx.activity.ComponentDialog
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import io.github.fr_ost.hisab.core.CategoryKind
 import io.github.fr_ost.hisab.core.Checkpoint
 import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.Edits
@@ -19,7 +26,16 @@ import io.github.fr_ost.hisab.core.Recurring
 import io.github.fr_ost.hisab.core.Settings
 import io.github.fr_ost.hisab.core.Transaction
 import io.github.fr_ost.hisab.core.Words
+import io.github.fr_ost.hisab.ui.Changes
+import io.github.fr_ost.hisab.ui.LocalApp
+import io.github.fr_ost.hisab.ui.LocalBook
+import io.github.fr_ost.hisab.ui.LocalChanges
+import io.github.fr_ost.hisab.ui.LocalNav
+import io.github.fr_ost.hisab.ui.Navigator
 import io.github.fr_ost.hisab.ui.ScreenTest
+import io.github.fr_ost.hisab.ui.Sheet
+import io.github.fr_ost.hisab.ui.kit.Notices
+import io.github.fr_ost.hisab.ui.theme.HisabTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -238,6 +254,23 @@ class EntrySheetTest : ScreenTest() {
     }
 
     @Test
+    fun keepsWhatIsTypedBehindTheLock() {
+        open()
+        type("Amount", "77")
+        press("Food")
+        type("Description", "Tea")
+        app.lock.setPin("4826")
+        rule.runOnUiThread { app.lock.lockNow() }
+        rule.waitUntil(20_000) { !shows("Paste it instead") }
+        rule.runOnUiThread { app.lock.unlock("4826") }
+        rule.waitUntil(20_000) { shows("Paste it instead") }
+        assertEquals(listOf("77", "Tea"), listOf(typed("Amount"), typed("Description")))
+        press("Add expense · ৳77")
+        closed()
+        assertEquals("food", transactions.single().categoryId)
+    }
+
+    @Test
     fun aDoubleTapAddsItOnce() {
         open()
         type("Amount", "60")
@@ -356,10 +389,34 @@ class EntrySheetTest : ScreenTest() {
         assertEquals("1900", typed("Amount"))
         press("Equals")
         assertFalse(shows("Equals"))
+        // Back puts it away too, and only it: like a keyboard.
+        press("Open the calculator")
+        assertTrue(shows("Equals"))
+        backInSheet()
+        assertFalse(shows("Equals"))
+        assertEquals("1900", typed("Amount"))
         press("Food")
         press("Add expense · ৳1,900")
         closed()
         assertEquals(1_900_00L, transactions.single().amount)
+    }
+
+    @Test
+    fun opensNoKeyboardByItselfAndPutsItAwayWhenSomethingIsChosen() {
+        open()
+        field("Amount").assertIsNotFocused()
+        type("Amount", "350")
+        field("Amount").assertIsFocused()
+        press("Food")
+        field("Amount").assertIsNotFocused()
+        type("Description", "Lunch")
+        press("Paid from", exact = false)
+        tap("City Bank")
+        field("Description").assertIsNotFocused()
+        press("Add a note")
+        field("Notes").assertIsFocused()
+        recreate()
+        field("Notes").assertIsNotFocused()
     }
 
     @Test
@@ -405,6 +462,59 @@ class EntrySheetTest : ScreenTest() {
         go("new")
         assertTrue(shows("Add an account first"))
         assertFalse(shows("Add expense"))
+    }
+
+    /** The form on its own, with a navigator whose sheets are looked at instead of shown. */
+    private fun openAlone(ledger: LedgerData): Navigator {
+        val nav = Navigator()
+        val changes = Changes(app, Notices())
+        start(ledger)
+        activity {
+            it.setContent {
+                val book by app.repository.book.collectAsState()
+                HisabTheme {
+                    CompositionLocalProvider(LocalApp provides app, LocalBook provides book!!, LocalNav provides nav, LocalChanges provides changes) { EntrySheet(Sheet.NewEntry()) {} }
+                }
+            }
+        }
+        return nav
+    }
+
+    @Test
+    fun choosesACategoryMadeFromTheForm() {
+        val nav = openAlone(entryLedger())
+        type("Amount", "90")
+        press("New category")
+        val asked = nav.sheets.single().sheet as Sheet.NewCategory
+        assertEquals(CategoryKind.EXPENSE, asked.kind)
+        // Told of it a moment before the ledger on screen has it.
+        rule.runOnUiThread { nav.results[asked.resultKey!!] = "books" }
+        app.repository.edit { data -> listOf(data.categories.first { it.id == "food" }.copy(id = "books", name = "Books", defaultScope = ExpenseScope.FAMILY)) }
+        rule.waitUntil(20_000) { shows("Books") }
+        assertEquals("90", typed("Amount"))
+        press("Add expense · ৳90")
+        rule.waitUntil(20_000) { transactions.isNotEmpty() }
+        val t = transactions.single()
+        assertEquals("books", t.categoryId)
+        assertEquals("a category brings who it is usually for", ExpenseScope.FAMILY, t.scope)
+        assertTrue("asked for once", nav.results.isEmpty())
+    }
+
+    @Test
+    fun choosesAnAccountMadeFromTheForm() {
+        val one = entryLedger()
+        val nav = openAlone(one.copy(accounts = one.accounts.take(1)))
+        press("Transfer")
+        type("Amount", "700")
+        press("Add another account")
+        val asked = nav.sheets.single().sheet as Sheet.NewAccount
+        app.repository.edit { _ -> listOf(one.accounts.first().copy(id = "wallet", name = "Wallet")) }
+        rule.runOnUiThread { nav.results[asked.resultKey!!] = "wallet" }
+        rule.waitUntil(20_000) { shows("To, Wallet") }
+        assertFalse(shows("Transfers need two accounts."))
+        press("Add transfer · ৳700")
+        rule.waitUntil(20_000) { transactions.isNotEmpty() }
+        assertEquals(listOf("cash", "wallet"), transactions.single().let { listOf(it.accountId, it.toAccountId) })
     }
 
     @Test

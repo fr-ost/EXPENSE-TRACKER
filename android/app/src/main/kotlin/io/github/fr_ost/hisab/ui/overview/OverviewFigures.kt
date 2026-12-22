@@ -9,10 +9,13 @@ import io.github.fr_ost.hisab.core.EntryKind
 import io.github.fr_ost.hisab.core.Money
 import io.github.fr_ost.hisab.core.MonthPoint
 import io.github.fr_ost.hisab.core.PeriodSummary
+import io.github.fr_ost.hisab.core.ReportPeriod
 import io.github.fr_ost.hisab.core.ScopeTotal
 import io.github.fr_ost.hisab.core.Transaction
 import io.github.fr_ost.hisab.core.cumulative
 import io.github.fr_ost.hisab.data.Book
+import io.github.fr_ost.hisab.ui.reports.Before
+import io.github.fr_ost.hisab.ui.reports.sizeOfChange
 import kotlin.math.abs
 
 /** Everything the overview says about one month, worked out once per change of the ledger or the month. */
@@ -22,8 +25,8 @@ internal class OverviewFigures(
     /** How many transactions are dated in the month. */
     val count: Int,
     val now: PeriodSummary,
-    /** The month before. */
-    val before: PeriodSummary,
+    /** What it is compared with, as the report does: the month before, or its same days while this one runs; null when too little was recorded then. */
+    val before: Before?,
     /** The twelve months up to this one. */
     val series: List<MonthPoint>,
     val scopes: List<ScopeTotal>,
@@ -67,7 +70,7 @@ internal class OverviewFigures(
                 month = month,
                 count = book.entries.select(dated, fx).size,
                 now = now,
-                before = analytics.periodSummary(Dates.monthStart(earlier), Dates.monthEnd(earlier), fx),
+                before = Before.of(book, ReportPeriod.Month(month)),
                 series = analytics.monthlySeries(Dates.shiftMonth(month, -11), month, fx),
                 scopes = analytics.scopeTotals(from, to, fx),
                 categories = largest,
@@ -120,7 +123,7 @@ internal class Pace(val now: List<Long>, val before: List<Long>, val length: Int
     val isEmpty: Boolean = spent == 0L && isFirst
 }
 
-/** How a figure moved against the month before, as the website says it. */
+/** How a figure moved against what was before, as the website says it. */
 internal sealed interface Change {
     data object NothingBefore : Change
     data object Same : Change
@@ -137,17 +140,9 @@ internal sealed interface Change {
         fun ofRate(now: Double, before: Double): Change = by(now - before, " pts", upIsGood = true)
 
         private fun by(value: Double, unit: String, upIsGood: Boolean): Change {
-            val size = abs(value)
-            if (size < 0.05) return Same
-            val words = when {
-                // After next to nothing the exact number only looks like a mistake.
-                size >= 1000 -> "over 999"
-                // From 100 on the decimal says nothing.
-                size >= 99.95 -> Math.round(size).toString()
-                else -> Math.round(size * 10).let { "${it / 10}.${it % 10}" }
-            }
+            val size = sizeOfChange(value) ?: return Same
             val up = value > 0
-            return By(up, up == upIsGood, words + unit)
+            return By(up, up == upIsGood, size + unit)
         }
     }
 }

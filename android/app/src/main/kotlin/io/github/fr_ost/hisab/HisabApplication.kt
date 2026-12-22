@@ -15,6 +15,7 @@ import io.github.fr_ost.hisab.phone.HomeWidget
 import io.github.fr_ost.hisab.phone.Notifier
 import io.github.fr_ost.hisab.phone.Reminder
 import io.github.fr_ost.hisab.phone.SmsReading
+import io.github.fr_ost.hisab.ui.welcome.Welcoming
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -61,7 +62,7 @@ class HisabApplication : Application() {
         repository.onChange = { backups.changed() }
         scope.launch {
             combine(repository.book.filterNotNull(), lock.methods) { book, _ -> book }.collectLatest { book ->
-                attempt("widget") { HomeWidget.update(this@HisabApplication, book) }
+                attempt("widget") { HomeWidget.update(this@HisabApplication) }
                 attempt("budget alerts") { Alerts.check(this@HisabApplication, book) }
             }
         }
@@ -94,16 +95,19 @@ class HisabApplication : Application() {
         }
     }
 
-    /** Everything recorded or remembered on this phone, gone: Hisab starts as if just installed. */
-    fun startOver() {
+    /** Everything recorded or remembered on this phone, gone: Hisab starts as if just installed, or where `next` lets it begin. */
+    fun startOver(next: () -> Unit = {}) {
         // Reading of SMS goes off first, so nothing is added any more.
         preferences.clear()
+        desk.clear()
+        // An empty ledger shows the first start at once: by then it has to know where it begins.
+        next()
         repository.wipe()
-        // From here on everything finds an empty ledger, so nothing of the old one is written again.
+        // From here on everything finds an empty ledger, so nothing of the old one is written again, or laid on the desk.
+        desk.keys.removeAll { it != Welcoming.DESK }
         backups.forget()
         backups.deleteCopies()
         lock.clear()
-        desk.clear()
         opens.value = null
         sharedText.value = null
         SmsReading.told()

@@ -18,6 +18,7 @@ import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.GroupTitle
 import io.github.fr_ost.hisab.ui.kit.ListCard
 import io.github.fr_ost.hisab.ui.kit.NavRow
+import io.github.fr_ost.hisab.ui.kit.NoteTone
 import io.github.fr_ost.hisab.ui.theme.Hisab
 
 /** Everything that isn't on a tab of its own. */
@@ -51,7 +52,7 @@ fun MoreScreen() {
                 NavRow(
                     "Backup and restore", Lucide.HardDrive, { nav.open(Screen.Backup) },
                     subtitle = backup.place?.let { "Kept in ${it.name}" } ?: "Everything is only on this phone so far",
-                    badge = "Problem".takeIf { backup.problem != null }, badgeTone = io.github.fr_ost.hisab.ui.kit.NoteTone.WARNING,
+                    badge = "Problem".takeIf { backup.problem != null }, badgeTone = NoteTone.WARNING,
                 )
             }
         }

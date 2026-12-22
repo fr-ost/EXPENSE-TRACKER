@@ -24,7 +24,7 @@ object Policy {
         Section(
             "In short",
             "- **Everything you record stays on this phone.** The app has no permission to use the internet, so it can't send anything anywhere. There is no account, and the people who make Hisab never see your data.",
-            "- **SMS are read only if you turn that on**, only ones from banks and wallets about money, and only on this phone.",
+            "- **SMS are used only if you turn that on**: only ones from banks and wallets about money, and only on this phone.",
             "- **Backups and reports go only where you put them.**",
             "- No ads, no analytics, no tracking. Nothing is collected, sold or shared.",
         ),
@@ -38,45 +38,47 @@ object Policy {
         Section(
             "Bank and wallet SMS",
             "This is off until you turn it on in Hisab and allow it when Android asks. Hisab works without it: you can enter everything by hand, or paste a message.",
-            "**Which messages.** Hisab reads a message only when it comes from a name like bKash or a short number like 16216, never from an ordinary phone number, and mentions an amount of money or a balance. Messages from people, verification codes and all other messages are left alone, and nothing of them is kept.",
+            "**Which messages.** Hisab checks, on this phone, who sent a message and whether it is about money. It reads on only when the message comes from a name like bKash or a short number like 16216, never from an ordinary phone number, and mentions an amount of money or a balance. Messages from people, verification codes and all other messages are left alone, and nothing of them is kept.",
             "**When.** New messages are read as they arrive, **also while Hisab is closed or not in use**. When you open Hisab, it catches up on those that came while it couldn't run, at most 30 days back. The last 30 days of your inbox are read at once only when you ask for that.",
             "**What is kept:**",
+            "- A message about money that has just come is kept until Hisab has read it, usually for less than a second.",
             "- A clear message becomes a transaction: the amount, the date, who it was with, a fee, and the balance the bank reports. The text of the message is kept as the transaction's note.",
             "- A message Hisab isn't sure about waits on Import SMS, with its text, sender and time, until you add or skip it. At most the newest 500 wait.",
             "- Of a message you skip, only a fingerprint is kept (a number worked out from its text), so that it isn't offered again.",
-            "- A message that is about no transaction and no balance isn't kept.",
+            "- Nothing is kept of a message that turns out to be about no transaction and no balance.",
             "- The senders you tell Hisab to ignore are remembered, and so is which bank or wallet a sender is, once you have added a message from it.",
             "Messages are read on this phone and never sent anywhere. You can turn this off at any time on Import SMS, or take the permission away in Android's settings. What was added stays until you delete it.",
         ),
         Section(
             "Notifications and the home screen",
             "If you allow notifications, Hisab can tell you which transactions it added from SMS, how many messages wait for a look, and when a budget is nearly or fully used, and remind you to record the day at a time you choose.",
-            "They show amounts and names. With a lock on Hisab they only say that something was added, unless you allow the details; while amounts are hidden, they never show them. If your phone hides sensitive notifications on its lock screen, the amounts aren't shown there either.",
+            "They show amounts and names. With a lock on Hisab they only say that something was added, or that a budget is nearly used, unless you allow the details; while amounts are hidden, they never show them. If your phone hides sensitive notifications on its lock screen, the amounts aren't shown there either.",
             "The widget for the home screen shows your total balance and this month's spending, and dots instead while Hisab has a lock or amounts are hidden.",
         ),
         Section(
             "Backups and other files",
-            "Hisab keeps copies by itself, in its own storage on this phone: one for each of the last 10 days on which something changed, and what was here before you restored a backup.",
-            "When you choose a file or a folder for backups, Hisab saves your backup there after every change, until you stop it. You can also save or share a backup once, and make reports and lists (PDF, Excel, CSV). They go only where you put them. If that is a storage app, such as Google Drive, or an app you share the file with, what that app does with it is covered by its own privacy policy.",
+            "Hisab keeps copies by itself, in its own storage on this phone: one for each of the last 10 days on which something changed, and what was here before you restored a backup. If the phone's storage ever damages your records, what is left of them is set aside there too, until you restore a backup.",
+            "When you choose a file or a folder for backups, Hisab saves your backup there after every change, until you stop it. You can also save or share a backup once, and make reports and lists (PDF, Excel, CSV) to save, share or print. They go only where you put them. If that is a storage app, such as Google Drive, or an app you share the file with, what that app does with it is covered by its own privacy policy.",
             "**These files aren't encrypted: whoever has one can read it.** A backup has in it everything you have recorded, also the text of bank and wallet SMS that is kept as notes. Reports and lists have in them what you see on the screen, and lists of transactions their notes too. Your PIN is never in a file.",
             "To share a file, Hisab first makes it in its own storage. It deletes it there after a day, when you next open Hisab.",
         ),
         Section(
             "If Hisab stops unexpectedly",
             "Hisab then keeps a short note about what went wrong on this phone: the kind of error, the place in the program, the version of Hisab and of Android, and the make and model of the phone. No amounts, names or messages are in it. You see it when you next open Hisab, and it is deleted when you close it. Nobody gets it unless you copy or share it yourself.",
+            "Google Play tells the makers of every app how often it is installed and, from people who let Android share usage and diagnostics, where in the program it stopped. That comes from Google, not from Hisab, and Google's own privacy policy covers it.",
         ),
         Section(
             "What Hisab asks Android for",
             "- **Receive SMS and read SMS**: for bank and wallet messages, as described above. Asked for only when you turn that on.",
             "- **Notifications**: for the ones described above.",
-            "- **Run at startup**: only so that the daily reminder goes on after the phone restarts.",
+            "- **Run at startup**: only so that, after the phone restarts, the daily reminder goes on and a message or a backup Hisab hadn't finished with is taken up again.",
             "- **Fingerprint and face unlock**: only so that Android can open Hisab's lock for you.",
             "- **Not the internet.** Without that permission no app can send or receive anything over it.",
         ),
         Section(
             "How long it is kept, and deleting it",
             "What you record stays until you delete it. What you delete is really erased; only a number that stood for it is left, so that the same SMS or recurring transaction isn't added again. The copies of the last 10 days still have it until newer ones take their place.",
-            "**Erase everything** in Hisab's settings deletes all that Hisab has on this phone at once, the copies and the messages that wait included. Uninstalling Hisab, or clearing its storage in Android's settings, does the same.",
+            "**Erase everything** in Hisab's settings deletes all of it at once, the copies and the messages that wait included; only the random number that stands for this installation stays. Uninstalling Hisab, or clearing its storage in Android's settings, deletes everything Hisab has on this phone.",
             "Files you have saved or shared are yours to delete, wherever you put them.",
         ),
         Section(
@@ -94,5 +96,5 @@ object Policy {
     )
 
     /** The contact as the published text has it: the person who publishes the app fills it in. */
-    const val CONTACT_ON_THE_WEB = "Questions about this policy or your data: [your contact email], or through Hisab's page on Google Play or GitHub."
+    const val CONTACT_ON_THE_WEB = "Hisab is published by [your name, as on Google Play]. Questions about this policy or your data: [your contact email], or through Hisab's page on Google Play or GitHub."
 }

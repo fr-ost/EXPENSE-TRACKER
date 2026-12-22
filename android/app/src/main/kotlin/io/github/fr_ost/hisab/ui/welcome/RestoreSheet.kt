@@ -12,6 +12,7 @@ import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.Money
 import io.github.fr_ost.hisab.core.NumberFormat
 import io.github.fr_ost.hisab.core.Words
+import io.github.fr_ost.hisab.ui.LocalBook
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ConfirmDialog
 import io.github.fr_ost.hisab.ui.kit.FigureLine
@@ -23,7 +24,7 @@ import io.github.fr_ost.hisab.ui.kit.NoteTone
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import java.time.Instant
 
-/** What a backup file holds, before it is restored into the empty Hisab; or why it can't be. */
+/** What a backup file holds, before it is restored; or why it can't be. */
 @Composable
 internal fun RestoreSheet(read: Backup.Read, busy: Boolean, onRestore: (Backup.Read.Ok) -> Unit, onAnother: () -> Unit, onClose: () -> Unit) {
     when (read) {
@@ -52,7 +53,9 @@ internal fun RestoreSheet(read: Backup.Read, busy: Boolean, onRestore: (Backup.R
                 Note(differences(read, format), NoteTone.WARNING, Lucide.TriangleAlert)
             }
             Gap(16)
-            Text("Hisab then shows all of it as it was in the backup, and goes on from there.", style = Hisab.type.small, color = Hisab.colors.textTertiary, modifier = Modifier.fillMaxWidth())
+            // Someone who came back to hello from further on.
+            val replaced = if (LocalBook.current.accounts.isEmpty()) "" else " What you have added here so far is replaced."
+            Text("Hisab then shows all of it as it was in the backup, and goes on from there.$replaced", style = Hisab.type.small, color = Hisab.colors.textTertiary, modifier = Modifier.fillMaxWidth())
         }
     }
 }

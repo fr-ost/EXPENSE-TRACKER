@@ -74,7 +74,7 @@ fun CrashReport() {
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(
-                "What you had saved is safe. If you were typing something, look whether it was recorded.",
+                "What you had saved is safe. If you were typing something, check whether it was recorded.",
                 style = Hisab.type.body, color = c.textSecondary,
             )
             Text(

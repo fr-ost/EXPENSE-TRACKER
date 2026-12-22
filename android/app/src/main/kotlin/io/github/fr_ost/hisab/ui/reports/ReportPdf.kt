@@ -12,6 +12,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.withTranslation
 import io.github.fr_ost.hisab.R
 import io.github.fr_ost.hisab.core.ExpenseScope
 import io.github.fr_ost.hisab.core.Money
@@ -117,12 +118,7 @@ class ReportPdf(context: Context, private val book: Book, private val view: Repo
         val lines = StaticLayout.Builder.obtain(value, 0, value.length, pen, (RIGHT - LEFT).toInt()).setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(2f, 1f).setIncludePad(false).build()
         need(lines.height.toFloat())
         val top = y
-        mark { canvas ->
-            canvas.save()
-            canvas.translate(LEFT, top)
-            lines.draw(canvas)
-            canvas.restore()
-        }
+        mark { canvas -> canvas.withTranslation(LEFT, top) { lines.draw(this) } }
         y += lines.height + after
     }
 
@@ -148,13 +144,14 @@ class ReportPdf(context: Context, private val book: Book, private val view: Repo
     }
 
     /**
-     * Rows under a line of names. The first column takes the room the others
-     * leave, over two lines if need be, and a name too long even for that
-     * ends in "…". Amounts are never cut: when they need more room than there
-     * is, the whole table is set smaller. On a new page the names come again,
-     * and no row is split.
+     * Rows under a line of names, and a title over them. The first column
+     * takes the room the others leave, over two lines if need be, and a name
+     * too long even for that ends in "…". Amounts are never cut: when they
+     * need more room than there is, the whole table is set smaller. A short
+     * table stays in one piece; where a long one goes on over a new page, the
+     * names come again, and no row is split.
      */
-    private fun table(columns: List<Column>, rows: List<List<Cell>>, total: List<Cell>? = null) {
+    private fun table(columns: List<Column>, rows: List<List<Cell>>, total: List<Cell>? = null, title: String? = null, note: String? = null) {
         val named = columns.any { it.name.isNotEmpty() }
         val all = rows + listOfNotNull(total)
         var size = 9.5f
@@ -176,7 +173,7 @@ class ReportPdf(context: Context, private val book: Book, private val view: Repo
         fun names() {
             if (!named) return
             columns.forEachIndexed { i, column -> text(column.name, if (column.end) ends[i] else LEFT, y + 11f, pen(minOf(8.5f, size), MUTED, medium, column.end)) }
-            y += 17f
+            y += NAMES
             rule(y, RULE_STRONG, 0.6f)
         }
 
@@ -200,6 +197,10 @@ class ReportPdf(context: Context, private val book: Book, private val view: Repo
             rule(y)
         }
 
+        if (title != null) {
+            fun height(rows: List<Row>) = (if (named) NAMES else 0f) + rows.map { it.height }.sum()
+            heading(title, note, keep = height(laid).takeIf { it <= SHORT } ?: height(laid.take(3)))
+        }
         names()
         laid.forEachIndexed { index, row ->
             // The total stays with the row above it.
@@ -290,14 +291,13 @@ class ReportPdf(context: Context, private val book: Book, private val view: Repo
     private fun statement() {
         val s = report.summary
         val statement = report.statement
-        heading("Statement", keep = 90f)
         val rows = buildList {
             add(listOf(Cell("Opening balance", note = view.openingNote()), Cell(money(statement.opening))))
             statement.changes.forEach { change ->
                 add(listOf(Cell(change.kind.title, note = report.noteFor(change.kind) { money(it) }), Cell(money(change.amount, sign = Money.Sign.ALWAYS))))
             }
         }
-        table(listOf(Column("", end = false), Column("")), rows, listOf(Cell("Closing balance", note = view.closingNote(book)), Cell(money(statement.closing))))
+        table(listOf(Column("", end = false), Column("")), rows, listOf(Cell("Closing balance", note = view.closingNote(book)), Cell(money(statement.closing))), title = "Statement")
         if (s.transferCount > 0) {
             y += 7f
             paragraph("${Words.count(s.transferCount, "move")} between your own accounts, ${money(s.transfers)} in all, ${if (s.transferCount == 1) "is" else "are"} neither income nor spending.", pen(8.5f, FAINT))
@@ -332,24 +332,21 @@ class ReportPdf(context: Context, private val book: Book, private val view: Repo
             view.spending.firstOrNull { it.category != null }?.let { listOf(Cell("Largest category", note = "${it.category?.name} · ${share(it.share, it.total)} of spending"), Cell(money(it.total))) },
             view.largest?.let { listOf(Cell("Largest expense", note = "${book.title(it.entry)} · ${Words.medium(it.entry.date)}"), Cell(money(it.worth))) },
         )
-        if (rows.isEmpty()) return
-        heading("Worth knowing", keep = 28f * rows.size)
-        table(listOf(Column("", end = false), Column("")), rows)
+        if (rows.isNotEmpty()) table(listOf(Column("", end = false), Column("")), rows, title = "Worth knowing")
     }
 
     private fun scopes() {
         if (report.summary.expenses == 0L) return
-        heading("Personal and Family", keep = 53f)
         table(
             listOf(Column("Spent for", end = false), Column("Transactions"), Column("Share"), Column("Amount")),
             view.scopes.map { listOf(Cell(Words.scope(it.scope), dot = LightColors.palette(if (it.scope == ExpenseScope.FAMILY) "terracotta" else "violet").toArgb()), Cell("${it.count}"), Cell(share(it.share, it.total)), Cell(money(it.total))) },
+            title = "Personal and Family",
         )
     }
 
     private fun categories(title: String, lines: List<CategoryLine>) {
         if (lines.isEmpty()) return
         val before = view.before
-        heading(title, keep = 53f)
         fun change(change: Change?) = when (change) {
             is Change.Moved -> "${if (change.up) "+" else "−"}${change.by}"
             is Change.Said -> change.brief
@@ -361,6 +358,7 @@ class ReportPdf(context: Context, private val book: Book, private val view: Repo
             listOfNotNull(Column("Category", end = false), Column("Transactions"), Column("Share"), before?.let { Column("vs ${it.span.name}") }, Column("Amount")),
             lines.map { cells(it.category?.name ?: "Without a category", LightColors.palette(it.category?.color).toArgb(), it.count, share(it.share, it.total), change(it.change), it.total) },
             cells("Total", null, lines.sumOf { it.count }, "", "", lines.sumOf { it.total }),
+            title,
         )
     }
 
@@ -368,7 +366,6 @@ class ReportPdf(context: Context, private val book: Book, private val view: Repo
         val accounts = report.accounts
         if (accounts.isEmpty()) return
         val corrected = accounts.any { it.corrections != 0L }
-        heading("Account activity", "Opening and closing balances for the period, in each account's own currency.", keep = 53f)
         table(
             listOfNotNull(Column("Account", end = false), Column("Opening"), Column("In"), Column("Out"), if (corrected) Column("Corrections") else null, Column("Closing")),
             accounts.map { a ->
@@ -379,6 +376,7 @@ class ReportPdf(context: Context, private val book: Book, private val view: Repo
                     else -> cell(a.corrections, Money.Sign.ALWAYS)
                 }, cell(a.closing))
             },
+            title = "Account activity", note = "Opening and closing balances for the period, in each account's own currency.",
         )
     }
 
@@ -449,11 +447,14 @@ class ReportPdf(context: Context, private val book: Book, private val view: Repo
         private const val PADDING = 5.5f
         private const val LINE = 11.5f
         private const val NOTE = 10.5f
+        /** The line of names over a table, and how high a table may be to be kept on one page. */
+        private const val NAMES = 17f
+        private const val SHORT = 250f
         private const val CHART = 110f
 
         private const val INK = 0xFF0E0E12.toInt()
         private const val MUTED = 0xFF5C5C69.toInt()
-        private const val FAINT = 0xFF8A8A97.toInt()
+        private const val FAINT = 0xFF6E6E7B.toInt()
         private const val RULE = 0xFFE6E6EA.toInt()
         private const val RULE_STRONG = 0xFFC9C9D1.toInt()
         private const val BOX = 0xFFF7F7F9.toInt()

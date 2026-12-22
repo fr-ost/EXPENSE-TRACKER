@@ -35,7 +35,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -62,6 +61,7 @@ import io.github.fr_ost.hisab.ui.Page
 import io.github.fr_ost.hisab.ui.ScopeMark
 import io.github.fr_ost.hisab.ui.Sheet
 import io.github.fr_ost.hisab.ui.icons.Lucide
+import io.github.fr_ost.hisab.ui.kit.BarAction
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.CardTitle
 import io.github.fr_ost.hisab.ui.kit.ConfirmDialog
@@ -161,13 +161,7 @@ fun RecurringScreen() {
     Page(
         "Recurring",
         subtitle = if (rules.isEmpty()) null else "Rent, bills, subscriptions and allowances — recorded automatically when they fall due.",
-        actions = {
-            HButton(
-                "New", { nav.open(Sheet.NewRecurring()) },
-                Modifier.padding(end = 8.dp).semantics { contentDescription = "New recurring transaction" },
-                icon = Lucide.Plus, compact = true,
-            )
-        },
+        actions = { BarAction("New", { nav.open(Sheet.NewRecurring()) }, label = "New recurring transaction") },
     ) {
         overdue?.let { due -> item(key = "overdue") { Overdue(due) } }
         if (rules.isEmpty()) {
@@ -348,14 +342,18 @@ private fun Coming(coming: List<Pair<Recurring, String>>, unfolded: Boolean, onF
             Text("No payments due in the next 30 days.", style = Hisab.type.small, color = c.textTertiary, modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
             return@HCard
         }
-        Row(Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Total("Money in", book.money(totals.moneyIn, sign = Money.Sign.ALWAYS).takeIf { totals.moneyIn > 0 } ?: book.money(0), if (totals.moneyIn > 0) c.positiveText else c.textTertiary, Modifier.weight(1f))
-            Total("Money out", book.money(-totals.moneyOut), if (totals.moneyOut > 0) c.text else c.textTertiary, Modifier.weight(1f))
+        val density = LocalDensity.current
+        val moneyIn: @Composable (Modifier) -> Unit = {
+            Total("Money in", book.money(totals.moneyIn, sign = Money.Sign.ALWAYS).takeIf { totals.moneyIn > 0 } ?: book.money(0), if (totals.moneyIn > 0) c.positiveText else c.textTertiary, it)
         }
+        val moneyOut: @Composable (Modifier) -> Unit = { Total("Money out", book.money(-totals.moneyOut), if (totals.moneyOut > 0) c.text else c.textTertiary, it) }
+        val around = Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 10.dp)
+        // Beside each other, large letters would leave a large amount no room.
+        if (density.fontScale > 1.4f) Column(around, verticalArrangement = Arrangement.spacedBy(8.dp)) { moneyIn(Modifier); moneyOut(Modifier) }
+        else Row(around, horizontalArrangement = Arrangement.spacedBy(16.dp)) { moneyIn(Modifier.weight(1f)); moneyOut(Modifier.weight(1f)) }
         Hairline(inset = 18.dp)
         Gap(6)
         // The day stands in a column of its own, wide enough for "28 September"; with large text it goes above the title.
-        val density = LocalDensity.current
         val days = with(density) { Hisab.type.small.fontSize.toDp() } * 7.5f
         val stacked = density.fontScale > 1.15f
         (if (unfolded || coming.size <= SHOWN + 1) coming else coming.take(SHOWN)).forEach { (rule, date) ->
@@ -371,6 +369,7 @@ private fun Coming(coming: List<Pair<Recurring, String>>, unfolded: Boolean, onF
                         Column {
                             if (stacked) day(Modifier)
                             Text(book.title(rule), style = Hisab.type.body, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (rule.type == EntryType.TRANSFER) Text(book.route(rule), style = Hisab.type.small, color = c.textTertiary)
                         }
                     },
                     amount = { RuleAmount(rule) },
@@ -399,7 +398,21 @@ private fun Total(label: String, value: String, color: Color, modifier: Modifier
 @Composable
 private fun Overdue(due: Recurrings.Due) {
     val app = LocalApp.current
+    val book = LocalBook.current
     val notices = LocalNotices.current
+
+    /** Say how it went, with a way back; `after` puts right what else belongs to that. */
+    fun said(outcome: Outcome, words: String, detail: String?, after: () -> Unit) = when (outcome) {
+        is Outcome.Refused -> notices.problem(outcome.message)
+        is Outcome.Done -> notices.show(words, detail, action = "Undo") {
+            app.scope.launch(Dispatchers.Default) {
+                app.repository.undo(outcome.undo)
+                after()
+                notices.show("Undone", kind = NoticeKind.INFO)
+            }
+        }
+    }
+
     Note(
         "${Words.count(due.count, "recurring transaction")} came due since ${Words.medium(due.since)}, while Hisab wasn't opened. Add ${if (due.count == 1) "it" else "them"} now?",
         NoteTone.WARNING, Lucide.CalendarClock,
@@ -407,20 +420,29 @@ private fun Overdue(due: Recurrings.Due) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HButton("Add ${if (due.count == 1) "it" else "them"}", {
                     app.scope.launch(Dispatchers.Default) {
-                        app.repository.addDue()
-                        notices.show("Added what came due.")
+                        val before = app.repository.loaded().live()
+                        val outcome = try {
+                            app.repository.edit { Recurrings.postAllDue(it, book.today) }
+                        } catch (_: RuntimeException) {
+                            Outcome.Refused("That couldn't be added.")
+                        }
+                        if (outcome is Outcome.Done) app.repository.addDue() // They are in: the question goes too.
+                        val now = app.repository.loaded().live()
+                        val added = now.transactions.size - before.transactions.size
+                        val stopped = now.recurring.count { !it.isActive } - before.recurring.count { !it.isActive }
+                        said(
+                            outcome, if (added > 0) "Added ${Words.count(added, "transaction")}" else "Nothing could be added",
+                            if (stopped > 0) "${Words.count(stopped, "recurring transaction")} couldn't go on and ${if (stopped == 1) "is" else "are"} paused now." else null,
+                        ) {
+                            // What was added once is never added again, so taken back it is left out.
+                            app.repository.skipDue()
+                        }
                     }
                 }, compact = true)
                 HButton("Leave out", {
-                    when (val outcome = app.repository.skipDue()) {
-                        is Outcome.Refused -> notices.problem(outcome.message)
-                        is Outcome.Done -> notices.show("Left out", "Each goes on from its next date.", action = "Undo") {
-                            // Looked at again as when the app opens: the question comes back too.
-                            app.scope.launch(Dispatchers.Default) {
-                                app.repository.undo(outcome.undo)
-                                app.repository.newDay()
-                            }
-                        }
+                    app.scope.launch(Dispatchers.Default) {
+                        // Looked at again as when the app opens: the question comes back too.
+                        said(app.repository.skipDue(), "Left out", "Each goes on from its next date.") { app.repository.newDay() }
                     }
                 }, kind = ButtonKind.GHOST, compact = true)
             }
@@ -455,7 +477,7 @@ private fun Examples(onPick: (Example) -> Unit) {
             Example.entries.forEach { example ->
                 HRow(
                     example.title,
-                    subtitle = "Every month · you fill in the amount",
+                    subtitle = "Every month · you fill in the amount", subtitleLines = 3,
                     leading = { CategoryBadge(book.categories(example.kind).firstOrNull { it.name == example.category }) },
                     trailing = { Icon(Lucide.Plus, contentDescription = null, tint = Hisab.colors.textQuaternary, modifier = Modifier.size(18.dp)) },
                     onClick = { onPick(example) },

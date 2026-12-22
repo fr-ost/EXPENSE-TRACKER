@@ -96,6 +96,53 @@ class EditsTest {
         assertEquals(listOf("m", "b"), gone.map { it.id })
         assertTrue(gone.all { it.deleted })
         assertEquals(listOf("f"), Edits.deleteTransaction(f.data, "f").map { it.id })
+        // Several at once: each as it would go alone, and nothing twice.
+        val lunch = f.expense(wallet, tk("90"), TODAY)
+        assertEquals(setOf("m", "f", "b", lunch), Edits.deleteTransactions(f.data, setOf("m", "f", lunch, "gone already")).map { it.id }.toSet())
+        assertEquals(4, Edits.deleteTransactions(f.data, setOf("m", "f", lunch)).size)
+        assertEquals(emptyList(), Edits.deleteTransactions(f.data, setOf("gone already")))
+    }
+
+    @Test
+    fun severalGetACategoryWhereItIsMeantForThem() {
+        val f = Fixture()
+        val cash = f.account("Cash", tk("1000"))
+        val bank = f.account("Bank", tk("1000"))
+        val parents = f.category("Parents", CategoryKind.EXPENSE)
+        f.data = f.data.copy(categories = f.data.categories.map { if (it.id == parents) it.copy(defaultScope = ExpenseScope.FAMILY) else it })
+        val bonus = f.category("Bonus", CategoryKind.INCOME)
+        val lunch = f.expense(cash, tk("10"), TODAY)
+        val sent = f.transfer(bank, cash, tk("20"), TODAY, countAsExpense = true)
+        val moved = f.transfer(bank, cash, tk("30"), TODAY)
+        val pay = f.income(bank, tk("500"), TODAY)
+        val all = setOf(lunch, sent, moved, pay, "gone already")
+
+        val spending = Edits.setCategory(f.data, all, parents)
+        assertEquals(setOf(lunch, sent), spending.map { it.id }.toSet())
+        assertTrue(spending.all { it.categoryId == parents && it.scope == ExpenseScope.FAMILY }, "who it is usually for comes with it, as in the form")
+        val income = Edits.setCategory(f.data, all, bonus).single()
+        assertEquals(pay, income.id)
+        assertEquals(bonus, income.categoryId)
+        assertNull(income.scope)
+        assertEquals(emptyList(), Edits.setCategory(f.data, setOf(lunch), f.food), "it has that one already")
+
+        f.data = f.data.copy(categories = f.data.categories.map { if (it.id == parents) it.copy(isArchived = true) else it })
+        assertTrue(refused("categoryId") { Edits.setCategory(f.data, all, parents) }.contains("archived"))
+        refused("categoryId") { Edits.setCategory(f.data, all, "nowhere") }
+    }
+
+    @Test
+    fun severalAreForTheFamilyWhereTheyAreSpending() {
+        val f = Fixture()
+        val cash = f.account("Cash", tk("1000"))
+        val bank = f.account("Bank", tk("1000"))
+        val lunch = f.expense(cash, tk("10"), TODAY)
+        val rent = f.expense(cash, tk("40"), TODAY, scope = ExpenseScope.FAMILY)
+        val sent = f.transfer(bank, cash, tk("20"), TODAY, countAsExpense = true)
+        val all = setOf(lunch, rent, sent, f.transfer(bank, cash, tk("30"), TODAY), f.income(bank, tk("500"), TODAY))
+        val changed = Edits.setScope(f.data, all, ExpenseScope.FAMILY)
+        assertEquals(setOf(lunch, sent), changed.map { it.id }.toSet())
+        assertTrue(changed.all { it.scope == ExpenseScope.FAMILY && it.categoryId == f.food })
     }
 
     @Test

@@ -3,10 +3,12 @@ package io.github.fr_ost.hisab.data
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import io.github.fr_ost.hisab.IncomingSms
+import io.github.fr_ost.hisab.core.Backup
+import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.Edits
 import io.github.fr_ost.hisab.core.LedgerData
-import io.github.fr_ost.hisab.core.Transaction
 import io.github.fr_ost.hisab.core.sms.Received
+import io.github.fr_ost.hisab.core.sms.SmsImport
 import io.github.fr_ost.hisab.phone.PhoneTest
 import java.io.File
 import java.io.IOException
@@ -60,8 +62,8 @@ class StoreTest : PhoneTest() {
         again.startFresh("Rafi", "BDT")
         assertFalse(Repository(app, app.preferences, Store(app)).let { runBlocking { it.loaded() } }.isEmpty())
         assertTrue(again.wasDamaged())
-        val backup = io.github.fr_ost.hisab.core.Backup.read(io.github.fr_ost.hisab.core.Backup.write(small(), io.github.fr_ost.hisab.core.Dates.today(), 0, "test"))
-        runBlocking { again.restore(backup as io.github.fr_ost.hisab.core.Backup.Read.Ok) }
+        val backup = Backup.read(Backup.write(small(), Dates.today(), 0, "test"))
+        runBlocking { again.restore(backup as Backup.Read.Ok) }
         assertFalse(again.wasDamaged())
         assertFalse(damaged.exists())
     }
@@ -141,7 +143,7 @@ class StoreTest : PhoneTest() {
     fun aRestoreWithoutRoomChangesNothing() {
         val before = begin()
         val other = small().copy(transactions = listOf(entry("From the backup")))
-        val backup = io.github.fr_ost.hisab.core.Backup.read(io.github.fr_ost.hisab.core.Backup.write(other, io.github.fr_ost.hisab.core.Dates.today(), 0, "test")) as io.github.fr_ost.hisab.core.Backup.Read.Ok
+        val backup = Backup.read(Backup.write(other, Dates.today(), 0, "test")) as Backup.Read.Ok
         full()
         val error = runCatching { runBlocking { app.repository.restore(backup) } }.exceptionOrNull()
         assertNotNull(error)
@@ -169,7 +171,7 @@ class StoreTest : PhoneTest() {
     fun sortingMessagesWithoutRoomDoesNotCrash() {
         begin()
         val texts = listOf("Pay Tk 500 now", "Pay Tk 600 now")
-        texts.forEachIndexed { index, text -> app.store.keep(WaitingSms(io.github.fr_ost.hisab.core.sms.SmsImport.fingerprint(text), text, "CityBank", index.toLong())) }
+        texts.forEachIndexed { index, text -> app.store.keep(WaitingSms(SmsImport.fingerprint(text), text, "CityBank", index.toLong())) }
         runBlocking { app.repository.open().join() }
         full("skipped")
         app.repository.dealtWith(texts, skip = true)

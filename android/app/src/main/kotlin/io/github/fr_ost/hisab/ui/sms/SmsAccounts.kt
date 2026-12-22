@@ -22,6 +22,7 @@ import io.github.fr_ost.hisab.ui.kit.HButton
 import io.github.fr_ost.hisab.ui.kit.HCard
 import io.github.fr_ost.hisab.ui.kit.HRow
 import io.github.fr_ost.hisab.ui.kit.IconBadge
+import io.github.fr_ost.hisab.ui.kit.NoticeKind
 import io.github.fr_ost.hisab.ui.theme.Hisab
 
 /**
@@ -33,7 +34,8 @@ import io.github.fr_ost.hisab.ui.theme.Hisab
 internal fun SmsAccountsCard(found: List<FoundAccount>, first: Boolean, actions: SmsActions, onReview: (FoundAccount?) -> Unit) {
     val c = Hisab.colors
     val book = LocalBook.current
-    var adding by remember { mutableStateOf<String?>(null) }
+    // Until the list knows the new account; only then is its line gone.
+    var adding by remember(found) { mutableStateOf<String?>(null) }
     HCard(padding = PaddingValues(top = 16.dp, bottom = if (found.isEmpty() || first) 12.dp else 6.dp)) {
         CardTitle(
             if (first) "Add an account first" else "Accounts found in your messages",
@@ -56,7 +58,7 @@ internal fun SmsAccountsCard(found: List<FoundAccount>, first: Boolean, actions:
                         "Add",
                         {
                             adding = suggestion.name
-                            actions.run { addAccount(suggestion, account.currency) }.invokeOnCompletion { adding = null }
+                            actions.run { addAccount(suggestion, account.currency).also { if (it?.kind == NoticeKind.PROBLEM) adding = null } }
                         },
                         Modifier.semantics { contentDescription = "Add ${suggestion.name}" }, compact = true, busy = adding == suggestion.name, enabled = adding == null,
                     )

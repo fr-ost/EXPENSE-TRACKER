@@ -78,7 +78,7 @@ fun MainCurrencySheet(currency: String, onClose: () -> Unit) {
                 "Totals, reports and budgets are shown in $currency from now on. Your accounts and what is recorded on them stay in their own currency.",
                 style = Hisab.type.body, color = c.textSecondary,
             )
-            book.live.budgets.maxByOrNull { it.effectiveFrom }?.let { budget ->
+            book.live.budgets.filter { it.amount > 0 }.maxByOrNull { it.effectiveFrom }?.let { budget ->
                 fun inWords(of: String) = Money.format(budget.amount, of, book.settings.numberFormat)
                 Note("Budgets keep their numbers: ${inWords(before)} becomes ${inWords(currency)}. Set them again under Budgets.", NoteTone.WARNING, Lucide.TriangleAlert)
             }

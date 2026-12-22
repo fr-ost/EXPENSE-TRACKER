@@ -31,9 +31,10 @@ free.
 
 ## 2. The privacy policy needs your name
 
-At the end of [`privacy-android.md`](privacy-android.md), under *Contact*, put
-the developer name and the contact email from step 1, and push it. Google
-rejects a policy that names nobody.
+At the end of [`privacy-android.md`](privacy-android.md), under *Contact*, two
+things stand in square brackets: put the developer name and the contact email
+from step 1 there, and push it. Google rejects a policy that names nobody.
+The rest of it is the text the app shows; a test compares the two.
 
 Never give Google the website's `/privacy` page: that one is about the
 website, which does keep data on a server.
@@ -133,10 +134,10 @@ at, so do it early.
 
 - **Instructions for the reviewer:**
 
-  > There is no sign-in. Open Hisab, press Start and follow the steps; on
-  > "Record from your SMS" press "Turn on automatic reading", read what is
-  > said, press Agree and allow SMS. Then send the phone this SMS, from any
-  > sender name or short code (not a phone number):
+  > There is no sign-in. Open Hisab and press Start. On "Let Hisab record
+  > from your SMS" press "Turn on automatic reading", read what is said,
+  > press Agree and allow SMS. Follow the steps to the end. Then send the
+  > phone this SMS, from any sender name or short code (not a phone number):
   >
   > Tk 500.00 spent at SHWAPNO on your A/C **4567. Avl Bal Tk 9,500.00
   >

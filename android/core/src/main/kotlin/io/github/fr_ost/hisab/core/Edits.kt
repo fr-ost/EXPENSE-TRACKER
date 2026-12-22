@@ -155,15 +155,36 @@ object Edits {
      * Delete a transaction. One made from an SMS takes the balance that
      * message reported with it (its fee stays: it is a transaction of its own).
      */
-    fun deleteTransaction(data: LedgerData, id: String): List<Synced> {
+    fun deleteTransaction(data: LedgerData, id: String): List<Synced> = deleteTransactions(data, setOf(id))
+
+    // ---- Several transactions at once ---------------------------------------
+
+    /** Delete several transactions, each as `deleteTransaction` does. */
+    fun deleteTransactions(data: LedgerData, ids: Set<String>): List<Synced> {
         val live = data.live()
-        val existing = live.transactions.firstOrNull { it.id == id } ?: return emptyList()
-        val reported = existing.smsKey?.takeIf { it.endsWith(":0") }?.let { key ->
-            val balanceKey = key.dropLast(1) + "b"
-            live.checkpoints.filter { it.smsKey == balanceKey }
-        }.orEmpty()
-        return listOf(existing.copy(deleted = true)) + reported.map { it.copy(deleted = true) }
+        val gone = live.transactions.filter { it.id in ids }
+        val balances = gone.mapNotNullTo(HashSet()) { t -> t.smsKey?.takeIf { it.endsWith(":0") }?.let { it.dropLast(1) + "b" } }
+        return gone.map { it.copy(deleted = true) } + live.checkpoints.filter { it.smsKey in balances }.map { it.copy(deleted = true) }
     }
+
+    /**
+     * One category for several transactions: for those it is meant for (an
+     * income category for income, an expense one for spending); the others stay
+     * as they are. As in the form, an expense category also says who it is
+     * usually for. Returns those that change.
+     */
+    fun setCategory(data: LedgerData, ids: Set<String>, categoryId: String): List<Transaction> {
+        val live = data.live()
+        val category = live.categories.firstOrNull { it.id == categoryId } ?: refuse("That category no longer exists.", "categoryId")
+        if (category.isArchived) refuse("${category.name} is archived. Restore it to use it.", "categoryId")
+        return live.transactions
+            .filter { it.id in ids && it.categoryKind == category.kind && it.categoryId != categoryId }
+            .map { it.copy(categoryId = categoryId, scope = if (it.isSpending) category.defaultScope ?: it.scope else null) }
+    }
+
+    /** Who the spending among several transactions was for. Returns those that change. */
+    fun setScope(data: LedgerData, ids: Set<String>, scope: ExpenseScope): List<Transaction> =
+        data.live().transactions.filter { it.id in ids && it.isSpending && it.scope != scope }.map { it.copy(scope = scope) }
 
     // ---- Accounts ----------------------------------------------------------
 

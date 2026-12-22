@@ -274,9 +274,9 @@ The installed app opens full screen with its own icon, has shortcuts for a new t
 | Line | What it does |
 | --- | --- |
 | **Bank and wallet SMS** | Read as they arrive, on the phone, once you turn it on (the app says what it reads before Android asks). A clear one is added at once with its fee and the balance it reports, and a notification says so. An unclear one waits on **Import SMS**. Adverts and failed payments are dropped. Messages from people, and codes, are ignored and not kept. The last 30 days can be read too. |
-| **Everything the website does** | Accounts in any currency, transfers that can count as spending, balance updates, Personal / Family, budgets, recurring transactions, reports as PDF and Excel, exchange rates, filters, changes to many entries at once. The ledger rules are the website's, ported to Kotlin (`android/core`) and checked with the website's own examples. |
+| **Everything the website does** | Accounts in any currency, transfers that can count as spending, balance updates, Personal / Family, budgets, recurring transactions, reports as PDF and Excel, exchange rates, search and filters. Several transactions can be given another category, or deleted, at once. The ledger rules are the website's, ported to Kotlin (`android/core`) and checked with the website's own examples. |
 | **On the home screen** | A widget with the balance and the month, a quick settings tile, and shortcuts for a new entry. |
-| **It tells you** | What was recorded from an SMS, a budget at 80% and 100%, a bill that was posted, and a daily reminder if you want one. |
+| **It tells you** | What was recorded from an SMS (with an Undo), how many messages need a look, a budget at 80% and 100%, and a daily reminder if you want one. |
 | **Backups by themselves** | Choose a place once (a folder on the phone, or one of Google Drive's through its own app) and Hisab keeps a copy there. Or save a file whenever you like. |
 | **App lock** | A PIN of its own, or the phone's screen lock: fingerprint, face, the phone's PIN. |
 | **Moving from the website** | Download a backup there (**Settings → Backup and restore**) and restore it in the app. Same file format, both ways. |

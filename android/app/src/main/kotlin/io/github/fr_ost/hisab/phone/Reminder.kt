@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import io.github.fr_ost.hisab.HisabApplication
 import io.github.fr_ost.hisab.core.Dates
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -28,14 +29,18 @@ object Reminder {
             alarms.cancel(alarm(ASLEEP))
             return
         }
-        val zone = ZoneId.systemDefault()
-        fun at(day: LocalDate) = day.atTime(time).atZone(zone).toInstant().toEpochMilli()
-        val today = LocalDate.now(zone)
-        val next = if (at(today) > System.currentTimeMillis()) at(today) else at(today.plusDays(1))
+        val next = next(time, ZoneId.systemDefault(), System.currentTimeMillis())
         // Within a quarter of an hour. A phone in deep sleep holds that one back; the second gets
         // through then, but alone it could be hours late. Whichever comes first sets both anew.
         alarms.setWindow(AlarmManager.RTC_WAKEUP, next, 15 * 60_000L, alarm(SOON))
         alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, alarm(ASLEEP))
+    }
+
+    /** The next moment it is this time of the day there; where the clocks skip that hour, the hour after. */
+    internal fun next(time: LocalTime, zone: ZoneId, now: Long): Long {
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        fun at(day: LocalDate) = day.atTime(time).atZone(zone).toInstant().toEpochMilli()
+        return at(today).takeIf { it > now } ?: at(today.plusDays(1))
     }
 
     internal fun timeOf(app: HisabApplication): LocalTime? = app.preferences.reminder.value?.let { runCatching { LocalTime.parse(it) }.getOrNull() }

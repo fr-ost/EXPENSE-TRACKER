@@ -109,7 +109,7 @@ fun LockSettingsScreen() {
         }
     }
 
-    Page("App lock", subtitle = "A lock on Hisab itself, for when this phone is in other hands.") {
+    Page("App lock", subtitle = "For when this phone is in other hands.") {
         item {
             ListCard(Modifier.selectableGroup()) {
                 LockChoice(Lucide.LockKeyholeOpen, "Off", "Whoever holds this phone unlocked can open Hisab.", method == AppLock.Method.NONE) { choose(AppLock.Method.NONE) }
@@ -140,7 +140,7 @@ fun LockSettingsScreen() {
             }
             item {
                 HCard {
-                    CardTitle("When to lock", "After you leave Hisab. It is always locked when it starts afresh.")
+                    CardTitle("When to lock", "How long after you leave Hisab. If Android closes it in the meantime, it always opens locked.")
                     Gap(10)
                     FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DELAYS.forEach { (minutes, words) -> Chip(words, delay == minutes, { lock.delay.value = minutes }) }

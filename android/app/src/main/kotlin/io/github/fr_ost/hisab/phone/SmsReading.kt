@@ -36,6 +36,9 @@ object SmsReading {
     private const val MINUTE = 60_000L
     private const val MAX_RECENT = 1000
 
+    /** So many messages that came late are worth a word: one alone can be chance (Hisab was just being updated). */
+    const val LATE = 2
+
     /** How far a reading of the inbox is: messages dealt with, of how many; null when none is running. */
     data class Progress(val done: Int, val total: Int)
 
@@ -66,7 +69,8 @@ object SmsReading {
         // Hisab may have been in memory since yesterday: the entries, the widget and the budgets are today's.
         repository.newDay()
         val outcomes = repository.receive(messages.map { it.copy(body = it.body.trim()) }, progress)
-        if (notify) {
+        // Nothing is said about a ledger that was erased meanwhile.
+        if (notify && !repository.loaded().isEmpty()) {
             val notifier = Notifier(app)
             notifier.added(outcomes)
             if (outcomes.any { it == Received.Review }) notifier.waiting(repository.waiting.value.size)
@@ -130,29 +134,33 @@ object SmsReading {
     suspend fun catchUp(app: HisabApplication) {
         val preferences = app.preferences
         // The person is looking at Hisab: its own screens say what came of it.
-        val held = readArrived(app, notify = false)
-        if (!preferences.readsSms.value || !allowed(app) || app.repository.loaded().isEmpty()) return
-        val outcomes = oneAtATime.withLock {
-            val now = System.currentTimeMillis()
-            val until = preferences.smsReadUntil
-            // Version 2 read messages as they came and didn't note until when: from here on, not from 30 days ago.
-            val found = if (until == 0L) emptyList() else {
-                // A little earlier than the last time: a message can take a moment to reach the inbox.
-                // A time still to come was noted with the clock set wrong.
-                val since = if (until > now) now - RECENT_DAYS * DAY else maxOf(until - 10 * MINUTE, now - RECENT_DAYS * DAY)
-                runCatching { inbox(app, since) }.getOrNull() ?: return
-            }
-            val outcomes = if (found.isEmpty()) emptyList() else read(app, found.map { it.message }, notify = false)
-            // Everything was erased meanwhile.
-            if (app.repository.loaded().isEmpty()) return
+        val outcomes = readArrived(app, notify = false) + if (preferences.readsSms.value && allowed(app)) readMissed(app) else emptyList()
+        val summary = summary(outcomes)
+        if (summary.added + summary.balances > 0 && !app.repository.loaded().isEmpty()) news.value = summary
+    }
+
+    /** What is in the inbox since it was last read. */
+    private suspend fun readMissed(app: HisabApplication): List<Received> = oneAtATime.withLock {
+        val preferences = app.preferences
+        if (app.repository.loaded().isEmpty()) return emptyList()
+        val now = System.currentTimeMillis()
+        val until = preferences.smsReadUntil
+        // Version 2 read messages as they came and didn't note until when: from here on, not from 30 days ago.
+        val found = if (until == 0L) emptyList() else {
+            // A little earlier than the last time: a message can take a moment to reach the inbox.
+            // A time still to come was noted with the clock set wrong.
+            val since = if (until > now) now - RECENT_DAYS * DAY else maxOf(until - 10 * MINUTE, now - RECENT_DAYS * DAY)
+            runCatching { inbox(app, since) }.getOrNull() ?: return emptyList()
+        }
+        val outcomes = if (found.isEmpty()) emptyList() else read(app, found.map { it.message }, notify = false)
+        // Erased meanwhile: nothing is remembered from before that.
+        if (!app.repository.loaded().isEmpty()) {
             val new = found.filterIndexed { index, _ -> outcomes[index] is Received.Added || outcomes[index] is Received.Balance }
             val late = late(new.map { it.arrived }, until, started = now - SystemClock.elapsedRealtime(), unlocked = preferences.unlockedAt, now)
             if (late > 0) preferences.lateSms.value += late
             preferences.smsReadUntil = now
-            outcomes
         }
-        val summary = summary(held + outcomes)
-        if (summary.added + summary.balances > 0) news.value = summary
+        outcomes
     }
 
     /**
@@ -175,7 +183,7 @@ object SmsReading {
         running.value = Progress(0, messages.size)
         try {
             val outcomes = read(app, messages.map { it.message }, notify = false) { running.value = Progress(it, messages.size) }
-            app.preferences.smsReadUntil = now
+            if (!app.repository.loaded().isEmpty()) app.preferences.smsReadUntil = now
             summary(outcomes)
         } finally {
             running.value = null

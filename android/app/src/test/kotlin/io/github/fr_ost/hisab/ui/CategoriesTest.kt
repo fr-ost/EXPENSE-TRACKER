@@ -154,7 +154,7 @@ class CategoriesTest : LedgerFormsTest() {
         type("What it holds, ৳", "940")
         press("Unrecorded spending")
         press("Choose a category")
-        pick("New category")
+        tap("New category")
         type("Name", "Tips")
         press("Family")
         tap("Add category")

@@ -131,7 +131,7 @@ fun reportWorkbook(data: LedgerData, report: Report, createdAt: String): ByteArr
             add(listOf("Net savings (income − spending)", s.netSavings))
             add(listOf("Savings rate", percent(s.savingsRate)))
             add(listOf("Transfers between accounts (not spending)", s.transfers))
-            add(listOf("Balance adjustments (not income or spending)", s.adjustments))
+            add(listOf("Balance corrections (not income or spending)", s.adjustments))
             add(emptyList())
             add(listOf("Opening balance", report.statement.opening))
             report.statement.changes.forEach { add(listOf("   ${it.kind.title}", it.amount)) }

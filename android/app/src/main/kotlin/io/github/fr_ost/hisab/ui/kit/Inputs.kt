@@ -74,6 +74,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.Money
@@ -304,17 +305,20 @@ fun AmountHero(
                 },
                 contentAlignment = Alignment.Center,
             ) {
-                val room = constraints.maxWidth - with(LocalDensity.current) { 16.dp.roundToPx() }
+                val density = LocalDensity.current
+                val room = constraints.maxWidth - with(density) { 16.dp.roundToPx() }
                 val base = Hisab.type.hero
                 // The largest size at which the whole amount fits on its line.
-                val size = remember(shown, symbol, room, base) {
+                val fit = remember(shown, symbol, room, base, density) {
                     val wanted = measurer.measure(shown.ifEmpty { "0" }, base, maxLines = 1, softWrap = false).size.width +
                         measurer.measure("$symbol ", base.copy(fontSize = base.fontSize * SYMBOL), maxLines = 1, softWrap = false).size.width
-                    if (wanted <= room || wanted == 0) base.fontSize else base.fontSize * (room.toFloat() / wanted).coerceAtLeast(0.35f)
+                    if (wanted <= room || wanted == 0) 1f else (room.toFloat() / wanted).coerceAtLeast(0.2f)
                 }
-                val style = base.copy(fontSize = size)
+                // Of the size in pixels: the phone's larger letters make small text grow more than large text, so half as many sp isn't half as wide.
+                fun fitting(size: TextUnit): TextUnit = with(density) { (size.toPx() * fit).toSp() }
+                val style = base.copy(fontSize = fitting(base.fontSize))
                 Row {
-                    Text(symbol, style = style.copy(fontSize = size * SYMBOL, fontWeight = FontWeight.Medium), color = c.textTertiary, maxLines = 1, softWrap = false, modifier = Modifier.alignByBaseline())
+                    Text(symbol, style = style.copy(fontSize = fitting(base.fontSize * SYMBOL), fontWeight = FontWeight.Medium), color = c.textTertiary, maxLines = 1, softWrap = false, modifier = Modifier.alignByBaseline())
                     Spacer(Modifier.width(5.dp))
                     BasicTextField(
                         value = value,
@@ -396,7 +400,7 @@ fun SelectInput(
                 value ?: placeholder,
                 style = Hisab.type.body,
                 color = if (value == null) c.textTertiary else c.text,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )

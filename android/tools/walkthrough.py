@@ -180,6 +180,7 @@ def upgrade(phone: Phone, apk: str) -> None:
 @story
 def reviewer(phone: Phone, apk: str) -> None:
     """What docs/google-play.md tells Google's reviewer to do, with the very message it gives them."""
+    phone.empty_inbox()
     guide = (Path(__file__).resolve().parents[2] / "docs" / "google-play.md").read_text(encoding="utf-8")
     number, text = re.search(r'adb emu sms send (\d+) "([^"]+)"', guide).groups()
     phone.install(apk)
@@ -208,6 +209,7 @@ def reviewer(phone: Phone, apk: str) -> None:
 @story
 def first_start(phone: Phone, apk: str) -> None:
     """The day Hisab is installed: it says what it reads, Android asks, the last 30 days are read, the accounts in them are added."""
+    phone.empty_inbox()
     for sender, text in history():
         phone.sms(sender, text)
     phone.install(apk)
@@ -364,6 +366,26 @@ def turned(phone: Phone, apk: str) -> None:
 
 
 @story
+def several(phone: Phone, apk: str) -> None:
+    """A long press in the list, and a second one ticked: both get another category together, and one Undo puts them back."""
+    phone.open()
+    before = total(phone)
+    tab(phone, "Activity")
+    phone.hold("Chaldal")
+    phone.wait("1 selected")
+    phone.press("Shwapno")
+    phone.wait("2 selected")
+    phone.shoot("several")
+    phone.tap("Category", exact=True)
+    phone.press("Housing", exact=True)
+    phone.wait("Changed 2 transactions")
+    phone.shoot("several-changed")
+    phone.tap("Undo", exact=True)
+    phone.wait("Undone")
+    expect("The total after it", total(phone), before)
+
+
+@story
 def exports(phone: Phone, apk: str) -> None:
     """A month's report as PDF and Excel, saved with Android's picker, and opened here."""
     phone.open()
@@ -388,8 +410,9 @@ def exports(phone: Phone, apk: str) -> None:
     made.write_bytes(phone.fetch(pdf[0]))
     text = subprocess.run(["pdftotext", "-layout", str(made), "-"], capture_output=True, text=True, check=True).stdout
     print("    " + "\n    ".join([line for line in text.splitlines() if line.strip()][:40]))
-    if "Monthly report" not in text or "Food" not in text:
-        raise Problem("The PDF doesn't say what it should.")
+    missing = [words for words in (f"{day():%B %Y}", "Statement", "Spending by category", "Food") if words not in text]
+    if missing:
+        raise Problem(f"The PDF doesn't say {missing}.")
     subprocess.run(["pdftoppm", "-r", "70", "-png", str(made), str(phone.shots / "pdf-page")], check=True)
     book = zipfile.ZipFile(io.BytesIO(phone.fetch(sheet[0])))
     if book.testzip() or "xl/workbook.xml" not in book.namelist():
@@ -577,6 +600,9 @@ def store(phone: Phone, apk: str) -> None:
         with_example(phone, apk)
         phone.tidy_bar()
         tab(phone, "Overview")
+        if phone.shows("Not now", exact=True):
+            # It asks for a backup.
+            phone.tap("Not now", exact=True)
         phone.shoot("store-overview")
         share(phone, "\n\n".join([
             payment("Chaldal", "1,250.00", "14,160.00", "CLM4X9K2PT"),
@@ -622,7 +648,7 @@ def video(phone: Phone, apk: str) -> None:
     if phone.api < 36:
         print("    (made on the newest phone)")
         return
-    phone.shell("content delete --uri content://sms", check=False)
+    phone.empty_inbox()
     for sender, text in history():
         phone.sms(sender, text)
     phone.install(apk)

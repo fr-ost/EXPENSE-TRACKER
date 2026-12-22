@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
@@ -67,7 +68,7 @@ internal fun CategoryChips(label: String, kind: CategoryKind, selected: String?,
 
     Column(Modifier.semantics { if (error != null) error(error) }) {
         Text(label, style = Hisab.type.label, color = c.text)
-        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = chipRows()) {
             shown.forEach { Chip(it.name, it.id == selected, { onPick(it) }, icon = Lucide.ledger(it.icon), tint = c.palette(it.color)) }
             if (shown.size < all.size) DoingChip("All categories", Lucide.LayoutGrid) { browsing = true }
             DoingChip("New category", Lucide.Plus, onNew)
@@ -83,6 +84,10 @@ private fun Book.usual(kind: CategoryKind): Set<String> {
     val uses = entries.newest.asSequence().mapNotNull { it.categoryId }.filter { category(it)?.kind == kind }.take(LATEST).groupingBy { it }.eachCount()
     return offered.sortedByDescending { uses[it.id] ?: 0 }.take(FOLDED).mapTo(HashSet()) { it.id }
 }
+
+/** Between rows of chips. The room around each for a finger keeps them apart, until large letters fill it. */
+@Composable
+internal fun chipRows(): Arrangement.Vertical = Arrangement.spacedBy(if (LocalDensity.current.fontScale > 1.4f) 8.dp else 0.dp)
 
 /** Looks like a chip, but does something instead of being chosen. */
 @Composable

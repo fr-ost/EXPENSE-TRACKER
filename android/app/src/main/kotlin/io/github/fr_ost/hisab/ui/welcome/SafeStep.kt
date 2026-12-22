@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +31,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.fr_ost.hisab.AppLock
 import io.github.fr_ost.hisab.HisabApplication
+import io.github.fr_ost.hisab.phone.SmsReading
 import io.github.fr_ost.hisab.ui.LocalApp
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
@@ -97,8 +99,19 @@ private fun Done(text: String) {
 @Composable
 private fun SmsCard() {
     val sms = rememberSmsAccess()
+    val progress by SmsReading.progress.collectAsStateWithLifecycle()
+    var asked by rememberSaveable { mutableStateOf(false) }
     SafeCard(Lucide.MessageSquareText, "blue", "Record from your SMS", "Hisab can read what your bank and wallet text you, here on the phone, and record it for you.") {
-        if (sms.on) Done("Automatic reading is on") else HButton("Turn on automatic reading", sms::turnOn, Modifier.fillMaxWidth(), kind = ButtonKind.SECONDARY)
+        val reading = progress
+        when {
+            !sms.on -> HButton("Turn on automatic reading", sms::turnOn, Modifier.fillMaxWidth(), kind = ButtonKind.SECONDARY)
+            reading != null -> HowFar(reading, "Reading your messages, ${reading.done} of ${reading.total}")
+            else -> {
+                Done("Automatic reading is on")
+                // What happened since the backup was made. What came of it is said in a message.
+                if (!asked) TextLink("Read the last ${SmsReading.RECENT_DAYS} days too", { asked = true; sms.readRecent() }, Modifier.padding(top = 4.dp).offset(x = (-4).dp))
+            }
+        }
     }
 }
 
@@ -113,7 +126,7 @@ private fun BackupCard(app: HisabApplication) {
         } else {
             val problem = backup.problem
             if (problem != null) Note(problem, NoteTone.WARNING, Lucide.TriangleAlert) else Done("Kept in “${place.name}”")
-            TextLink("Choose another place", choose, Modifier.padding(top = 4.dp))
+            TextLink("Choose another place", choose, Modifier.padding(top = 4.dp).offset(x = (-4).dp))
         }
     }
 }

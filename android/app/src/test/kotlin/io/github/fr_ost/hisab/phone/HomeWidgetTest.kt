@@ -1,0 +1,170 @@
+package io.github.fr_ost.hisab.phone
+
+import android.app.AlarmManager
+import android.appwidget.AppWidgetManager
+import android.content.Intent
+import android.view.View
+import android.widget.TextView
+import io.github.fr_ost.hisab.R
+import io.github.fr_ost.hisab.core.Account
+import io.github.fr_ost.hisab.core.AccountType
+import io.github.fr_ost.hisab.core.BalanceTotals
+import io.github.fr_ost.hisab.core.Dates
+import io.github.fr_ost.hisab.core.LedgerData
+import io.github.fr_ost.hisab.core.Rate
+import io.github.fr_ost.hisab.core.Words
+import io.github.fr_ost.hisab.data.Store
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.util.Locale
+import java.util.TimeZone
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.Shadows.shadowOf
+
+/** Hisab on the home screen: right, up to date, and giving nothing away. */
+class HomeWidgetTest : PhoneTest() {
+    private val language = Locale.getDefault()
+    private val widgets get() = shadowOf(AppWidgetManager.getInstance(app))
+    private var id = 0
+
+    @After
+    fun languageAsItWas() = Locale.setDefault(language)
+
+    private val alarms get() = alarms(HomeWidget::class.java)
+
+    private fun text(view: Int): String = widgets.getViewFor(id).findViewById<TextView>(view).text.toString()
+    private val total get() = text(R.id.widget_total)
+    private val month get() = text(R.id.widget_month)
+    private val name get() = Words.month(Dates.monthOf(Dates.today())).substringBefore(' ')
+
+    /** Entries of this month only, whatever today is. */
+    private fun ledger(): LedgerData = small().copy(transactions = listOf(entry("Shoes", 1_250_00L), entry("Rice", 250_00L, account = "bkash")))
+
+    private fun place() {
+        id = widgets.createWidget(HomeWidget::class.java, R.layout.widget)
+        until("the widget") { total.isNotEmpty() }
+    }
+
+    @Test
+    fun itShowsWhatThereIsAndWhatWasSpentThisMonth() {
+        // Hisab isn't running yet when the phone asks for it.
+        Store(app).use { it.replaceAll(ledger().records()) }
+        place()
+        assertEquals("৳4,500", total)
+        assertEquals("৳1,500 spent in $name", month)
+        assertEquals(View.VISIBLE, widgets.getViewFor(id).findViewById<View>(R.id.widget_label).visibility)
+        app.repository.commit(listOf(entry("Tea", 50_00L)))
+        until("the change") { total == "৳4,450" && month == "৳1,550 spent in $name" }
+    }
+
+    /** The phone asks for the widget just as something is recorded: what was before must not be painted over it. */
+    @Test
+    fun aChangeWhileItIsWorkedOutIsNotLost() {
+        begin(ledger())
+        place()
+        for (round in 1..30) {
+            val done = deliver(HomeWidget(), Intent(app, HomeWidget::class.java))
+            app.repository.commit(listOf(entry("Tea $round", 10_00L)))
+            until("both") { done.isDone && app.repository.book.value?.all === app.repository.data.value }
+            until("the change in round $round", 5) { total == app.repository.bookNow().run { money(BalanceTotals.of(summaries, fx).total) } }
+        }
+        Thread.sleep(200)
+        assertEquals("৳4,200", total)
+    }
+
+    @Test
+    fun aTapOpensHisabAndThePlusANewTransaction() {
+        begin(ledger())
+        place()
+        val view = widgets.getViewFor(id)
+        view.findViewById<View>(R.id.widget).performClick()
+        assertEquals("overview", shadowOf(app).nextStartedActivity.getStringExtra("open"))
+        view.findViewById<View>(R.id.widget_add).performClick()
+        assertEquals("new", shadowOf(app).nextStartedActivity.getStringExtra("open"))
+        assertEquals("New transaction", view.findViewById<View>(R.id.widget_add).contentDescription)
+    }
+
+    @Test
+    fun withALockOrHiddenAmountsItShowsNone() {
+        Store(app).use { it.replaceAll(ledger().records()) }
+        app.preferences.hideAmounts.value = true
+        place()
+        // From the first moment on, also when it is the widget that starts Hisab.
+        assertEquals("৳••••", total)
+        assertEquals("৳•••• spent in $name", month)
+        assertEquals("Hidden", widgets.getViewFor(id).findViewById<View>(R.id.widget_total).contentDescription)
+        app.preferences.hideAmounts.value = false
+        until("the amounts") { total == "৳4,500" }
+        assertNull(widgets.getViewFor(id).findViewById<View>(R.id.widget_total).contentDescription)
+        app.lock.setPin("2468")
+        until("the lock to hide them") { total == "৳••••" }
+        app.lock.turnOff()
+        until("the amounts again") { total == "৳4,500" }
+    }
+
+    @Test
+    fun withoutAccountsItSaysWhatToDo() {
+        begin(LedgerData(small().settings, categories = small().categories))
+        place()
+        assertEquals("Hisab", total)
+        assertEquals("Add your first account", month)
+        assertEquals("No balance is shown, so none is named", View.GONE, widgets.getViewFor(id).findViewById<View>(R.id.widget_label).visibility)
+    }
+
+    @Test
+    fun otherCurrenciesCountAtTheirRateAsInTheApp() {
+        val opened = Dates.addDays(Dates.today(), -10)
+        val more = ledger().let {
+            it.copy(
+                accounts = it.accounts + Account("usd", "Dollars", AccountType.CASH, "USD", 100_00L, opened, createdAt = 1) + Account("eur", "Euros", AccountType.CASH, "EUR", 500_00L, opened, createdAt = 2),
+                rates = listOf(Rate(Rate.idOf("BDT", "USD"), "BDT", "USD", "120")),
+            )
+        }
+        begin(more)
+        place()
+        assertEquals("The euros have no rate: they are left out, as on the overview", "৳16,500", total)
+    }
+
+    @Test
+    fun onAPhoneSetToBanglaTheDigitsAreTheSame() {
+        Locale.setDefault(Locale.forLanguageTag("bn-BD"))
+        begin(ledger())
+        place()
+        assertEquals("৳4,500", total)
+        assertEquals("৳1,500 spent in $name", month)
+    }
+
+    @Test
+    fun itFollowsMidnightWithoutWakingThePhone() {
+        begin(ledger())
+        place()
+        val alarm = alarms.single()
+        assertEquals("Shown when the phone is next used", AlarmManager.RTC, alarm.getType())
+        assertEquals(LocalDate.now().plusDays(1).atTime(LocalTime.MIDNIGHT), Instant.ofEpochMilli(alarm.triggerAtMs).atZone(ZoneId.systemDefault()).toLocalDateTime())
+        // The day after (taken to another time zone, as far as this test can tell): what came due then is in it.
+        TimeZone.setDefault(TimeZone.getTimeZone("Etc/GMT+12"))
+        val done = deliver(HomeWidget(), Intent(app, HomeWidget::class.java))
+        until("the widget to finish") { done.isDone }
+        assertEquals(1, alarms.size)
+        assertEquals(LocalDate.now().plusDays(1).atTime(LocalTime.MIDNIGHT), Instant.ofEpochMilli(alarms.single().triggerAtMs).atZone(ZoneId.systemDefault()).toLocalDateTime())
+        HomeWidget().onDisabled(app)
+        assertEquals("No widget is left", 0, alarms.size)
+    }
+
+    @Test
+    fun withoutAWidgetNothingIsDoneForIt() {
+        begin(ledger())
+        val done = deliver(HomeWidget(), Intent(app, HomeWidget::class.java))
+        assertTrue(done.isDone)
+        app.repository.commit(listOf(entry("Tea")))
+        until("the book") { app.repository.book.value?.all === app.repository.data.value }
+        assertFalse(alarms.isNotEmpty())
+    }
+}

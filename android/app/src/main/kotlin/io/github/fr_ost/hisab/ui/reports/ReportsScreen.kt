@@ -8,10 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
@@ -40,6 +38,7 @@ import io.github.fr_ost.hisab.ui.Page
 import io.github.fr_ost.hisab.ui.PeriodSwitcher
 import io.github.fr_ost.hisab.ui.Sheet
 import io.github.fr_ost.hisab.ui.icons.Lucide
+import io.github.fr_ost.hisab.ui.kit.BarAction
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.EmptyState
 import io.github.fr_ost.hisab.ui.kit.HButton
@@ -85,10 +84,7 @@ fun ReportsScreen(period: String?) {
             subtitle = if (yearly) "The year at a glance, month by month." else "A month in detail.",
             list = if (view == null) waiting else list,
             gap = 0.dp,
-            actions = {
-                HButton("Export", { exporting = true }, kind = ButtonKind.SECONDARY, icon = Lucide.Download, compact = true)
-                Spacer(Modifier.width(8.dp))
-            },
+            actions = { BarAction("Export", { exporting = true }, Lucide.Download, ButtonKind.SECONDARY) },
             lead = { PeriodControls(yearly, month, onYearly = { yearly = it }, onMonth = ::goTo) },
         ) {
             when {

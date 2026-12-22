@@ -78,8 +78,9 @@ private fun UpdatesSheet(account: Account, updates: List<BalanceUpdate>, onRemov
     }
 }
 
-/** "Yesterday · 2:05 pm": when the balance was seen. */
-private fun BalanceUpdate.moment(today: String): String = listOfNotNull(Words.day(date, today), time?.let(Words::time)).joinToString(" · ")
+/** "Yesterday · 2:05 pm", "28 Nov · 9:10 pm": when the balance was seen. Where that is too long for one line, the time goes on the next. */
+private fun BalanceUpdate.moment(today: String): String =
+    listOfNotNull(Words.day(date, today).substringAfter(", "), time?.let(Words::time)).joinToString("\u00a0· ") { it.replace(' ', '\u00a0') }
 
 @Composable
 private fun UpdateRow(update: BalanceUpdate, currency: String, onRemove: () -> Unit) {

@@ -1,0 +1,255 @@
+package io.github.fr_ost.hisab.data
+
+import io.github.fr_ost.hisab.IncomingSms
+import io.github.fr_ost.hisab.core.AccountType
+import io.github.fr_ost.hisab.core.Backup
+import io.github.fr_ost.hisab.core.CategoryKind
+import io.github.fr_ost.hisab.core.Dates
+import io.github.fr_ost.hisab.core.Edits
+import io.github.fr_ost.hisab.core.EntryType
+import io.github.fr_ost.hisab.core.ExpenseScope
+import io.github.fr_ost.hisab.core.Frequency
+import io.github.fr_ost.hisab.core.LedgerData
+import io.github.fr_ost.hisab.core.Recurring
+import io.github.fr_ost.hisab.core.sms.Received
+import io.github.fr_ost.hisab.core.sms.SmsImport
+import io.github.fr_ost.hisab.phone.PhoneTest
+import java.util.TimeZone
+import kotlin.concurrent.thread
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The ledger as the rest of Hisab changes it: by several at once, taken back, over midnight, and from messages. */
+class RepositoryTest : PhoneTest() {
+    private val today = Dates.today()
+    private val repository get() = app.repository
+    private val live: LedgerData get() = repository.data.value!!.live()
+
+    private fun Outcome.undo(): Undo = (this as Outcome.Done).undo
+
+    /** What the phone's storage holds, read by a Hisab that has just been started. */
+    private fun stored(): LedgerData = Store(app).use { it.load().data }
+
+    // ---- Changing it ------------------------------------------------------------------
+
+    @Test
+    fun everyChangeIsInThePhonesStorageAndCanBeTakenBack() {
+        val before = begin()
+        val added = repository.edit { listOf(entry("Tea")) }.undo()
+        assertTrue(stored().live().transactions.any { it.id == "Tea" })
+        val changed = repository.edit { data -> listOf(data.transactions.first { it.id == "lunch" }.copy(amount = 1_00L)) }.undo()
+        val deleted = repository.edit { data -> Edits.deleteTransaction(data, "rice") }.undo()
+        assertEquals(setOf("lunch", "move", "Tea"), live.transactions.map { it.id }.toSet())
+        assertEquals("Only its id is left of what was deleted", "", stored().transactions.first { it.id == "rice" }.description)
+
+        for (undo in listOf(deleted, changed, added)) assertTrue(repository.undo(undo) is Outcome.Done)
+        fun LedgerData.words() = live().transactions.map { listOf(it.id, it.amount, it.description, it.date, it.categoryId) }.toSet()
+        assertEquals(before.words(), live.words())
+        assertEquals(before.words(), stored().words())
+    }
+
+    @Test
+    fun twoAtOnceLoseNothing() {
+        begin()
+        (1..4).map { who -> thread { repeat(50) { repository.edit { _ -> listOf(entry("$who-$it")) } } } }.forEach { it.join() }
+        assertEquals(200 + 3, live.transactions.size)
+        assertEquals(live.transactions.map { it.id }.toSet(), stored().live().transactions.map { it.id }.toSet())
+        val stamps = repository.data.value!!.transactions.map { it.updatedAt }
+        assertEquals("Each has a stamp of its own", stamps.size, stamps.toSet().size)
+    }
+
+    @Test
+    fun aRefusalChangesNothingAndSaysWhere() {
+        val before = begin()
+        val refused = repository.edit { data -> Edits.deleteAccount(data, "cash") }
+        assertTrue("$refused", refused is Outcome.Refused && refused.message.isNotBlank())
+        assertSame(repository.data.value, repository.data.value.also { assertEquals(before.live(), it!!.live()) })
+    }
+
+    @Test
+    fun theBookOfNowIsTheOneTheScreensHaveWhileItIsRight() {
+        begin()
+        until("the book") { repository.book.value?.all === repository.data.value }
+        assertSame(repository.book.value, repository.bookNow())
+        app.preferences.hideAmounts.value = true
+        assertTrue(repository.bookNow().hidden)
+        val shown = repository.bookNow()
+        repository.commit(listOf(entry("Tea")))
+        assertNotSame(shown, repository.bookNow())
+        assertNotNull(repository.bookNow().entry("Tea"))
+    }
+
+    @Test
+    fun withoutAnythingRecordedTheBookIsEmptyAndHisabCanBegin() {
+        runBlocking { repository.loaded() }
+        assertTrue(repository.bookNow().all.isEmpty())
+        val begun = repository.startFresh("  Rafi  ", "BDT")
+        assertEquals("Rafi", live.settings.displayName)
+        assertEquals(TimeZone.getDefault().id, live.settings.timezone)
+        assertEquals(Edits.starterCategories(0).size, live.categories.size)
+        assertTrue(repository.undo(begun.undo()) is Outcome.Done)
+    }
+
+    // ---- What comes due ---------------------------------------------------------------------
+
+    /** Every week from this day on. */
+    private fun rent(from: String) = Recurring(
+        "rent", EntryType.EXPENSE, 100_00L, accountId = "cash", categoryId = small().categories.first { it.kind == CategoryKind.EXPENSE }.id, scope = ExpenseScope.FAMILY,
+        description = "Rent", frequency = Frequency.WEEKLY, startDate = from, nextOccurrence = from, createdAt = 1,
+    )
+
+    @Test
+    fun whatComesDueIsAddedOnceAlsoByTwoAtOnce() {
+        begin(small().copy(recurring = listOf(rent(Dates.addDays(today, -21)))))
+        (1..4).map { thread { repository.newDay() } }.forEach { it.join() }
+        val rents = live.transactions.filter { it.recurringId == "rent" }
+        assertEquals((0..3).map { Dates.addDays(today, -7L * it) }.toSet(), rents.map { it.date }.toSet())
+        assertEquals(4, rents.size)
+        assertEquals(Dates.addDays(today, 7), live.recurring.single().nextOccurrence)
+        assertNull(repository.overdue.value)
+        // Started again: nothing more.
+        val again = Repository(app, app.preferences, Store(app))
+        runBlocking { again.loaded() }
+        again.newDay()
+        assertEquals(4, again.data.value!!.live().transactions.count { it.recurringId == "rent" })
+    }
+
+    /** A phone whose date was set years ahead by mistake must not fill the ledger. */
+    @Test
+    fun whatIsLongOverdueWaitsForThePerson() {
+        begin(small().copy(recurring = listOf(rent(Dates.addDays(today, -210)))))
+        repository.newDay()
+        assertNotNull(repository.overdue.value)
+        assertEquals(0, live.transactions.count { it.recurringId == "rent" })
+        val skipped = repository.skipDue()
+        assertNull(repository.overdue.value)
+        assertEquals(0, live.transactions.count { it.recurringId == "rent" })
+        assertTrue(live.recurring.single().nextOccurrence!! > today)
+
+        assertTrue(repository.undo(skipped.undo()) is Outcome.Done)
+        repository.newDay()
+        assertNotNull(repository.overdue.value)
+        repository.addDue()
+        assertEquals(31, live.transactions.count { it.recurringId == "rent" })
+        assertNull(repository.overdue.value)
+    }
+
+    @Test
+    fun midnightAndAnotherTimeZoneMoveTheDay() {
+        TimeZone.setDefault(TimeZone.getTimeZone("Etc/GMT+12"))
+        val there = Dates.today()
+        begin(small(today = there).copy(recurring = listOf(rent(Dates.addDays(there, 1)))))
+        assertEquals(there, repository.book.value!!.today)
+        // 26 hours further on: at least a day later, whatever the time is now.
+        TimeZone.setDefault(TimeZone.getTimeZone("Etc/GMT-14"))
+        val here = Dates.today()
+        assertTrue(here > there)
+        repository.followDay()
+        until("the new day") { repository.book.value?.today == here }
+        until("what came due with it") { live.transactions.any { it.recurringId == "rent" } }
+        assertEquals("As of the new day too", here, repository.bookNow().today)
+    }
+
+    // ---- Messages ---------------------------------------------------------------------------------
+
+    private fun money(id: Int, amount: Int = 500, balance: Int = 9_000) =
+        "You have received Tk $amount.00 from 01700000000. Fee Tk 0.00. Balance Tk $balance.00. TrxID AB${id.toString().padStart(8, '0')} at ${today.substring(8)}/${today.substring(5, 7)}/${today.take(4)} 00:01"
+
+    private fun sms(text: String, ago: Long = 0) = IncomingSms("bKash", text, System.currentTimeMillis() - ago)
+
+    @Test
+    fun messagesAreTakenInTheOrderTheyCameAndAnsweredInTheOrderGiven() {
+        begin()
+        val progress = mutableListOf<Int>()
+        val outcomes = repository.receive(listOf(sms(money(3, 300, 9_300), 1_000), sms(money(1, 100, 9_000), 3_000), sms("Eid Mubarak from bKash!", 500), sms(money(2, 200, 9_100), 2_000))) { progress += it }
+        assertEquals(listOf(1, 2, 3, 4), progress)
+        assertEquals(listOf("৳300", "৳100", null, "৳200"), outcomes.map { (it as? Received.Added)?.title?.let { title -> Regex("৳\\d+").find(title)!!.value } })
+        assertEquals(Received.Ignored, outcomes[2])
+        assertEquals("The balance of the last one that came holds", 9_300_00L, repository.bookNow().summary("bkash")!!.balance)
+    }
+
+    private fun paid(amount: Int) =
+        "BDT $amount.00 has been debited from your City Bank A/C ***4567 on ${today.substring(8)}/${today.substring(5, 7)}/${today.take(4)}. Available balance BDT 25,000.00"
+
+    /** Two accounts at one bank: the message recorded before says which of them is the one ending 4567. */
+    private fun twoAtTheBank(its: String): LedgerData = small().let { ledger ->
+        val bank = ledger.accounts.last().copy(id = "salary", name = "City Bank salary", type = AccountType.BANK)
+        ledger.copy(
+            accounts = ledger.accounts + bank + bank.copy(id = "savings", name = "City Bank savings"),
+            transactions = listOf(entry("Before", account = its).copy(smsKey = "sms:before:0", notes = paid(50))),
+        )
+    }
+
+    @Test
+    fun aLedgerRestoredWhileMessagesAreReadIsTheOneTheyGoInto() {
+        begin(twoAtTheBank("salary"))
+        val backup = Backup.read(Backup.write(twoAtTheBank("savings"), today, System.currentTimeMillis(), "test")) as Backup.Read.Ok
+        fun added() = live.transactions.filter { it.smsKey != null && it.description != "Before" }.map { entry -> live.accounts.first { it.id == entry.accountId }.name }
+        var before = emptyList<String>()
+        repository.receive((1..20).map { IncomingSms("CityBank", paid(100 + it), System.currentTimeMillis() - 1_000L * (20 - it)) }) { done ->
+            if (done == 10) {
+                before = added()
+                runBlocking { repository.restore(backup) }
+            }
+        }
+        assertEquals(List(10) { "City Bank salary" }, before)
+        assertEquals("The ten that came after it", List(10) { "City Bank savings" }, added())
+        assertEquals(0, repository.waiting.value.size)
+    }
+
+    @Test
+    fun afterEverythingIsErasedNothingMoreIsAddedOrKept() {
+        begin()
+        val outcomes = repository.receive((1..20).map { sms(money(it, 100 + it), 1_000L * (20 - it)) }) { done -> if (done == 5) repository.wipe() }
+        assertEquals(5, outcomes.count { it is Received.Added })
+        assertEquals(15, outcomes.count { it == Received.Ignored })
+        assertTrue(repository.data.value!!.isEmpty())
+        assertTrue(stored().isEmpty())
+        assertEquals(0, repository.waiting.value.size)
+    }
+
+    @Test
+    fun beforeAnythingIsSetUpMessagesWait() {
+        runBlocking { repository.loaded() }
+        assertEquals(listOf(Received.Review), repository.receive(listOf(sms(money(1)))))
+        assertEquals(1, repository.waiting.value.size)
+        assertTrue(repository.data.value!!.isEmpty())
+    }
+
+    @Test
+    fun aSkippedMessageStaysAwayUntilItIsBroughtBack() {
+        begin()
+        val text = "Pay Tk 500 at City Bank"
+        repository.receive(listOf(sms(text)))
+        val waiting = repository.waiting.value
+        assertEquals(1, waiting.size)
+        repository.dealtWith(listOf(text), skip = true)
+        assertEquals(listOf(Received.Ignored), repository.receive(listOf(sms(text))))
+        assertEquals(0, repository.waiting.value.size)
+        assertTrue("Also after a restart", SmsImport.fingerprint(text) in Store(app).use { it.skipped() })
+        repository.bringBack(waiting)
+        assertEquals(waiting, repository.waiting.value)
+        assertEquals(listOf(Received.Review), repository.receive(listOf(sms(text))))
+    }
+
+    @Test
+    fun anIgnoredSenderTakesItsMessagesWithItAndBringsThemBack() {
+        begin()
+        repository.receive(listOf(IncomingSms("CITY-BANK", "Pay Tk 500 at City Bank", System.currentTimeMillis()), sms("Pay Tk 700 to bKash agent")))
+        assertEquals(2, repository.waiting.value.size)
+        val gone = repository.ignoreSender("CITY-BANK")
+        assertEquals(listOf("CITY-BANK"), gone.map { it.sender })
+        assertEquals(listOf("bKash"), repository.waiting.value.map { it.sender })
+        assertTrue(app.preferences.ignores("City Bank"))
+        repository.readSender("CITY-BANK", gone)
+        assertFalse(app.preferences.ignores("City Bank"))
+        assertEquals(2, repository.waiting.value.size)
+    }
+}

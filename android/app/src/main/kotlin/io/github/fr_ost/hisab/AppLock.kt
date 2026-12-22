@@ -204,6 +204,8 @@ class AppLock(context: Context) {
     fun cameBack() {
         val away = if (awaySince == 0L) 0L else SystemClock.elapsedRealtime() - awaySince
         awaySince = 0L
+        // Its page is gone, whether it answered or not (a question can get lost when the window is made anew).
+        asking = false
         if (method == Method.NONE || away == 0L || delay.value == NEVER) return
         if (errand && away < MAX_ERRAND) return
         if (away >= delay.value * 60_000L) state.value = true

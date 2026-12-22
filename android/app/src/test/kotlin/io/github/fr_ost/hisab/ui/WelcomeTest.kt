@@ -12,11 +12,11 @@ import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onLast
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -34,9 +34,11 @@ import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.NumberFormat
 import io.github.fr_ost.hisab.ui.welcome.EXAMPLE_SMS
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -47,7 +49,7 @@ import org.robolectric.shadows.ShadowContentResolver
 /** The first start, on every way through it, left and come back to at every step. */
 class WelcomeTest : ScreenTest() {
     /** The phone's inbox: sender, text, days ago. */
-    private class Inbox(private val messages: List<Triple<String, String, Int>>) : ContentProvider() {
+    private open class Inbox(private val messages: List<Triple<String, String, Int>>) : ContentProvider() {
         override fun onCreate() = true
         override fun query(uri: Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): Cursor = MatrixCursor(projection).apply {
             val now = System.currentTimeMillis()
@@ -174,6 +176,50 @@ class WelcomeTest : ScreenTest() {
         assertEquals(emptyList<Any>(), app.repository.waiting.value)
         val chaldal = book.live.transactions.first { it.description == "Chaldal" }
         assertEquals("What the example promises", Triple(EntryType.EXPENSE, 1_250_00L, "Food"), Triple(chaldal.type, chaldal.amount, book.category(chaldal.categoryId)?.name))
+    }
+
+    @Test
+    fun readingDoesNotHoldUpTheScreen() {
+        val answers = CountDownLatch(1)
+        ShadowContentResolver.registerProviderInternal("sms", object : Inbox(listOf(Triple("bKash", EXAMPLE_SMS, 1))) {
+            override fun query(uri: Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): Cursor {
+                answers.await(20, TimeUnit.SECONDS)
+                return super.query(uri, projection, selection, selectionArgs, sortOrder)
+            }
+        })
+        allowSms()
+        start(null)
+        tap("Start")
+        tap("Turn on automatic reading")
+        tap("Agree")
+        waitFor("Automatic reading is on")
+        tap("Read the last 30 days")
+        assertTrue(shows("Looking through the last 30 days."))
+        shoot("welcome-2-sms-reading")
+        recreate()
+        assertTrue("It goes on while the phone is turned", shows("Reading your messages"))
+        find("Start from today").assertIsNotEnabled()
+        back()
+        assertTrue("And isn't left halfway", shows("Reading your messages"))
+        answers.countDown()
+        waitFor("Read 1 message")
+    }
+
+    @Test
+    fun anInboxWithoutBanksSaysSo() {
+        inbox(Triple("+8801712345678", "Are you coming tomorrow? Bring Tk 500", 3))
+        allowSms()
+        start(null)
+        tap("Start")
+        tap("Turn on automatic reading")
+        tap("Agree")
+        waitFor("Automatic reading is on")
+        tap("Read the last 30 days")
+        waitFor("No bank or wallet messages")
+        shoot("welcome-2-sms-none")
+        tap("Continue")
+        tap("Continue")
+        waitFor("What do you use?")
     }
 
     @Test
@@ -340,12 +386,68 @@ class WelcomeTest : ScreenTest() {
     }
 
     @Test
+    fun closedJustAsTheBackupWasBackOnlyTheLastStepIsLeft() {
+        rule.waitUntil(20_000) { app.repository.data.value != null }
+        app.preferences.welcoming.value = true
+        start()
+        assertTrue(shows("Everything is back"))
+        tap("Open Hisab")
+        waitFor("Overview")
+        assertFalse(app.preferences.welcoming.value)
+    }
+
+    @Test
+    fun aBackupAfterAllReplacesWhatWasBegun() {
+        val clock = Clock(Dates.today(), "10:00:00")
+        val data = LedgerData().let { it.withRecords(Edits.addAccount(it, AccountInput("Nagad", AccountType.MOBILE_WALLET, "BDT", 500_00, clock.today, color = "orange"), clock, holdsNow = false, id = "n1", createdAt = 1)) }
+        val file = File(app.cacheDir, "old-backup.json").apply { writeText(Backup.write(data, clock.today, System.currentTimeMillis(), "3.0.1")) }
+        toAccounts()
+        tap("Add 1 account")
+        waitFor("Keep it safe")
+        repeat(4) { back() }
+        tap("I have a backup")
+        pick(file)
+        waitFor("What you have added here so far is replaced.")
+        tap("Restore")
+        waitFor("Everything is back")
+        assertEquals(listOf("Nagad"), book.accounts.map { it.name })
+    }
+
+    @Test
+    fun afterABackupTheMessagesFillInWhatHappenedSince() {
+        val before = Dates.addDays(Dates.today(), -10)
+        var data = LedgerData().withRecords(Edits.starterCategories(1))
+        data = data.withRecords(Edits.addAccount(data, AccountInput("bKash", AccountType.MOBILE_WALLET, "BDT", 9_680_00, before, color = "rose"), Clock(before, "10:00:00"), holdsNow = false, id = "a1", createdAt = 1))
+        val file = File(app.cacheDir, "old-backup.json").apply { writeText(Backup.write(data, before, System.currentTimeMillis(), "3.0.1")) }
+        inbox(Triple("bKash", EXAMPLE_SMS, 1))
+        allowSms()
+        start(null)
+        tap("I have a backup")
+        pick(file)
+        waitFor("Restore this backup?")
+        tap("Restore")
+        waitFor("Everything is back")
+        tap("Turn on automatic reading")
+        tap("Agree")
+        waitFor("Automatic reading is on")
+        tap("Read the last 30 days too")
+        waitFor("Read 1 message · 1 added")
+        shoot("welcome-restored-read")
+        assertFalse("Once is enough", shows("Read the last 30 days too"))
+        assertEquals(8_430_00L, book.summaries.single().balance)
+        assertEquals(1_250_00L, book.live.transactions.single { it.type == EntryType.EXPENSE }.amount)
+    }
+
+    @Test
     fun aroundTheExampleAndOutOfIt() {
         start(null)
         tap("Look around with example data")
         waitFor("Overview")
         assertTrue(book.accounts.size > 3)
         assertFalse(app.preferences.welcoming.value)
+        waitFor("Total balance")
+        assertTrue("The first page says that it isn't real", shows("This is example data"))
+        assertFalse("Nobody needs a copy of it", shows("Nothing is backed up yet"))
         tap("More")
         reach("Settings")
         tap("Settings")
@@ -365,6 +467,42 @@ class WelcomeTest : ScreenTest() {
         waitFor("Overview")
         assertFalse("On its first page, not where the example was left", shows("Each choice is saved"))
         assertEquals(listOf("Cash"), book.accounts.map { it.name })
+    }
+
+    @Test
+    fun whatWasTappedBeforeIsNotOpenedAfterwards() {
+        start(null, open = "reports")
+        tap("Start")
+        tap("Not now")
+        tap("Continue")
+        waitFor("Where is your money?")
+        tap("Add 1 account")
+        waitFor("Keep it safe")
+        assertEquals("Still wanted", "reports", app.opens.value)
+        tap("Open Hisab")
+        waitFor("Overview")
+        assertNull(app.opens.value)
+        assertFalse(shows("Back"))
+    }
+
+    @Test
+    fun damagedRecordsComeBackFromTheCopyHisabKept() {
+        // What Android's storage and the days before have left behind.
+        val example = Demo.ledger(Dates.today(), System.currentTimeMillis())
+        app.getDatabasePath("hisab-damaged.db").apply { parentFile!!.mkdirs() }.writeText("not a database any more")
+        val copy = File(app.filesDir, "copies").apply { mkdirs() }.resolve("copy-${Dates.addDays(Dates.today(), -1)}.json.gz")
+        GZIPOutputStream(copy.outputStream()).use { it.write(app.repository.backupText("3.0", data = example).toByteArray()) }
+        start(null)
+        waitFor("This phone's storage damaged what Hisab had recorded. It kept a copy by itself yesterday at")
+        shoot("welcome-1-damaged")
+        tap("Restore that copy")
+        waitFor("Restore this backup?")
+        tap("Restore")
+        waitFor("Everything is back")
+        tap("Open Hisab")
+        waitFor("Overview")
+        assertEquals(example.transactions.size, book.live.transactions.size)
+        assertFalse(app.repository.wasDamaged())
     }
 
     @Test

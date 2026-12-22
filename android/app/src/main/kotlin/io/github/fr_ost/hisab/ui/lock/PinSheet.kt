@@ -11,7 +11,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -20,7 +19,6 @@ import io.github.fr_ost.hisab.HisabApplication
 import io.github.fr_ost.hisab.ui.LocalApp
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
-import io.github.fr_ost.hisab.ui.kit.Gap
 import io.github.fr_ost.hisab.ui.kit.HButton
 import io.github.fr_ost.hisab.ui.kit.HSheet
 import io.github.fr_ost.hisab.ui.kit.Note
@@ -62,9 +60,7 @@ fun PinSheet(title: String, prove: Boolean, choose: Boolean, onDone: () -> Unit,
 @Composable
 private fun Prove(app: HisabApplication, entry: PinEntry, onForgotten: () -> Unit, onRight: () -> Unit) {
     val check = rememberPinCheck(entry, app.lock::verify, onRight)
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        PinForm(entry, check.problem ?: "Enter your PIN first.", wrong = check.problem != null, done = "Continue", onDone = check::submit, detail = check.countdown, enabled = !check.waiting, busy = check.busy)
-        Gap(6)
+    PinForm(entry, check.problem ?: "Enter your PIN first.", wrong = check.problem != null, done = "Continue", onDone = check::submit, detail = check.countdown, enabled = !check.waiting, busy = check.busy) {
         TextLink("Forgot your PIN?", onForgotten)
     }
 }
@@ -123,21 +119,18 @@ private fun Choose(app: HisabApplication, entry: PinEntry, onSet: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        PinForm(
-            entry,
-            message = when {
-                again -> "Type it once more."
-                wrong -> "The two PINs don't match. Choose one again."
-                else -> "Choose a PIN of 4 to 8 digits."
-            },
-            wrong = wrong,
-            done = if (again) "Set this PIN" else "Continue",
-            onDone = ::next,
-            busy = busy,
-        )
-        Gap(6)
-        // Always there, so the keys don't jump between the two steps.
+    PinForm(
+        entry,
+        message = when {
+            again -> "Type it once more."
+            wrong -> "The two PINs don't match. Choose one again."
+            else -> "Choose a PIN of 4 to 8 digits."
+        },
+        wrong = wrong,
+        done = if (again) "Set this PIN" else "Continue",
+        onDone = ::next,
+        busy = busy,
+    ) {
         if (again) {
             TextLink("Start again", { entry.first = null; entry.clear() })
         } else {

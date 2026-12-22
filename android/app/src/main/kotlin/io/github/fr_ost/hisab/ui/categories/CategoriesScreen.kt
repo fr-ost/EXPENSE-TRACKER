@@ -45,6 +45,7 @@ import io.github.fr_ost.hisab.ui.accounts.Fold
 import io.github.fr_ost.hisab.ui.accounts.MoveCard
 import io.github.fr_ost.hisab.ui.accounts.moved
 import io.github.fr_ost.hisab.ui.icons.Lucide
+import io.github.fr_ost.hisab.ui.kit.BarAction
 import io.github.fr_ost.hisab.ui.kit.EmptyState
 import io.github.fr_ost.hisab.ui.kit.GroupTitle
 import io.github.fr_ost.hisab.ui.kit.HButton
@@ -69,7 +70,7 @@ fun CategoriesScreen() {
 
     Page(
         "Categories",
-        actions = { HButton("New category", { nav.open(Sheet.NewCategory(kind)) }, Modifier.padding(end = 10.dp), icon = Lucide.Plus, compact = true) },
+        actions = { BarAction("New category", { nav.open(Sheet.NewCategory(kind)) }) },
     ) {
         item(key = "kind") {
             Segmented(listOf(CategoryKind.EXPENSE, CategoryKind.INCOME), kind, { if (it == CategoryKind.EXPENSE) "Expenses" else "Income" }, { kind = it; ordering = false })

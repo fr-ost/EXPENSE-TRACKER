@@ -1,10 +1,7 @@
 package io.github.fr_ost.hisab.ui.backup
 
 import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.net.Uri
-import android.provider.DocumentsContract
-import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -32,12 +29,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.fr_ost.hisab.BuildConfig
 import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.Words
 import io.github.fr_ost.hisab.data.Backups
@@ -60,13 +57,12 @@ import io.github.fr_ost.hisab.ui.kit.LocalNotices
 import io.github.fr_ost.hisab.ui.kit.Note
 import io.github.fr_ost.hisab.ui.kit.NoteTone
 import io.github.fr_ost.hisab.ui.theme.Hisab
-import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** When a backup file was last saved or shared by hand, in milliseconds (kept with the small things to remember). */
-private const val BY_HAND = "backup.byHand"
+/** Where the last backup file made by hand is remembered. */
+internal const val BY_HAND = "backup.byHand"
 
 /** Whether everything here is safe elsewhere, how to keep it so, and how to bring it back. */
 @Composable
@@ -86,7 +82,7 @@ fun BackupScreen() {
     var changing by rememberSaveable { mutableStateOf(false) }
     var stopping by rememberSaveable { mutableStateOf(false) }
     var over by rememberSaveable { mutableStateOf(false) }
-    var byHand by remember { mutableStateOf(app.preferences.recall(BY_HAND)?.toLongOrNull()) }
+    var byHand by remember { mutableStateOf(Made.from(app.preferences.recall(BY_HAND))) }
 
     // What the page says about the backup is true now, not as of the last time the app went away.
     var checked by remember { mutableStateOf(false) }
@@ -178,9 +174,9 @@ fun BackupScreen() {
             }
         }
         item(key = "once") {
-            Once(::ask, whole = unreadable == 0) { at ->
-                byHand = at
-                app.preferences.remember(BY_HAND, at.toString())
+            Once(::ask, whole = unreadable == 0) { made ->
+                byHand = made
+                app.preferences.remember(BY_HAND, made.toString())
             }
         }
         item(key = "restore") {
@@ -222,10 +218,13 @@ fun BackupScreen() {
     }
 }
 
+/** Buttons side by side, or below each other when they need the room. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Buttons(content: @Composable () -> Unit) {
-    FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+internal fun Buttons(content: @Composable () -> Unit) {
+    // A small button brings its own room above and below, until its letters are large.
+    val between = if (LocalDensity.current.fontScale > 1.4f) 8.dp else 0.dp
+    FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(between)) { content() }
 }
 
 // ---- How things stand --------------------------------------------------------------
@@ -236,7 +235,7 @@ private fun Buttons(content: @Composable () -> Unit) {
  * date, if it could be. `onLook` looks at the backup that is there already.
  */
 @Composable
-internal fun Standing(state: Backups.State, byHand: Long?, unreadable: Int, checked: Boolean, onSave: () -> Unit, onChange: () -> Unit, onPick: () -> Unit, onLook: () -> Unit) {
+internal fun Standing(state: Backups.State, byHand: Made?, unreadable: Int, checked: Boolean, onSave: () -> Unit, onChange: () -> Unit, onPick: () -> Unit, onLook: () -> Unit) {
     val app = LocalApp.current
     val book = LocalBook.current
     val place = state.place
@@ -274,13 +273,16 @@ internal fun Standing(state: Backups.State, byHand: Long?, unreadable: Int, chec
         state.problem != null -> {
             // What the phone itself said ("open failed: ENOENT …") stands apart, in small letters.
             val raw = Regex("""\s*\((.+)\)(?=\.)""").find(state.problem)
+            // "The backup isn't there any more. Choose a place again.": trying again would only fail again.
+            val lost = Regex("Choose (a|the) place again").containsMatchIn(state.problem)
             Stands(
                 Lucide.CircleAlert, NoteTone.NEGATIVE, "The backup isn't up to date",
                 listOfNotNull(if (raw == null) state.problem else state.problem.removeRange(raw.range), last).joinToString(" "),
                 hint = raw?.groupValues?.get(1),
             ) {
-                HButton("Try again", onSave, icon = Lucide.RefreshCw, compact = true, busy = state.saving)
-                HButton("Choose another place", onChange, kind = ButtonKind.SECONDARY, compact = true)
+                if (lost) HButton("Choose a place", onChange, icon = Lucide.FolderOpen, compact = true)
+                HButton("Try again", onSave, kind = if (lost) ButtonKind.SECONDARY else ButtonKind.PRIMARY, icon = Lucide.RefreshCw, compact = true, busy = state.saving)
+                if (!lost) HButton("Choose another place", onChange, kind = ButtonKind.SECONDARY, compact = true)
             }
         }
         !lasting -> Stands(
@@ -298,28 +300,31 @@ internal fun Standing(state: Backups.State, byHand: Long?, unreadable: Int, chec
                 last,
                 "Nothing has changed since.".takeIf { checked && !state.saving && Dates.local(savedAt).first != book.today },
             ).joinToString(" "),
-            hint = "It is on this phone too: if the phone is lost, so is the backup. A memory card or Google Drive is safer.".takeIf { at?.onPhone == true },
+            hint = ON_PHONE.takeIf { at?.onPhone == true },
         )
     }
 }
 
+private const val ON_PHONE = "It is on this phone too: if the phone is lost, so is the backup. A memory card or Google Drive is safer."
+
 /** No place is chosen: everything is only on this phone, unless a file was made by hand. */
 @Composable
-private fun ByHand(at: Long?) {
+private fun ByHand(made: Made?) {
     val book = LocalBook.current
-    val changed = remember(book.all, at) { at == null || book.all.latestStamp() > at }
+    val changed = remember(book.all, made) { made == null || book.all.latestStamp() > made.at }
     when {
-        at == null -> Stands(
+        made == null -> Stands(
             Lucide.TriangleAlert, NoteTone.WARNING, "Not backed up yet",
             "Everything is only on this phone. If the phone is lost or Hisab is uninstalled, it is gone.",
         )
         changed -> Stands(
             Lucide.TriangleAlert, NoteTone.WARNING, "Not everything is backed up",
-            "You made a backup file ${moment(at, book.today)}. What has changed since is only on this phone.",
+            "You made a backup file ${moment(made.at, book.today)}. What has changed since is only on this phone.",
         )
         else -> Stands(
             Lucide.ShieldCheck, NoteTone.POSITIVE, "Backed up by hand",
-            "You made a backup file ${moment(at, book.today)}. Nothing has changed since, but what you record from now on is only on this phone.",
+            "You made a backup file ${moment(made.at, book.today)}. Nothing has changed since, but what you record from now on is only on this phone.",
+            hint = ON_PHONE.takeIf { made.onPhone },
         )
     }
 }
@@ -350,79 +355,14 @@ private fun Places(onFile: () -> Unit, onFolder: () -> Unit, modifier: Modifier 
     val chevron: @Composable () -> Unit = { Icon(Lucide.ChevronRight, contentDescription = null, tint = c.textQuaternary, modifier = Modifier.size(18.dp)) }
     Column(modifier) {
         HRow(
-            "Choose a file", subtitle = "One file, saved again after every change. On this phone, a memory card, or in Google Drive when that is installed.", subtitleLines = 5,
+            "Choose a file", subtitle = "One file, saved again after every change. On this phone, a memory card, or in Google Drive when that is installed.", subtitleLines = 12,
             leading = { IconBadge(Lucide.FileText, c.palette("blue")) }, trailing = { chevron() }, onClick = onFile,
         )
         Hairline(inset = 18.dp)
         HRow(
-            "Choose a folder", subtitle = "A file for each day, and the newest ten are kept. On this phone or a memory card.", subtitleLines = 5,
+            "Choose a folder", subtitle = "A file for each day, and the newest ten are kept. On this phone or a memory card.", subtitleLines = 12,
             leading = { IconBadge(Lucide.Folder, c.palette("amber")) }, trailing = { chevron() }, onClick = onFolder,
         )
-    }
-}
-
-/** One file, now: into a place, or handed to another app. `whole`: every record can be read. */
-@Composable
-private fun Once(ask: (() -> Unit) -> Unit, whole: Boolean, onMade: (Long) -> Unit) {
-    val app = LocalApp.current
-    val book = LocalBook.current
-    val activity = LocalActivity.current
-    val notices = LocalNotices.current
-    var busy by remember { mutableStateOf(false) }
-    val name = Backups.fileName(book.today)
-
-    /** Make the file and use it; it is finished also when this page is left meanwhile. */
-    fun make(use: suspend (File) -> Unit) {
-        if (busy) return
-        busy = true
-        app.scope.launch(Dispatchers.Main) {
-            try {
-                val (at, file) = withContext(Dispatchers.IO) {
-                    // Taken before the file is made: what is recorded in this very moment counts as changed since.
-                    val at = maxOf(System.currentTimeMillis(), app.repository.loaded().latestStamp())
-                    at to Files.make(app, name) { it.writeText(app.repository.backupText(BuildConfig.VERSION_NAME)) }
-                }
-                use(file)
-                onMade(at)
-            } catch (_: ActivityNotFoundException) {
-                notices.problem("No app on this phone can take this file.")
-            } catch (e: Exception) {
-                notices.problem("The backup couldn't be saved.", e.message)
-            } finally {
-                busy = false
-            }
-        }
-    }
-
-    val save = rememberLauncherForActivityResult(CreateFile) { uri ->
-        if (uri != null) {
-            make { made ->
-                withContext(Dispatchers.IO) {
-                    try {
-                        Files.save(app, uri, made.readBytes())
-                    } catch (e: Exception) {
-                        // An empty file by this name would look like a backup.
-                        runCatching { DocumentsContract.deleteDocument(app.contentResolver, uri) }
-                        throw e
-                    }
-                }
-                notices.show("Saved $name")
-            }
-        }
-    }
-
-    HCard {
-        CardTitle("Save or share a file once", "$name, with ${if (whole) "everything recorded up to now" else "everything that can still be read"}.")
-        Buttons {
-            HButton("Save a file", { ask { save.launch(name to Files.JSON) } }, kind = ButtonKind.SECONDARY, icon = Lucide.Download, compact = true, enabled = !busy)
-            HButton("Share", {
-                make { made ->
-                    app.lock.expectReturn()
-                    val intent = Files.shareIntent(app, made, Files.JSON)
-                    activity?.startActivity(intent) ?: app.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
-            }, kind = ButtonKind.SECONDARY, icon = Lucide.Share2, compact = true, enabled = !busy)
-        }
     }
 }
 
@@ -443,7 +383,7 @@ private fun Copies(copies: List<Backups.Copy>, onOpen: (Backups.Copy) -> Unit) {
             if (index > 0) Hairline(inset = 18.dp)
             HRow(
                 Words.day(copy.date, book.today),
-                subtitle = "As it was at ${Words.time(Dates.local(copy.savedAt).second)}",
+                subtitle = "As it was at ${clock(Dates.local(copy.savedAt).second)}", subtitleLines = 2,
                 trailing = { Icon(Lucide.ChevronRight, contentDescription = null, tint = Hisab.colors.textQuaternary, modifier = Modifier.size(18.dp)) },
                 onClick = { onOpen(copy) },
             )

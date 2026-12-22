@@ -50,6 +50,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -191,8 +192,10 @@ fun rememberPinCheck(entry: PinEntry, check: (String) -> Pin.Check, onRight: () 
     val state = remember(entry) {
         PinCheck(entry) { state ->
             state.busy = true
+            // Now: leaving Hisab in the meantime clears them.
+            val typed = entry.digits
             scope.launch {
-                val result = withContext(Dispatchers.Default) { look(entry.digits) }
+                val result = withContext(Dispatchers.Default) { look(typed) }
                 state.busy = false
                 state.left = (result as? Pin.Check.Incorrect)?.remaining
                 if (result == Pin.Check.Correct) {
@@ -366,6 +369,9 @@ private fun DigitKey(digit: Char, size: Dp, enabled: Boolean, onClick: () -> Uni
     ) { Text(digit.toString(), style = Hisab.type.title.copy(fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp), color = c.text) }
 }
 
+/** The keys of a number block, from 0 to 9: they mean the arrows while its NumLock is off, but nobody wants those here. */
+private val NUMBER_BLOCK = listOf(Key.NumPad0, Key.NumPad1, Key.NumPad2, Key.NumPad3, Key.NumPad4, Key.NumPad5, Key.NumPad6, Key.NumPad7, Key.NumPad8, Key.NumPad9)
+
 /** A keyboard — one that is plugged in, or a number block — types here as the keys on the screen do. */
 @Composable
 fun Modifier.pinKeyboard(entry: PinEntry, enabled: Boolean, onDone: () -> Unit): Modifier {
@@ -376,8 +382,8 @@ fun Modifier.pinKeyboard(entry: PinEntry, enabled: Boolean, onDone: () -> Unit):
     return this
         .focusRequester(focus)
         .onKeyEvent { event ->
-            val digit = Character.digit(event.utf16CodePoint, 10)
-            val ours = digit in 0..9 || event.key == Key.Backspace || event.key == Key.Enter || event.key == Key.NumPadEnter
+            val digit = NUMBER_BLOCK.indexOf(event.key).takeIf { it >= 0 } ?: Character.digit(event.utf16CodePoint, 10)
+            val ours = digit >= 0 || event.key == Key.Backspace || event.key == Key.Enter || event.key == Key.NumPadEnter
             if (ours && open && event.type == KeyEventType.KeyDown) {
                 when (event.key) {
                     Key.Backspace -> entry.delete()
@@ -390,12 +396,37 @@ fun Modifier.pinKeyboard(entry: PinEntry, enabled: Boolean, onDone: () -> Unit):
         .focusable()
 }
 
-/** The message, the dots and the keys, one above the other: how a PIN is asked for in a sheet. */
+/** A phone held sideways: too low for the keys under the words, but wide enough for them beside each other. */
 @Composable
-fun PinForm(entry: PinEntry, message: String, wrong: Boolean, done: String, onDone: () -> Unit, modifier: Modifier = Modifier, detail: String? = null, enabled: Boolean = true, busy: Boolean = false) {
-    Column(modifier.fillMaxWidth().pinKeyboard(entry, enabled && !busy, onDone), horizontalAlignment = Alignment.CenterHorizontally) {
+internal fun heldSideways(): Boolean {
+    val window = LocalWindowInfo.current.containerSize
+    return with(LocalDensity.current) { window.height.toDp() < 480.dp && window.width.toDp() >= 560.dp }
+}
+
+/** How a PIN is asked for in a sheet: the message, the dots and the keys, and `under` them what else there is to do. */
+@Composable
+fun PinForm(entry: PinEntry, message: String, wrong: Boolean, done: String, onDone: () -> Unit, detail: String? = null, enabled: Boolean = true, busy: Boolean = false, under: @Composable () -> Unit) {
+    val whole = Modifier.fillMaxWidth().pinKeyboard(entry, enabled && !busy, onDone)
+    val words: @Composable () -> Unit = {
         PinMessage(message, wrong, detail = detail)
-        PinDots(entry, Modifier.padding(top = 12.dp, bottom = 18.dp))
-        PinPad(entry, done, onDone, enabled = enabled, busy = busy, key = 64.dp)
+        PinDots(entry, Modifier.padding(top = 12.dp))
+    }
+    // As high at every step, so the keys don't jump between them.
+    val more: @Composable () -> Unit = { Box(Modifier.padding(top = 6.dp).heightIn(min = 48.dp), contentAlignment = Alignment.Center) { under() } }
+    if (heldSideways()) {
+        val height = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+        Row(whole, horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                words()
+                more()
+            }
+            PinPad(entry, done, onDone, enabled = enabled, busy = busy, key = ((height - 128.dp) / 4.42f).coerceIn(48.dp, 64.dp))
+        }
+    } else {
+        Column(whole, horizontalAlignment = Alignment.CenterHorizontally) {
+            words()
+            PinPad(entry, done, onDone, Modifier.padding(top = 18.dp), enabled = enabled, busy = busy, key = 64.dp)
+            more()
+        }
     }
 }

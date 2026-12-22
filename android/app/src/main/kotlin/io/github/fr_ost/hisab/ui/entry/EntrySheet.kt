@@ -1,6 +1,7 @@
 package io.github.fr_ost.hisab.ui.entry
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -200,7 +201,7 @@ private fun PasteInstead(unsaved: Boolean, onOpen: () -> Unit) {
     val c = Hisab.colors
     var asking by rememberSaveable { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().clip(Hisab.control).background(c.surfaceSubtle).clickable(role = Role.Button) { if (unsaved) asking = true else onOpen() }.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().clip(Hisab.control).background(c.surfaceSubtle).border(1.dp, c.border, Hisab.control).clickable(role = Role.Button) { if (unsaved) asking = true else onOpen() }.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Lucide.MessageSquareText, contentDescription = null, tint = c.textTertiary, modifier = Modifier.size(17.dp))

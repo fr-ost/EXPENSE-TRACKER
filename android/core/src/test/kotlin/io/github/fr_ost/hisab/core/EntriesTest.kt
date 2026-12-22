@@ -57,6 +57,9 @@ class EntriesTest {
         val saved = Edits.addTransaction(f.data, lunch.toInput(f.data), clock)
         assertEquals(Triple(tk("350.50"), "Lunch", ExpenseScope.PERSONAL), Triple(saved.amount, saved.description, saved.scope))
         assertEquals("15:30:00", saved.loggedTime)
+        // Opened to change it, the amounts stand as a person writes them, never "350.5".
+        assertEquals("350.50", EntryDraft.of(saved).amount)
+        assertEquals(listOf("1200", "0.05"), listOf(tk("1200"), tk("0.05")).map(EntryDraft::typed))
         // Opening it again gives the same entry back.
         assertEquals(saved, Edits.updateTransaction(f.data.withRecords(listOf(saved)), saved.id, EntryDraft.of(saved).toInput(f.data), clock))
     }
@@ -101,6 +104,10 @@ class EntriesTest {
         assertEquals(listOf("lunch"), ids(EntryFilter(query = "star lunch")))
         assertEquals(listOf("rent"), ids(EntryFilter(query = "1,250")))
         assertEquals(listOf("rent"), ids(EntryFilter(query = "৳1250.50")))
+        assertEquals(listOf("rent"), ids(EntryFilter(query = "−৳1,250.50")), "as the list shows it")
+        assertEquals(listOf("rent"), ids(EntryFilter(query = "-1250")))
+        for (written in listOf("৳ 1,250", "Tk 1,250.50", "tk. 1250", "Tk1250", "BDT 1,250.50 ভাড়া")) assertEquals(listOf("rent"), ids(EntryFilter(query = written)), written)
+        assertEquals(emptyList(), ids(EntryFilter(query = "tk")), "on its own it is a word like any other")
         assertEquals(listOf("rent"), ids(EntryFilter(query = "2026")))
         assertEquals(emptyList(), ids(EntryFilter(query = "1250.40")))
         assertEquals(listOf("move", "home", "rent"), ids(EntryFilter(query = "bkash")))
@@ -124,6 +131,19 @@ class EntriesTest {
 
         val home = f.data.transactions.first { it.id == "home" }
         assertEquals(-tk("2000") to tk("2000"), home.movement(cash) to home.movement(bkash))
+    }
+
+    @Test
+    fun anAdjustmentIsFoundByItsSize() {
+        val f = Fixture()
+        val cash = f.account("Cash", tk("10000"))
+        f.expense(cash, tk("120"), "2026-09-10")
+        f.add(Transaction("down", EntryType.ADJUSTMENT, -tk("320"), "2026-09-09", accountId = cash, createdAt = 1))
+        val entries = Entries(f.data)
+        fun ids(filter: EntryFilter) = entries.select(filter, Conversion.only("BDT")).map { it.id }
+        assertEquals(listOf("down"), ids(EntryFilter(query = "320")))
+        assertEquals(listOf("down"), ids(EntryFilter(min = tk("200"), max = tk("400"))))
+        assertEquals("down", ids(EntryFilter(sort = EntrySort.HIGHEST)).first())
     }
 
     @Test

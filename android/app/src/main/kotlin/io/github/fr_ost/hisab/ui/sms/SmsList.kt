@@ -239,12 +239,27 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
     /** Everything the list is worked out from, at one moment. */
     private class Seen(val book: Book, val waiting: List<WaitingSms>, val desk: Desk)
 
+    /**
+     * All of it as it is now. A message being dealt with goes from the
+     * phone's to the desk, and back when that is undone: seen while the desk
+     * stands still it is always in one of them, and the ledger is never older
+     * than what the desk says of it. So no card vanishes or says something
+     * else for a moment.
+     */
+    private fun look(book: () -> Book): Seen {
+        while (true) {
+            val before = desk.value
+            val seen = Seen(book(), repository.waiting.value, before)
+            if (desk.value === before) return seen
+        }
+    }
+
     private fun Seen.isPast() = repository.book.value !== book || repository.waiting.value !== waiting || this@SmsList.desk.value !== desk
 
     /** Work the list out again whenever the ledger, the waiting messages or the person's changes do; runs until it is cancelled. */
     suspend fun follow(): Nothing = withContext(work) {
         try {
-            combine(repository.book.filterNotNull(), repository.waiting, desk, ::Seen).conflate().collect(::show)
+            combine(repository.book.filterNotNull(), repository.waiting, desk) { book, _, _ -> book }.conflate().collect { show(look { repository.book.value ?: it }) }
             awaitCancellation()
         } finally {
             rest()
@@ -266,7 +281,7 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
         var shownAt = System.nanoTime()
         sources.forEachIndexed { index, source ->
             currentCoroutineContext().ensureActive()
-            cards += card(source, desk, ground)
+            cards += shownCard(source, desk, ground)
             if (System.nanoTime() - shownAt > STEP && index < sources.lastIndex) {
                 val rest = sources.subList(index + 1, sources.size).mapNotNull { before[it.key] }
                 shown.update { stateOf(cards + rest, desk, ground).copy(loaded = it.loaded, accounts = it.accounts, progress = Progress(index + 1, sources.size)) }
@@ -435,10 +450,11 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
 
     @Volatile private var recordedIds: Pair<LedgerData, Set<String>>? = null
 
-    /** Is what was made from it still in the ledger? Deleted on another page, the message is as it was before. */
-    private fun stands(done: Done): Boolean {
+    /** Is what was made from it still in the ledger (or in the `book` a card is made from)? Deleted on another page, the message is as it was before. */
+    private fun stands(done: Done, book: Book? = null): Boolean {
         val id = done.item.addedIds.firstOrNull() ?: return true
         val data = repository.data.value ?: return true
+        if (book?.entry(id) != null) return true
         val ids = recordedIds?.takeIf { it.first === data } ?: (data to data.transactions.filter { !it.deleted }.mapTo(HashSet()) { it.id }).also { recordedIds = it }
         return id in ids.second
     }
@@ -448,8 +464,18 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
 
     private val made = ConcurrentHashMap<String, Made>()
 
+    /**
+     * As the page shows it. While a message is being added or taken back its
+     * card stays as it was: the ledger may have its entry already, and it
+     * would look like one that was added long ago.
+     */
+    private fun shownCard(source: Source, desk: Desk, ground: Ground): ListedSms {
+        val before = if (source.key in desk.busy) made[source.key]?.card else null
+        return if (before == null) card(source, desk, ground) else if (before.busy) before else before.copy(busy = true)
+    }
+
     private fun card(source: Source, desk: Desk, ground: Ground): ListedSms {
-        val done = desk.done[source.key]?.takeIf(::stands)
+        val done = desk.done[source.key]?.takeIf { stands(it, ground.book) }
         val change = done?.change ?: desk.changes[source.key] ?: UNCHANGED
         val failure = desk.failures[source.key]?.takeIf { it.version == ground.version }
         val busy = source.key in desk.busy
@@ -475,8 +501,8 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
         val open = if (item.status == SmsStatus.DUPLICATE || balance) item.copy(status = SmsStatus.REVIEW) else item
         val choices = if (done == null) choices(open, change, balance, book) else emptyList()
         val unknown = SmsImport.missingAccount(open)
-        // Several accounts of that bank: none is missing, only which one it is.
-        val missing = unknown.takeUnless { it == SmsImport.Missing.OWN && choices.isNotEmpty() && item.parsed.provider != null }
+        // With accounts it may be about none is missing, only which one it is.
+        val missing = unknown.takeUnless { it == SmsImport.Missing.OWN && choices.isNotEmpty() }
         // Another account of a bank that Hisab knows, going by the digits in the message.
         val another = choices.isNotEmpty() && item.doubts.any { it.startsWith("It is about ") }
         // A card abroad is charged in another currency than its own.
@@ -505,11 +531,16 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
         )
     }
 
-    /** Does the offer to add the missing account say this already? */
-    private fun covered(remark: String, missing: SmsImport.Missing?) = when (missing) {
-        SmsImport.Missing.OWN -> remark == "Choose the account." || remark == "Choose an account." || remark.startsWith("Choose the account for ")
-        SmsImport.Missing.CASH -> remark.startsWith("Add a Cash account ") || remark.startsWith("Choose where the cash ") || remark == "Choose an account." || remark == "Choose the account the money went to."
-        null -> false
+    /** Does the card say this already: a choice that is still open, or the offer to add the missing account? */
+    private fun covered(remark: String, missing: SmsImport.Missing?): Boolean {
+        if (remark == "Choose a category." || remark == "Choose the account." || remark == "Choose an account.") return true
+        val cash = remark.startsWith("Add a Cash account ") || remark.startsWith("Choose where the cash ")
+        return when (missing) {
+            // First the message's own account, then the other side.
+            SmsImport.Missing.OWN -> cash || remark.startsWith("Choose the account for ")
+            SmsImport.Missing.CASH -> cash || remark == "Choose the account the money went to."
+            null -> false
+        }
     }
 
     private class Laid(val item: SmsItem, val form: EntryDraft, val complete: Boolean = false)
@@ -715,8 +746,8 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
 
     /** These messages as they stand, away from what the page shows. */
     private fun cards(keys: Set<String>, ground: Ground): List<ListedSms> {
-        val desk = desk.value
-        return sources(repository.waiting.value, desk).filter { it.key in keys }.map { card(it, desk, ground) }
+        val seen = look { ground.book }
+        return sources(seen.waiting, seen.desk).filter { it.key in keys }.map { card(it, seen.desk, ground) }
     }
 
     /** A balance a message only reports, or that wasn't recorded with its transaction, may be taken without a tap when it is plain whose it is. */
@@ -736,7 +767,6 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
             part(messages.count { it.status == SmsStatus.ADDED }, "added"),
             "${Words.count(balances, "balance")} updated".takeIf { balances > 0 },
             part(messages.count { it.status == SmsStatus.EXISTS }, "already added"),
-            part(messages.count { !it.finished && it.status != SmsStatus.READY }, "to check"),
             part(other, if (other == 1) "not a transaction" else "not transactions"),
             part(known, "already in the list"),
             "the rest didn't fit: paste it on its own".takeIf { cut },
@@ -762,7 +792,7 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
         var claimed = emptySet<String>()
         val waiting = repository.waiting.value.associateBy { it.fingerprint }
         desk.update { d ->
-            claimed = keys.filterTo(LinkedHashSet()) { key -> key !in d.busy && d.done[key]?.let(::stands) != true }
+            claimed = keys.filterTo(LinkedHashSet()) { key -> key !in d.busy && d.done[key]?.let { stands(it) } != true }
             d.copy(busy = d.busy + claimed, done = d.done - claimed, held = d.held + claimed.mapNotNull { key -> waiting[key]?.let { key to it } })
         }
         return claimed
@@ -777,10 +807,10 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
         if (mine.isEmpty()) return tally
         try {
             val ground = groundOf(repository.book.filterNotNull().first())
-            val desk = desk.value
+            val seen = look { ground.book }
             // The newest first, so its balance is the one from now on and the others stay history at their own moment;
             // of two from the same moment the later one last, as it was sent.
-            val messages = sources(repository.waiting.value, desk).filter { it.key in mine }.map { it to card(it, desk, ground) }
+            val messages = sources(seen.waiting, seen.desk).filter { it.key in mine }.map { it to card(it, seen.desk, ground) }
                 .sortedWith(compareByDescending<Pair<Source, ListedSms>> { (_, card) -> card.item.draft.let { "${it.date} ${it.time ?: "24:00"}" } }.thenBy { (source, _) -> source.from?.receivedAt ?: 0L }.thenBy { (source, _) -> source.place })
             messages.forEachIndexed { index, (source, card) ->
                 if (messages.size > 1) bulk.value = Progress(index, messages.size)
@@ -898,6 +928,8 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
                 is Outcome.Done -> {
                     // On a full phone they aren't kept for the next time, but they are on the list now.
                     kept { repository.bringBack(mine.mapNotNull { it.source.from }) }
+                    // Read against the ledger as it was, their cards would say "Already added" for a moment.
+                    withTimeoutOrNull(10_000) { repository.book.first { it?.all === repository.data.value } }
                     desk.update { d ->
                         d.copy(
                             done = d.done - keys,
@@ -939,7 +971,9 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
 
     /** Take what is dealt with off the list, all of it or one message: added, already added, and not a transaction. */
     suspend fun clearFinished(only: String? = null): Told? = withContext(work) {
-        val finished = state.value.messages.filter { it.finished && !it.busy && (only == null || it.key == only) }
+        // The list may be a moment behind: what is being added or taken back right now is known at the desk.
+        val busy = desk.value.busy
+        val finished = state.value.messages.filter { it.finished && it.key !in busy && (only == null || it.key == only) }
         val waiting = repository.waiting.value.mapTo(HashSet()) { it.fingerprint }
         if (!kept { repository.dealtWith(finished.filter { it.key in waiting }.map { it.item.text }) }) return@withContext Told(NOT_KEPT, kind = NoticeKind.PROBLEM)
         desk.update { it.without(finished.mapTo(HashSet()) { card -> card.key }).copy(result = if (only == null) null else it.result) }
@@ -1008,7 +1042,7 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
 
     /**
      * An account was made in the account sheet, for this message or for none.
-     * If its name doesn't tell Hisab that it is the message's (or with
+     * If its name doesn't tell for certain that it is the message's (or with
      * `other`, the other side of its transfer), the person's having made it
      * there does.
      */
@@ -1018,7 +1052,7 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
         when {
             message == null -> Unit
             other -> if (message.otherId != accountId) pickOther(message, accountId)
-            else -> if (message.ownId != accountId) pickAccount(message, accountId)
+            else -> if (message.ownId != accountId || !message.item.ownMatched) pickAccount(message, accountId)
         }
         tell(settleWanting(accountId))
     }

@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -220,7 +221,8 @@ fun takeBack(app: HisabApplication, notices: Notices, done: (Boolean) -> Unit = 
 /** The last restore was one taken back: what is kept now is what that restore had put here. */
 fun wasTakenBack(app: HisabApplication): Boolean = app.backups.restoredAt.value?.let { app.preferences.recall(TAKEN_BACK) in listOf(it.toString(), NOW) } == true
 
-private fun nameOf(context: Context, uri: Uri): String? = runCatching {
+/** What a file is called in the app that keeps it. */
+fun nameOf(context: Context, uri: Uri): String? = runCatching {
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
 }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/')
 
@@ -349,7 +351,7 @@ private fun Look(contents: Contents, emptyHere: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (day != null) {
             Column {
-                Text("Made ${Words.long(day).substringAfter(", ")}${made?.second?.let { ", ${Words.time(it)}" }.orEmpty()}", style = Hisab.type.bodyStrong, color = c.text)
+                Text("Made ${Words.long(day).substringAfter(", ")}${made?.second?.let { ", ${clock(it)}" }.orEmpty()}", style = Hisab.type.bodyStrong, color = c.text)
                 ago(day, book.today)?.let { Text(it.replaceFirstChar(Char::uppercase), style = Hisab.type.small, color = c.textTertiary) }
             }
         }
@@ -386,17 +388,24 @@ private fun Compare(contents: Contents, emptyHere: Boolean) {
         if (there.balanceUpdates + here.balanceUpdates > 0) add(Triple("Balance updates", there.balanceUpdates.toString(), here.balanceUpdates.toString()))
         if (there.exchangeRates + here.exchangeRates > 0) add(Triple("Exchange rates", there.exchangeRates.toString(), here.exchangeRates.toString()))
     }
+    // With large letters what a line is about stands above its figures.
+    val stacked = LocalDensity.current.fontScale > 1.4f
     Column(Modifier.framed().padding(horizontal = 16.dp, vertical = 6.dp)) {
         @Composable
         fun Line(label: String, first: String, second: String, head: Boolean = false) {
-            Row(
+            val about: @Composable (Modifier) -> Unit = { Text(label, style = Hisab.type.body, color = c.textSecondary, modifier = it) }
+            val side = if (stacked) TextAlign.Start else TextAlign.End
+            Column(
                 Modifier.fillMaxWidth().heightIn(min = 38.dp).padding(vertical = 5.dp)
                     .semantics(mergeDescendants = true) { if (!head) contentDescription = "$label: $first in the backup" + if (emptyHere) "" else ", $second here now" },
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.Center,
             ) {
-                Text(label, style = if (head) Hisab.type.small else Hisab.type.body, color = if (head) c.textTertiary else c.textSecondary, modifier = Modifier.weight(1f))
-                Text(first, style = if (head) Hisab.type.smallStrong else Hisab.type.amount, color = c.text, textAlign = TextAlign.End, modifier = Modifier.weight(0.72f))
-                if (!emptyHere) Text(second, style = if (head) Hisab.type.small else Hisab.type.amount, color = c.textTertiary, textAlign = TextAlign.End, modifier = Modifier.weight(0.72f))
+                if (stacked && !head) about(Modifier)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!stacked) about(Modifier.weight(1f))
+                    Text(first, style = if (head) Hisab.type.smallStrong else Hisab.type.amount, color = c.text, textAlign = side, modifier = Modifier.weight(0.72f))
+                    if (!emptyHere) Text(second, style = if (head) Hisab.type.small else Hisab.type.amount, color = c.textTertiary, textAlign = side, modifier = Modifier.weight(0.72f))
+                }
             }
         }
         Line("", "In the backup", "Here now", head = true)
@@ -447,7 +456,7 @@ private fun Balances(contents: Contents) {
 private fun Differences(backup: Backup.Read.Ok) {
     val c = Hisab.colors
     val book = LocalBook.current
-    Column(Modifier.framed().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().framed().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Lucide.TriangleAlert, contentDescription = null, tint = c.warningText, modifier = Modifier.size(16.dp))
             Text("These balances differ from the ones written in the backup", style = Hisab.type.smallStrong, color = c.warningText, modifier = Modifier.padding(start = 8.dp))

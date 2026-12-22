@@ -227,7 +227,7 @@ private fun Headline(view: ReportView) {
                 rate?.let(Money::percent) ?: "—",
                 before?.let { Change.ofRate(rate, it.summary.savingsRate, it) },
                 color = if (rate != null && rate < 0) c.negativeText else c.text,
-                note = if (rate == null) "No income ${if (view.report.period is ReportPeriod.Month) "this month" else "this year"}" else null,
+                note = if (rate == null) "No income" else null,
             )
         },
     )

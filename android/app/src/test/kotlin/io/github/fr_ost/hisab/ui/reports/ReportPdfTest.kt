@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PointF
 import android.graphics.RectF
 import androidx.test.core.app.ApplicationProvider
 import io.github.fr_ost.hisab.core.Dates
@@ -13,11 +14,13 @@ import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.ReportPeriod
 import io.github.fr_ost.hisab.data.Book
 import java.io.File
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** The report on paper: drawn on a picture instead of a PDF, by the same code. */
 @RunWith(RobolectricTestRunner::class)
@@ -29,16 +32,38 @@ class ReportPdfTest {
     private class Word(val text: String, val box: RectF)
 
     /** A picture's canvas that also remembers which words were written where. */
-    private class Page(bitmap: Bitmap, private val scale: Float) : Canvas(bitmap) {
+    private class Page(bitmap: Bitmap, scale: Float) : Canvas(bitmap) {
         val words = mutableListOf<Word>()
+        // Where running text starts: the only thing that is moved into its place.
+        private var start = PointF()
 
         init {
             drawColor(Color.WHITE)
             scale(scale, scale)
         }
 
+        override fun translate(dx: Float, dy: Float) {
+            super.translate(dx, dy)
+            start = PointF(dx, dy)
+        }
+
+        override fun restoreToCount(saveCount: Int) {
+            super.restoreToCount(saveCount)
+            start = PointF()
+        }
+
         override fun drawText(text: String, x: Float, y: Float, paint: Paint) {
             super.drawText(text, x, y, paint)
+            remember(text, x, y, paint)
+        }
+
+        /** A line of running text. */
+        override fun drawText(text: CharSequence, start: Int, end: Int, x: Float, y: Float, paint: Paint) {
+            super.drawText(text, start, end, x, y, paint)
+            remember(text.substring(start, end).trimEnd(), this.start.x + x, this.start.y + y, paint)
+        }
+
+        private fun remember(text: String, x: Float, y: Float, paint: Paint) {
             val width = paint.measureText(text)
             val left = when (paint.textAlign) {
                 Paint.Align.RIGHT -> x - width
@@ -56,7 +81,7 @@ class ReportPdfTest {
             val bitmap = Bitmap.createBitmap((ReportPdf.WIDTH * scale).toInt(), (ReportPdf.HEIGHT * scale).toInt(), Bitmap.Config.ARGB_8888)
             val page = Page(bitmap, scale)
             pdf.draw(index, page)
-            System.getenv("HISAB_SHOTS")?.let { dir -> File(dir, "pdf-$name-${index + 1}.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+            System.getenv("HISAB_SHOTS")?.let { dir -> File(File(dir).apply { mkdirs() }, "pdf-$name-${index + 1}.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } }
             page
         }
     }
@@ -86,6 +111,20 @@ class ReportPdfTest {
         val pages = draw("empty", Demo.ledger(today, System.currentTimeMillis()), ReportPeriod.Month(Dates.shiftMonth(month, -30)))
         check(pages)
         assertEquals(1, pages.size)
+    }
+
+    @Test
+    @Config(qualifiers = "bn-rBD")
+    fun aPhoneInBanglaWritesTheSameDigits() {
+        assertEquals("bn", Locale.getDefault().language)
+        val data = Demo.ledger(today, System.currentTimeMillis())
+        listOf(ReportPeriod.Month(Dates.shiftMonth(month, -1)), ReportPeriod.Year(month.take(4).toInt())).forEach { period ->
+            val pages = draw("bangla-${period.key.length}", data, period)
+            check(pages)
+            val words = pages.flatMap { page -> page.words.map { it.text } }
+            assertTrue("$words", words.any { "Generated" in it })
+            assertEquals(emptyList<String>(), words.filter { word -> word.any { it in '০'..'৯' } })
+        }
     }
 
     @Test

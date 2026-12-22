@@ -32,13 +32,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.fr_ost.hisab.core.ACCOUNT_ORDER
 import io.github.fr_ost.hisab.core.Account
 import io.github.fr_ost.hisab.core.AccountSummary
 import io.github.fr_ost.hisab.core.AccountType
 import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.Synced
 import io.github.fr_ost.hisab.core.Words
-import io.github.fr_ost.hisab.core.ACCOUNT_ORDER
 import io.github.fr_ost.hisab.core.defaultColor
 import io.github.fr_ost.hisab.ui.AccountBadge
 import io.github.fr_ost.hisab.ui.LocalBook
@@ -47,12 +47,13 @@ import io.github.fr_ost.hisab.ui.LocalNav
 import io.github.fr_ost.hisab.ui.Page
 import io.github.fr_ost.hisab.ui.Screen
 import io.github.fr_ost.hisab.ui.Sheet
+import io.github.fr_ost.hisab.ui.TotalBalance
 import io.github.fr_ost.hisab.ui.hint
 import io.github.fr_ost.hisab.ui.iconKey
 import io.github.fr_ost.hisab.ui.icons.Lucide
+import io.github.fr_ost.hisab.ui.kit.BarAction
 import io.github.fr_ost.hisab.ui.kit.EmptyState
 import io.github.fr_ost.hisab.ui.kit.GroupTitle
-import io.github.fr_ost.hisab.ui.kit.HButton
 import io.github.fr_ost.hisab.ui.kit.HIconButton
 import io.github.fr_ost.hisab.ui.kit.HRow
 import io.github.fr_ost.hisab.ui.kit.IconBadge
@@ -74,13 +75,13 @@ fun AccountsScreen() {
 
     Page(
         "Accounts",
-        actions = { if (book.accounts.isNotEmpty()) HButton("New account", { nav.open(Sheet.NewAccount()) }, icon = Lucide.Plus, compact = true) },
+        actions = { if (book.accounts.isNotEmpty()) BarAction("New account", { nav.open(Sheet.NewAccount()) }) },
     ) {
         if (book.accounts.isEmpty()) {
             item(key = "first") { FirstAccount() }
             return@Page
         }
-        item(key = "total") { TotalBalance(Modifier.padding(horizontal = 2.dp, vertical = 4.dp)) }
+        item(key = "total") { TotalBalance(Modifier.padding(vertical = 4.dp)) }
         if (active.isEmpty()) {
             item(key = "none") { EmptyState(Lucide.Wallet, "No active accounts", "Add one, or open an inactive one below and make it active again.") }
         } else {

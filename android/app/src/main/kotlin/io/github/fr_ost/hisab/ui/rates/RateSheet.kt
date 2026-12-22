@@ -21,7 +21,6 @@ import io.github.fr_ost.hisab.core.Words
 import io.github.fr_ost.hisab.ui.LocalBook
 import io.github.fr_ost.hisab.ui.LocalChanges
 import io.github.fr_ost.hisab.ui.accounts.rememberProblems
-import io.github.fr_ost.hisab.ui.accounts.rateWords
 import io.github.fr_ost.hisab.ui.currencyName
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
@@ -30,6 +29,7 @@ import io.github.fr_ost.hisab.ui.kit.HIconButton
 import io.github.fr_ost.hisab.ui.kit.HSheet
 import io.github.fr_ost.hisab.ui.kit.Note
 import io.github.fr_ost.hisab.ui.kit.TextInput
+import io.github.fr_ost.hisab.ui.rateWords
 import io.github.fr_ost.hisab.ui.theme.Hisab
 
 /**

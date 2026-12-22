@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +25,8 @@ import androidx.core.content.UnusedAppRestrictionsConstants
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.fr_ost.hisab.phone.PhoneMaker
 import io.github.fr_ost.hisab.ui.LocalApp
+import io.github.fr_ost.hisab.ui.icons.Lucide
+import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.HButton
 import io.github.fr_ost.hisab.ui.kit.HCard
 import io.github.fr_ost.hisab.ui.kit.HSheet
@@ -38,30 +40,45 @@ import io.github.fr_ost.hisab.ui.theme.Hisab
  */
 @Composable
 fun BackgroundHelpSheet(onClose: () -> Unit) {
-    val c = Hisab.colors
-    val context = LocalContext.current
-    val maker = remember { PhoneMaker.here ?: PhoneMaker.other }
     HSheet(
         "Let Hisab run in the background",
         onClose,
         subtitle = "Some phones stop apps that aren't open. Bank SMS are then added only when you open Hisab: nothing is lost, but it comes late.",
-        footer = { HButton("Open the setting", { maker.open(context) }, Modifier.weight(1f)) },
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(if (maker === PhoneMaker.other) "On this phone" else "On ${maker.name} phones", style = Hisab.type.bodyStrong, color = c.text)
-            maker.steps.forEachIndexed { index, step ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.size(24.dp).background(c.surfaceMuted, CircleShape), contentAlignment = Alignment.Center) {
-                        Text("${index + 1}", style = Hisab.type.label, color = c.textSecondary)
-                    }
-                    Text(step, style = Hisab.type.body, color = c.textSecondary, modifier = Modifier.weight(1f).padding(top = 1.dp))
+        footer = { OpenBackgroundSetting(Modifier.weight(1f)) },
+    ) { BackgroundSteps() }
+}
+
+/** To the setting this maker keeps it in. With that seen to, what came late before says nothing any more. */
+@Composable
+internal fun OpenBackgroundSetting(modifier: Modifier = Modifier, kind: ButtonKind = ButtonKind.PRIMARY) {
+    val app = LocalApp.current
+    val context = LocalContext.current
+    HButton("Open the setting", {
+        thisPhone.open(context)
+        app.preferences.lateSms.value = 0
+    }, modifier, kind = kind, icon = Lucide.ExternalLink)
+}
+
+/** Where this maker's phones let an app run while it isn't open. */
+@Composable
+internal fun BackgroundSteps() {
+    val c = Hisab.colors
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text(if (thisPhone === PhoneMaker.other) "On this phone" else "On ${thisPhone.name} phones", style = Hisab.type.bodyStrong, color = c.text)
+        thisPhone.steps.forEachIndexed { index, step ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.sizeIn(minWidth = 24.dp, minHeight = 24.dp).background(c.surfaceMuted, CircleShape), contentAlignment = Alignment.Center) {
+                    Text("${index + 1}", style = Hisab.type.label, color = c.textSecondary)
                 }
+                Text(step, style = Hisab.type.body, color = c.textSecondary, modifier = Modifier.weight(1f).padding(top = 1.dp))
             }
-            Text("The names differ a little from one version to another.", style = Hisab.type.small, color = c.textTertiary)
-            UnusedApps()
         }
+        Text("The names differ a little from one version to another.", style = Hisab.type.small, color = c.textTertiary)
+        UnusedApps()
     }
 }
+
+private val thisPhone get() = PhoneMaker.here ?: PhoneMaker.other
 
 /** Android 11 and later (and older ones with Google Play): "Pause app activity if unused" also takes back the SMS permission. */
 @Composable

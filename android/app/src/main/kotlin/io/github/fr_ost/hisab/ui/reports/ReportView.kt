@@ -58,14 +58,13 @@ class ReportView private constructor(
         fun of(book: Book, period: ReportPeriod): ReportView {
             val fx = book.fx
             val report = Report.build(book.analytics, period, fx, book.today)
-            val until = reach(book, period)
             val s = report.summary
 
             // Days before the first entry, and days still to come, say nothing about an average.
             val began = book.entries.newest.lastOrNull()?.date ?: book.today
             val gone = report.daily.filter { it.first >= began && it.first <= book.today }
             val over = report.months.filter { it.month >= Dates.monthOf(began) && Dates.monthEnd(it.month) <= book.today }
-            val before = Before.of(book.analytics, period, until, began, fx)
+            val before = Before.of(book, period)
             val spent = report.daily.filter { it.second > 0 }
             val within = book.live.transactions.filter { it.date in period.from..period.to && it.isSpending }
             fun worth(t: Transaction): Long? = book.account(t.accountId)?.let { fx.convert(t.amount, it.currency) }
@@ -97,10 +96,6 @@ class ReportView private constructor(
 
         /** Categories in each of Personal and Family that are named; the rest is one line. */
         private const val TOP_CATEGORIES = 4
-
-        /** The last day a period has anything to say about: its end, or today (or the last entry dated ahead) while it isn't over. */
-        private fun reach(book: Book, period: ReportPeriod): String =
-            if (period.to <= book.today) period.to else book.analytics.dates(period.from, period.to).fold(Dates.max(book.today, period.from), Dates::max)
 
         private fun countIncome(book: Book, period: ReportPeriod, fx: Conversion): Int = book.live.transactions.count { t ->
             t.type == EntryType.INCOME && t.date in period.from..period.to && book.account(t.accountId)?.let { fx.convert(t.amount, it.currency) } != null
@@ -135,8 +130,8 @@ class Before(
     val spending: Map<String, Long>,
     val income: Map<String, Long>,
 ) {
-    /** The dates compared with and what they are called ("Nov", "1–22 Nov", "2025", "2025 to 22 Dec"); `whole` is all of the period, not just its first days. */
-    data class Span(val from: String, val to: String, val name: String, val whole: Boolean) {
+    /** The dates compared with, what they are called ("Nov", "1–22 Nov", "2025", "2025 to 22 Dec"), and how to say that there was nothing ("in Nov", "by 22 Nov"). */
+    data class Span(val from: String, val to: String, val name: String, val without: String = "in $name") {
         companion object {
             /** What comes before a period that has run until a day. */
             fun of(period: ReportPeriod, until: String): Span = when (period) {
@@ -146,18 +141,18 @@ class Before(
                     val end = Dates.monthEnd(month)
                     val same = "$month-${until.takeLast(2)}"
                     when {
-                        until >= period.to || same >= end -> Span(start, end, Words.monthName(month), whole = true)
-                        same == start -> Span(start, same, day(same), whole = false)
-                        else -> Span(start, same, "1–${day(same)}", whole = false)
+                        until >= period.to || same >= end -> Span(start, end, Words.monthName(month))
+                        same == start -> Span(start, same, day(same), "on ${day(same)}")
+                        else -> Span(start, same, "1–${day(same)}", "by ${day(same)}")
                     }
                 }
                 is ReportPeriod.Year -> {
                     val start = Dates.of(period.year - 1, 1, 1)
                     if (until >= period.to) {
-                        Span(start, Dates.of(period.year - 1, 12, 31), "${period.year - 1}", whole = true)
+                        Span(start, Dates.of(period.year - 1, 12, 31), "${period.year - 1}")
                     } else {
                         val same = Dates.addYears(until, -1)
-                        Span(start, same, "${period.year - 1} to ${day(same)}", whole = false)
+                        Span(start, same, "${period.year - 1} to ${day(same)}", "by ${day(same)} ${period.year - 1}")
                     }
                 }
             }
@@ -168,6 +163,12 @@ class Before(
     }
 
     companion object {
+        fun of(book: Book, period: ReportPeriod): Before? = of(book.analytics, period, reach(book, period), book.entries.newest.lastOrNull()?.date ?: book.today, book.fx)
+
+        /** The last day a period has anything to say about: its end, or today (or the last entry dated ahead) while it isn't over. */
+        private fun reach(book: Book, period: ReportPeriod): String =
+            if (period.to <= book.today) period.to else book.analytics.dates(period.from, period.to).fold(Dates.max(book.today, period.from), Dates::max)
+
         /** `began` is the day of the ledger's first entry: against a month it only knows the end of, everything would be "up 900%". */
         fun of(analytics: Analytics, period: ReportPeriod, until: String, began: String, fx: Conversion): Before? {
             val span = Span.of(period, until)
@@ -189,7 +190,7 @@ sealed interface Change {
 
     companion object {
         fun of(now: Long, then: Long, before: Before): Change {
-            if (then == 0L) return Said(if (before.span.whole) "Nothing in ${before.span.name}" else "Nothing ${before.span.name}", "Nothing then")
+            if (then == 0L) return Said("Nothing ${before.span.without}", "Nothing then")
             return moved(Money.percentOf(now - then, abs(then)) ?: 0.0, "%", now == then, before)
         }
 
@@ -197,8 +198,20 @@ sealed interface Change {
         fun ofRate(now: Double?, then: Double?, before: Before): Change? = if (now == null || then == null) null else moved(now - then, " pts", now == then, before)
 
         private fun moved(by: Double, unit: String, same: Boolean, before: Before): Change {
-            if (same || abs(by) < 0.05) return Said("Same as ${before.span.name}", "Same")
-            return Moved(by > 0, Money.percent(abs(by), if (abs(by) >= 100) 0 else 1).removeSuffix("%") + unit, "vs ${before.span.name}")
+            val size = if (same) null else sizeOfChange(by)
+            return if (size == null) Said("Same as ${before.span.name}", "Same") else Moved(by > 0, size + unit, "vs ${before.span.name}")
         }
+    }
+}
+
+/** How large a change of so many percent or points is, in words: "29.4", "50", "345"; null when there is hardly any. */
+internal fun sizeOfChange(by: Double): String? {
+    val size = abs(by)
+    return when {
+        size < 0.05 -> null
+        // After next to nothing the exact number only looks like a mistake.
+        size >= 1000 -> "over 999"
+        // From 100 on the decimal says nothing.
+        else -> Money.percent(size, if (size >= 99.95) 0 else 1).removeSuffix("%")
     }
 }

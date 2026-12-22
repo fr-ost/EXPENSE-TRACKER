@@ -28,6 +28,7 @@ import io.github.fr_ost.hisab.core.Settings
 import io.github.fr_ost.hisab.core.Words
 import io.github.fr_ost.hisab.data.Book
 import io.github.fr_ost.hisab.ui.ScreenTest
+import java.util.Locale
 import kotlin.system.measureTimeMillis
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -68,6 +69,11 @@ class ReportsScreenTest : ScreenTest() {
 
     private fun periodIs(name: String) = rule.onAllNodes(hasText(name) and hasClickAction()).onFirst().assertExists()
 
+    private fun toTop() {
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Reports"))
+        rule.waitForIdle()
+    }
+
     private fun previous(times: Int = 1) = repeat(times) {
         find("Previous ", exact = false).performClick()
         rule.waitForIdle()
@@ -80,9 +86,20 @@ class ReportsScreenTest : ScreenTest() {
         start()
         open()
         shoot("page-month")
-        val view = ReportView.of(book, ReportPeriod.Month(month))
+        // On the first days of a month there is little in it; the one before is whole.
+        figuresAreTheReports(ReportPeriod.Month(month))
+        toTop()
+        previous()
+        val before = ReportPeriod.Month(Dates.shiftMonth(month, -1))
+        ready(before)
+        figuresAreTheReports(before, pictures = true)
+    }
+
+    private fun figuresAreTheReports(period: ReportPeriod, pictures: Boolean = false) {
+        val view = ReportView.of(book, period)
         val report = view.report
         val s = report.summary
+        if (report.isEmpty) return assertTrue(shows("Nothing recorded in ${report.label}"))
         row("Income", book.money(s.income))
         row("Spending", book.money(s.expenses))
         row("Saved", book.money(s.netSavings))
@@ -90,13 +107,13 @@ class ReportsScreenTest : ScreenTest() {
         row("Opening balance", book.money(report.statement.opening))
         report.statement.changes.forEach { row(it.kind.title, book.money(it.amount, sign = Money.Sign.ALWAYS)) }
         row("Closing balance", book.money(report.statement.closing))
-        shoot("page-month-statement")
-        view.scopes.forEach { row(Words.scope(it.scope), book.money(it.total), Words.count(it.count, "transaction")) }
+        if (pictures) shoot("page-month-statement")
+        if (s.expenses > 0) view.scopes.forEach { row(Words.scope(it.scope), book.money(it.total), if (it.count == 0) "Nothing spent" else Words.count(it.count, "transaction")) }
         view.spending.forEach { row(it.category!!.name, book.money(it.total), Money.percent(it.share), Words.count(it.count, "transaction")) }
-        shoot("page-month-categories")
+        if (pictures) shoot("page-month-categories")
         view.income.forEach { row(it.category!!.name, book.money(it.total), Money.percent(it.share)) }
         report.accounts.forEach { row(it.account.name, book.money(it.closing, it.account.currency), if (it.inflow == 0L && it.outflow == 0L) "nothing in or out" else "in ${book.money(it.inflow, it.account.currency)}") }
-        shoot("page-month-accounts")
+        if (pictures) shoot("page-month-accounts")
     }
 
     @Test
@@ -132,6 +149,26 @@ class ReportsScreenTest : ScreenTest() {
     // ---- Which period --------------------------------------------------------------
 
     @Test
+    fun aPhoneInBanglaShowsTheSameDigits() {
+        start(size = "bn-rBD-w392dp-h9000dp")
+        assertEquals("bn", Locale.getDefault().language)
+        open()
+        digitsAreTheAppsOwn()
+        tap("Year")
+        ready(ReportPeriod.Year(month.take(4).toInt()))
+        digitsAreTheAppsOwn()
+    }
+
+    /** In nothing the page shows or says aloud has Android written a number its own way. */
+    private fun digitsAreTheAppsOwn() {
+        val words = rule.onAllNodes(SemanticsMatcher("anything") { true }).fetchSemanticsNodes().flatMap { node ->
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+        }
+        assertTrue("$words", words.any { book.money(ReportView.of(book, ReportPeriod.Month(month)).report.statement.closing) in it })
+        assertEquals(emptyList<String>(), words.filter { word -> word.any { it in '০'..'৯' } })
+    }
+
+    @Test
     fun monthAndYearKeepTheirPlace() {
         start()
         open()
@@ -156,7 +193,7 @@ class ReportsScreenTest : ScreenTest() {
         rule.waitUntil(5_000) { !shows("Highest day") }
         back()
         rule.waitUntil(20_000) { shows("Highest day") }
-        row("Statement", )
+        row("Statement")
         assertTrue(shows(Words.month(then)))
     }
 
@@ -238,7 +275,7 @@ class ReportsScreenTest : ScreenTest() {
         open()
         shoot("page-small")
         nothingIsCut()
-        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Reports"))
+        toTop()
         tap("Year")
         nothingIsCut()
         shoot("page-small-end")
@@ -261,7 +298,7 @@ class ReportsScreenTest : ScreenTest() {
         row("Statement")
         val time = measureTimeMillis {
             repeat(12) { back ->
-                rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Reports"))
+                toTop()
                 previous()
                 // The last report stays until the next is there: the page is never empty in between.
                 assertTrue(shows("Savings rate"))

@@ -7,7 +7,7 @@
  *   node scripts/generate-play-graphics.mjs [folder with the app's pictures]
  *
  * The app's pictures ("store-overview.png", 1080 × 1920) are taken by
- * android/tools/phone.py on an emulated phone, with invented data.
+ * android/tools/walkthrough.py on an emulated phone, with invented data.
  *
  * Play's rules: the icon is a full square (Play rounds it), 512 × 512, 32-bit
  * PNG; the graphic is 1024 × 500 without transparency, readable when small,

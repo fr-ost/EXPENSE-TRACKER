@@ -5,7 +5,9 @@ import android.database.sqlite.SQLiteDatabase
 import io.github.fr_ost.hisab.AppLock
 import io.github.fr_ost.hisab.core.Account
 import io.github.fr_ost.hisab.core.AccountType
+import io.github.fr_ost.hisab.core.Backup
 import io.github.fr_ost.hisab.core.Budget
+import io.github.fr_ost.hisab.core.Category
 import io.github.fr_ost.hisab.core.Checkpoint
 import io.github.fr_ost.hisab.core.CheckpointSource
 import io.github.fr_ost.hisab.core.Dates
@@ -63,7 +65,7 @@ class UpgradeTest : PhoneTest() {
         fun row(record: Synced): Pair<String, String> = when (record) {
             is Settings -> "settings" to json.encodeToString(Settings.serializer(), record)
             is Account -> "account" to json.encodeToString(Account.serializer(), record)
-            is io.github.fr_ost.hisab.core.Category -> "category" to json.encodeToString(io.github.fr_ost.hisab.core.Category.serializer(), record)
+            is Category -> "category" to json.encodeToString(Category.serializer(), record)
             is Transaction -> "transaction" to json.encodeToString(Transaction.serializer(), record)
             is Checkpoint -> "checkpoint" to json.encodeToString(Checkpoint.serializer(), record)
             is Budget -> "budget" to json.encodeToString(Budget.serializer(), record)
@@ -148,7 +150,7 @@ class UpgradeTest : PhoneTest() {
         until("the minutes of the old version") { app.lock.delay.value == 0 }
         // In a backup 0 means "never", as on the website: the nearest it knows is a minute.
         until("the ledger's own minutes") { app.repository.data.value!!.settings.autoLockMinutes == 1 }
-        assertTrue("\"autoLockMinutes\": 1," in app.repository.backupText("test"))
+        assertEquals(1, (Backup.read(app.repository.backupText("test")) as Backup.Read.Ok).data.settings.autoLockMinutes)
         assertEquals(AppLock.Method.DEVICE, AppLock(app).method)
         assertEquals(0, AppLock(app).delay.value)
     }

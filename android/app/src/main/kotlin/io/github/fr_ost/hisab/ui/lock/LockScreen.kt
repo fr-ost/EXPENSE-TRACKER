@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +44,7 @@ import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.Gap
 import io.github.fr_ost.hisab.ui.kit.HButton
+import io.github.fr_ost.hisab.ui.kit.LocalNotices
 import io.github.fr_ost.hisab.ui.kit.Note
 import io.github.fr_ost.hisab.ui.kit.NoteTone
 import io.github.fr_ost.hisab.ui.kit.TextLink
@@ -52,7 +54,10 @@ import io.github.fr_ost.hisab.ui.theme.Hisab
 @Composable
 fun LockScreen() {
     val app = LocalApp.current
+    val notices = LocalNotices.current
     val method by app.lock.methods.collectAsStateWithLifecycle()
+    // What was just said in there isn't for whoever holds the phone now, and nor is its Undo.
+    LaunchedEffect(notices.current) { notices.current?.let(notices::dismiss) }
     when (method) {
         AppLock.Method.PIN -> PinLock(app)
         AppLock.Method.DEVICE -> DeviceLock(app)
@@ -65,6 +70,10 @@ private fun PinLock(app: HisabApplication) {
     val entry = rememberPinEntry("unlock")
     val check = rememberPinCheck(entry, { pin -> app.lock.unlock(pin).also { if (it == Pin.Check.Correct) rememberScreenLock(app) } }, onRight = {})
     var forgotten by rememberSaveable { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        missesScreenLock(app)
+        onPauseOrDispose { }
+    }
     LockFrame(
         Modifier.pinKeyboard(entry, !check.waiting && !check.busy, check::submit),
         words = {
@@ -74,7 +83,7 @@ private fun PinLock(app: HisabApplication) {
         keys = { size -> PinPad(entry, "Unlock", check::submit, enabled = !check.waiting, busy = check.busy, key = size) },
         under = { TextLink("Forgot your PIN?", { forgotten = true }, Modifier.padding(top = 10.dp)) },
     )
-    if (forgotten) ForgottenPin(onClose = { forgotten = false }, onOpened = {})
+    if (forgotten) ForgottenPin(onClose = { forgotten = false }, onOpened = { forgotten = false })
 }
 
 @Composable
@@ -140,7 +149,7 @@ private fun DeviceLock(app: HisabApplication) {
 private fun LockFrame(modifier: Modifier = Modifier, words: @Composable ColumnScope.() -> Unit, keys: @Composable (Dp) -> Unit, under: @Composable () -> Unit) {
     val c = Hisab.colors
     BoxWithConstraints(modifier.fillMaxSize().background(c.canvas).safeDrawingPadding(), contentAlignment = Alignment.Center) {
-        val sideways = maxHeight < 480.dp && maxWidth > maxHeight
+        val sideways = heldSideways()
         val head: @Composable ColumnScope.() -> Unit = {
             BrandMark(size = 52.dp)
             Gap(16)

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -15,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
@@ -30,7 +32,9 @@ import io.github.fr_ost.hisab.ui.CurrencyPicker
 import io.github.fr_ost.hisab.ui.LocalApp
 import io.github.fr_ost.hisab.ui.LocalBook
 import io.github.fr_ost.hisab.ui.LocalChanges
+import io.github.fr_ost.hisab.ui.LocalNav
 import io.github.fr_ost.hisab.ui.Page
+import io.github.fr_ost.hisab.ui.Screen
 import io.github.fr_ost.hisab.ui.currencyName
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
@@ -44,6 +48,7 @@ import io.github.fr_ost.hisab.ui.kit.Note
 import io.github.fr_ost.hisab.ui.kit.NoteTone
 import io.github.fr_ost.hisab.ui.kit.SelectInput
 import io.github.fr_ost.hisab.ui.kit.TextInput
+import io.github.fr_ost.hisab.ui.kit.TextLink
 import io.github.fr_ost.hisab.ui.kit.TimePick
 import io.github.fr_ost.hisab.ui.kit.ToggleRow
 import io.github.fr_ost.hisab.ui.rememberNotificationAccess
@@ -72,6 +77,7 @@ private fun MoneyCard() {
     val book = LocalBook.current
     val settings = book.settings
     val changes = LocalChanges.current
+    val nav = LocalNav.current
     var picking by rememberSaveable { mutableStateOf<String?>(null) }
     var newMain by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -86,7 +92,10 @@ private fun MoneyCard() {
         Gap(16)
         Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
             NameInput()
-            SelectInput(inWords(null), { picking = "main" }, label = "Main currency", hint = "Totals are shown in it; other currencies count at their exchange rate.")
+            Column {
+                SelectInput(inWords(null), { picking = "main" }, label = "Main currency", hint = "Totals are shown in it; other currencies count at their exchange rate.")
+                if (book.accounts.any { it.currency != settings.baseCurrency }) TextLink("Exchange rates", { nav.open(Screen.Rates) }, Modifier.offset(x = (-4).dp).closeBelow())
+            }
             NumberFormatInput(settings.numberFormat, settings.baseCurrency) { format -> change { it.copy(numberFormat = format) } }
             SelectInput(inWords(settings.incomeCurrency), { picking = "income" }, label = "Income usually in", hint = "A new income starts on an account in this currency.")
             SelectInput(inWords(settings.expenseCurrency), { picking = "expense" }, label = "Spending usually in", hint = "A new expense starts on an account in this currency.")
@@ -99,6 +108,12 @@ private fun MoneyCard() {
         "expense" -> CurrencyPicker(settings.expenseCurrency ?: settings.baseCurrency, { code -> change { it.copy(expenseCurrency = usually(code)) } }, { picking = null }, title = "Spending usually in")
     }
     newMain?.let { code -> MainCurrencySheet(code) { newMain = null } }
+}
+
+/** The room a link keeps around itself for a finger is part of the space before what follows it. */
+private fun Modifier.closeBelow() = layout { link, constraints ->
+    val placed = link.measure(constraints)
+    layout(placed.width, placed.height - 14.dp.roundToPx()) { placed.place(0, 0) }
 }
 
 /** The name, saved when the field is left, on Done, and when the page or Hisab is left with it still open. */
@@ -203,10 +218,12 @@ private fun RemindersCard() {
         reminder?.let { at ->
             Gap(4)
             SelectInput(Words.time(at), { picking = true }, label = "At", trailingIcon = Lucide.Clock)
-            Gap(12)
+            Gap(10)
             if (picking) TimePick(at, onPick = { remind(it); picking = false }, onDismiss = { picking = false }, title = "Remind me at")
         }
+        Gap(4)
         Hairline()
+        Gap(4)
         ToggleRow(
             "Budget alerts",
             alerts,

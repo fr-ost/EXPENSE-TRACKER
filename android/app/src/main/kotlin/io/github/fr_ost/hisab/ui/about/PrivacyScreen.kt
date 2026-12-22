@@ -56,13 +56,16 @@ fun PrivacyText() {
                 Text("Last updated: ${Policy.UPDATED}.", style = Hisab.type.small, color = c.textTertiary)
             }
         }
-        HButton("Open the policy on the web", {
-            try {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Policy.ADDRESS.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            } catch (_: ActivityNotFoundException) {
-                notices.problem("This phone has no app that opens web pages.", "The policy is at ${Policy.ADDRESS}")
-            }
-        }, kind = ButtonKind.SECONDARY, icon = Lucide.ExternalLink)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            HButton("Open the policy on the web", {
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Policy.ADDRESS.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: ActivityNotFoundException) {
+                    notices.problem("This phone has no app that opens web pages.", "The policy is at ${Policy.ADDRESS}")
+                }
+            }, kind = ButtonKind.SECONDARY, icon = Lucide.ExternalLink)
+            SelectionContainer { Text(Policy.ADDRESS.removePrefix("https://"), style = Hisab.type.small, color = c.textTertiary) }
+        }
     }
 }
 

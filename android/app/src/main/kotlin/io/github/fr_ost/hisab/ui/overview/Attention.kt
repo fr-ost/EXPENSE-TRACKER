@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,11 +32,14 @@ import io.github.fr_ost.hisab.core.Recurrings
 import io.github.fr_ost.hisab.core.Words
 import io.github.fr_ost.hisab.data.Backups
 import io.github.fr_ost.hisab.data.Outcome
+import io.github.fr_ost.hisab.phone.SmsReading
 import io.github.fr_ost.hisab.ui.LocalApp
 import io.github.fr_ost.hisab.ui.LocalBook
 import io.github.fr_ost.hisab.ui.LocalChanges
 import io.github.fr_ost.hisab.ui.LocalNav
 import io.github.fr_ost.hisab.ui.Screen
+import io.github.fr_ost.hisab.ui.backup.BY_HAND
+import io.github.fr_ost.hisab.ui.backup.Made
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.HButton
@@ -43,9 +47,11 @@ import io.github.fr_ost.hisab.ui.kit.Hairline
 import io.github.fr_ost.hisab.ui.kit.IconBadge
 import io.github.fr_ost.hisab.ui.kit.ListCard
 import io.github.fr_ost.hisab.ui.kit.NoteTone
+import io.github.fr_ost.hisab.ui.sms.BackgroundHelpSheet
 import io.github.fr_ost.hisab.ui.sms.SmsAccess
 import io.github.fr_ost.hisab.ui.sms.rememberSmsAccess
 import io.github.fr_ost.hisab.ui.theme.Hisab
+import io.github.fr_ost.hisab.ui.welcome.isExample
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -57,6 +63,9 @@ internal sealed interface Attention {
     data class Overdue(val due: Recurrings.Due) : Attention
     data object SmsLost : Attention
     data class Waiting(val messages: Int) : Attention
+
+    /** Messages the phone kept from Hisab until it was opened (`SmsReading.late`). */
+    data class Late(val messages: Int) : Attention
     data class BackupFailed(val problem: String) : Attention
 
     /** `since`: the day of the last one, or null when there never was one. */
@@ -67,22 +76,24 @@ internal sealed interface Attention {
         private const val AT_ONCE = 3
 
         /** The most important first: what may be lost, what waits for an answer, what is only good to do. */
-        fun of(unreadable: Int, damaged: Boolean, overdue: Recurrings.Due?, smsLost: Boolean, waiting: Int, backup: Attention?): List<Attention> = listOfNotNull(
+        fun of(unreadable: Int, damaged: Boolean, overdue: Recurrings.Due?, smsLost: Boolean, waiting: Int, late: Int, backup: Attention?): List<Attention> = listOfNotNull(
             if (unreadable > 0) Unreadable(unreadable) else if (damaged) Damaged else null,
             overdue?.let(::Overdue),
             SmsLost.takeIf { smsLost },
             waiting.takeIf { it > 0 }?.let(::Waiting),
+            late.takeIf { it >= SmsReading.LATE }?.let(::Late),
             backup,
         ).take(AT_ONCE)
 
         /**
          * What is wrong with the backup, if anything: it couldn't be written,
-         * or what was recorded since is in none for a month. Someone who has
-         * only just begun isn't asked for one yet.
+         * or what was recorded since is in none for a month (`byHand`: when a
+         * file was last saved by hand). Someone who has only just begun isn't
+         * asked for one yet.
          */
-        fun ofBackup(state: Backups.State, today: String, changedAt: Long, transactions: Int): Attention? {
+        fun ofBackup(state: Backups.State, byHand: Long?, today: String, changedAt: Long, transactions: Int): Attention? {
             state.problem?.let { return BackupFailed(it) }
-            val saved = state.savedAt ?: return if (state.place == null && transactions >= ENOUGH) BackupOld(null) else null
+            val saved = listOfNotNull(state.savedAt, byHand).maxOrNull() ?: return if (state.place == null && transactions >= ENOUGH) BackupOld(null) else null
             val day = Dates.local(saved).first
             return if (changedAt > saved && day <= Dates.addDays(today, -MONTH)) BackupOld(day) else null
         }
@@ -93,7 +104,7 @@ internal sealed interface Attention {
 }
 
 /** What the attention card shows now, and what its buttons do. */
-internal class AttentionState(val items: List<Attention>, val sms: SmsAccess, val dismissDamage: () -> Unit, val backupLater: () -> Unit)
+internal class AttentionState(val items: List<Attention>, val sms: SmsAccess, val dismissDamage: () -> Unit, val smsHelp: () -> Unit, val smsLater: () -> Unit, val backupLater: () -> Unit)
 
 /** Follows everything that may need the person's attention; `changedAt`: when a record was last added or changed. */
 @Composable
@@ -106,30 +117,49 @@ internal fun rememberAttention(changedAt: Long): AttentionState {
     val backup by app.backups.state.collectAsStateWithLifecycle()
     val restoredAt by app.backups.restoredAt.collectAsStateWithLifecycle()
     val sms = rememberSmsAccess()
+    val late by app.preferences.lateSms.flow.collectAsStateWithLifecycle()
 
     var damaged by remember { mutableStateOf(false) }
     // Looked up on the phone's disk; a restore puts it right.
     LaunchedEffect(unreadable, restoredAt) {
         damaged = withContext(Dispatchers.IO) { app.preferences.recall(DAMAGE_SEEN) == null && app.repository.wasDamaged() }
     }
-    var later by remember { mutableStateOf(app.preferences.recall(BACKUP_LATER)) }
-    val ofBackup = Attention.ofBackup(backup, book.today, changedAt, book.live.transactions.size)
-        .takeIf { later.let { it == null || it <= book.today } }
+    /** Something can be put off for two weeks: whether it is, and how. */
+    @Composable
+    fun putOff(key: String): Pair<Boolean, () -> Unit> {
+        var until by remember { mutableStateOf(app.preferences.recall(key)) }
+        return until.let { it != null && it > book.today } to { until = Dates.addDays(book.today, 14).also { app.preferences.remember(key, it) } }
+    }
+    val (smsPutOff, smsLater) = putOff(SMS_LATER)
+    val (backupPutOff, backupLater) = putOff(BACKUP_LATER)
+
+    // Not in the card: its row goes once the setting has been opened, and the steps are still needed on coming back.
+    var helping by rememberSaveable { mutableStateOf(false) }
+    if (helping) BackgroundHelpSheet { helping = false }
 
     return AttentionState(
-        Attention.of(unreadable, damaged, overdue, sms.lost, waiting.size, ofBackup),
+        Attention.of(
+            unreadable, damaged, overdue, sms.lost, waiting.size,
+            late = if (sms.on && !smsPutOff) late else 0,
+            // Nobody needs a copy of an invented person's money.
+            backup = if (backupPutOff || book.isExample) null else Attention.ofBackup(backup, Made.from(app.preferences.recall(BY_HAND))?.at, book.today, changedAt, book.live.transactions.size),
+        ),
         sms,
         dismissDamage = {
             app.preferences.remember(DAMAGE_SEEN, "1")
             damaged = false
         },
-        backupLater = {
-            later = Dates.addDays(book.today, 14).also { app.preferences.remember(BACKUP_LATER, it) }
+        smsHelp = { helping = true },
+        smsLater = {
+            smsLater()
+            app.preferences.lateSms.value = 0
         },
+        backupLater = backupLater,
     )
 }
 
 private const val DAMAGE_SEEN = "overview.damageSeen"
+private const val SMS_LATER = "overview.smsLater"
 private const val BACKUP_LATER = "overview.backupLater"
 
 /** One card of short rows, each with what can be done about it. */
@@ -160,6 +190,11 @@ internal fun AttentionCard(state: AttentionState, modifier: Modifier = Modifier)
                 is Attention.Waiting -> AttentionRow(
                     Lucide.Smartphone, NoteTone.INFO, if (item.messages == 1) "1 message from your phone needs a look" else "${item.messages} messages from your phone need a look",
                     onClick = { nav.open(Screen.Sms) },
+                )
+                is Attention.Late -> AttentionRow(
+                    Lucide.MessageSquareText, NoteTone.WARNING, "Bank SMS are added late",
+                    "This phone stops Hisab while it isn't open: ${item.messages} messages were added only when you opened it.",
+                    listOf("What to do" to state.smsHelp, "Not now" to state.smsLater),
                 )
                 is Attention.BackupFailed -> AttentionRow(
                     Lucide.HardDrive, NoteTone.WARNING, "Your backup isn't up to date", item.problem,

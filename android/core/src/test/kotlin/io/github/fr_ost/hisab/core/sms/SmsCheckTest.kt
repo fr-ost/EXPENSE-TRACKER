@@ -172,6 +172,30 @@ class SmsCheckTest {
         assertEquals(15_000, balance(bkash))
     }
 
+    /** The message doesn't name its bank, only its sender does; the entry made from it keeps the message alone. */
+    @Test
+    fun whichOfTwoAccountsAtOneBankIsAskedOnlyOnce() {
+        val salary = account("Salary", AccountType.BANK, 1_000_000)
+        val savings = account("City Bank savings", AccountType.BANK, 1_000_000)
+        val mine = account("City Bank DPS", AccountType.BANK, 1_000_000)
+        fun paid(amount: Int, digits: String) = "BDT $amount.00 has been debited from your A/C ***$digits on 28-SEP-26. Avl Bal BDT 9,000.00"
+        for ((digits, own) in listOf("4567" to savings, "8899" to salary)) {
+            assertEquals(Received.Review, receive("CityBank", paid(100, digits)))
+            val item = item(paid(100, digits), "CityBank").let { it.copy(draft = it.draft.copy(accountId = own)) }
+            save(SmsImport.add(data, item, Clock(TODAY, "18:00:00"), now = moment++).records)
+            assertIs<Received.Added>(receive("CityBank", paid(200, digits)), "Now it is known whose A/C $digits is")
+            assertEquals(2, entries().count { it.accountId == own })
+            assertEquals(emptyList(), item(paid(300, digits), "CityBank").doubts)
+        }
+        assertEquals(0, entries().count { it.accountId == mine })
+
+        // Another bank's account can end in the same digits: its name says that it is another bank's.
+        val eastern = account("EBL", AccountType.BANK, 1_000_000)
+        val other = item(paid(400, "4567"), "EBL")
+        assertEquals(eastern, other.draft.accountId)
+        assertEquals(Received.Review, receive("DBBL", paid(500, "4567")), "No account at that bank")
+    }
+
     @Test
     fun aSenderHisabDoesntKnowWaitsUntilThePersonHasAddedOne() {
         val bank = account("City Bank 4567", AccountType.BANK, 1_000_000)

@@ -1,6 +1,10 @@
 package io.github.fr_ost.hisab.phone
 
+import android.app.AlarmManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.os.Bundle
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import io.github.fr_ost.hisab.HisabApplication
@@ -15,12 +19,19 @@ import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.Settings
 import io.github.fr_ost.hisab.core.Transaction
 import java.util.TimeZone
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Future
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowAlarmManager
+import org.robolectric.shadows.ShadowBroadcastPendingResult
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 /**
  * The parts of Hisab under its screens, on the JVM: its storage, backups,
@@ -51,6 +62,23 @@ abstract class PhoneTest {
             Thread.sleep(5)
         }
     }
+
+    /** Android hands a broadcast to a receiver of Hisab's; the result is done when it lets go of it again. */
+    fun deliver(receiver: BroadcastReceiver, intent: Intent): Future<*> {
+        val pending = ReflectionHelpers.callStaticMethod<Any>(
+            ShadowBroadcastPendingResult::class.java, "create",
+            ClassParameter.from(Int::class.javaPrimitiveType, 0), ClassParameter.from(String::class.java, ""), ClassParameter.from(Bundle::class.java, Bundle()), ClassParameter.from(Boolean::class.javaPrimitiveType, false),
+        )
+        ReflectionHelpers.callInstanceMethod<Any>(receiver, "setPendingResult", ClassParameter.from(BroadcastReceiver.PendingResult::class.java, pending))
+        receiver.onReceive(app, intent)
+        val works = ReflectionHelpers.callInstanceMethod<Any?>(receiver, "getPendingResult") == null
+        return if (works) Shadow.extract<ShadowBroadcastPendingResult>(pending).future else CompletableFuture.completedFuture(null)
+    }
+
+    /** What the phone will start this receiver of Hisab's for, and when. */
+    @Suppress("DEPRECATION") // Nothing else says what an alarm starts.
+    fun alarms(receiver: Class<out BroadcastReceiver>): List<ShadowAlarmManager.ScheduledAlarm> =
+        shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms.filter { shadowOf(it.operation).savedIntent.component!!.className == receiver.name }
 
     /** Hisab with this ledger recorded in it. */
     fun begin(ledger: LedgerData = small()): LedgerData = runBlocking {

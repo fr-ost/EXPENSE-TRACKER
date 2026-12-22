@@ -50,6 +50,7 @@ import io.github.fr_ost.hisab.ui.kit.NoticeKind
 import io.github.fr_ost.hisab.ui.kit.SelectInput
 import io.github.fr_ost.hisab.ui.kit.ToggleRow
 import io.github.fr_ost.hisab.ui.kit.framed
+import io.github.fr_ost.hisab.ui.rateWords
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import io.github.fr_ost.hisab.ui.title
 import kotlinx.serialization.Serializable
