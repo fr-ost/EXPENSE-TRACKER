@@ -162,7 +162,23 @@ class Phone:
     # -- Doing -----------------------------------------------------------------
 
     def tap(self, *wanted: str, exact: bool = False, seconds: float = 20) -> None:
-        self.tap_at(*self.wait(*wanted, exact=exact, seconds=seconds).middle)
+        node = self.wait(*wanted, exact=exact, seconds=seconds)
+        if node.middle[1] > self.height * 0.45 and node.middle[1] >= self.keyboard():
+            # Under the phone's keyboard: put that away first, as a person would.
+            self.back()
+            node = self.wait(*wanted, exact=exact, seconds=seconds)
+        self.tap_at(*node.middle)
+
+    def keyboard(self) -> int:
+        """How far down the phone's keyboard begins (the whole screen while it is closed)."""
+        if "mInputShown=true" not in self.shell("dumpsys input_method", check=False):
+            return self.height
+        windows = self.shell("dumpsys window", check=False)
+        for where in (r"type=(?:ITYPE_IME|ime)\b[^\n]*?frame=\[-?\d+,(\d+)\]", r"mCurrent=\(\d+,\d+\)-\(\d+,(\d+)\)"):
+            tops = [int(top) for top in re.findall(where, windows) if 0 < int(top) < self.height]
+            if tops:
+                return tops[-1]
+        return int(self.height * 0.58)
 
     def tap_at(self, x: int, y: int) -> None:
         self.shell(f"input tap {x} {y}")

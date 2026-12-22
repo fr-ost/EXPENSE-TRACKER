@@ -36,7 +36,7 @@ started || { tail -40 "$log.log"; echo "The phone didn't start."; exit 1; }
 
 # Bangladesh's time, and the language asked for (both need the phone's root, which these images give).
 adb root > /dev/null; sleep 2; adb wait-for-device
-adb shell setprop persist.sys.timezone Asia/Dhaka
+adb shell "setprop persist.sys.timezone Asia/Dhaka; service call alarm 3 s16 Asia/Dhaka" > /dev/null
 if [ "$language" != en-US ]; then
   adb shell "setprop persist.sys.locale $language; setprop sys.boot_completed 0; stop; sleep 2; start"
   started
