@@ -813,22 +813,26 @@ def monkey(phone: Phone, apk: str) -> None:
 @story
 def reminder(phone: Phone, apk: str) -> None:
     """The evening's reminder, turned on in Settings: the next day at 9 it comes, though Hisab isn't running. (The phone's clock is put forward for that.)"""
-    phone.install(apk)
-    phone.open()
-    phone.tap("Look around with example data")
-    phone.wait("This is example data", seconds=40)
-    more(phone, "Settings")
-    phone.press("Remind me to record the day")
-    if phone.api >= 33:
-        phone.allow()
-    phone.reach("9:00 pm")
-    phone.shoot("reminder")
-    leave(phone)
-    phone.close()
     phone.root()
-    evening = datetime.datetime.combine(day(-1), datetime.time(21, 25), DHAKA)
+    # Turned on at half past nine, whatever time it is, so that it is set for tomorrow. Turned on before nine it would be
+    # a day late by then, and an alarm that was due before the phone was started may wait for good from Android 12 on.
+    evening = datetime.datetime.combine(day(), datetime.time(21, 30), DHAKA)
     try:
-        print(f"    the phone's clock: {phone.set_clock(evening.timestamp())}")
+        phone.set_clock(evening.timestamp())
+        phone.install(apk)
+        phone.open()
+        phone.tap("Look around with example data")
+        phone.wait("This is example data", seconds=40)
+        more(phone, "Settings")
+        phone.press("Remind me to record the day")
+        if phone.api >= 33:
+            phone.allow()
+        phone.reach("9:00 pm")
+        phone.shoot("reminder")
+        leave(phone)
+        phone.close()
+        # A quarter of an hour is how much Android may take.
+        print(f"    the phone's clock: {phone.set_clock((evening + datetime.timedelta(hours=23, minutes=46)).timestamp())}")
         phone.wait_for_notification("Record today's spending", seconds=90)
     finally:
         phone.set_clock(time.time())

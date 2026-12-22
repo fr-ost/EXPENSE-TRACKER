@@ -152,7 +152,7 @@ class Repository(context: Context, val preferences: Preferences, private val sto
             }
             val data = loaded.data
             clock.observe(data.latestStamp())
-            inbox.value = store.waiting()
+            inbox.value = whatWaits()
             skipped = store.skipped()
             missing.value = loaded.unreadable
             // Deleted by an earlier version, which kept what was written in them.
@@ -201,8 +201,10 @@ class Repository(context: Context, val preferences: Preferences, private val sto
     @Synchronized
     fun newDay() {
         val today = Dates.today()
+        val another = today != day.value
         day.value = today
         val data = state.value ?: return
+        if (another) showWaiting()
         val due = try {
             Recurrings.due(data, today)
         } catch (e: RuntimeException) {
@@ -426,7 +428,8 @@ class Repository(context: Context, val preferences: Preferences, private val sto
                 outcomes[index] = synchronized(this) {
                     if (fingerprint == null || fingerprint in skipped || preferences.ignores(message.sender) || wipes != begun) return@synchronized Received.Ignored
                     now = maxOf(now + 1, System.currentTimeMillis())
-                    val receivedAt = came(message.receivedAt, now)
+                    // Days ahead only where this phone's date is wrong and the network's isn't (SmsReading.moment).
+                    val receivedAt = if (minOf(message.receivedAt, preferences.smsReadUntil) > now + DAY) message.receivedAt else minOf(message.receivedAt, now)
                     val (date, time) = Dates.local(receivedAt)
                     val outcome = try {
                         if (current.isEmpty()) {
@@ -504,10 +507,7 @@ class Repository(context: Context, val preferences: Preferences, private val sto
     }
 
     /** When a message came, for one the phone received itself: its balance is what the account held then. */
-    private fun clockOf(text: String, vararg accounts: String?): Clock = waitingFor(text)?.let { Clock.at(came(it.receivedAt, System.currentTimeMillis())) } ?: clock(*accounts)
-
-    /** Not later than now: such a message came while the date was set too far ahead. Only where today's date is the wrong one did it come then (`SmsReading.moment`). */
-    private fun came(at: Long, now: Long): Long = if (minOf(at, preferences.smsReadUntil) > now + DAY) at else minOf(at, now)
+    private fun clockOf(text: String, vararg accounts: String?): Clock = waitingFor(text)?.let { Clock.at(it.receivedAt) } ?: clock(*accounts)
 
     /** A sender with what the person has shown Hisab about it, for reading its messages. */
     fun senderOf(name: String): SmsSender = SmsSender(name, preferences.trustedFor(name))
@@ -591,13 +591,19 @@ class Repository(context: Context, val preferences: Preferences, private val sto
         showWaiting()
     }
 
+    /** The messages that wait, the newest first. None came later than now: the date was set too far ahead then (they keep their order). */
+    private fun whatWaits(): List<WaitingSms> {
+        val now = System.currentTimeMillis()
+        return store.waiting().mapIndexed { place, message -> message.copy(receivedAt = minOf(message.receivedAt, now - place)) }
+    }
+
     /** What waits, as it is stored now. */
     @Synchronized
     private fun showWaiting() {
         try {
             // It was a message that came upon the damage: the new file has nothing yet of what waits, or is recorded.
             if (store.begunAfresh) rewrite(current)
-            inbox.value = store.waiting()
+            inbox.value = whatWaits()
         } catch (e: SQLiteException) {
             Log.e("Hisab", "The waiting messages couldn't be read", e)
         }

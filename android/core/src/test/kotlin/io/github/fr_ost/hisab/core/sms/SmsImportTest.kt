@@ -16,6 +16,7 @@ import io.github.fr_ost.hisab.core.Frequency
 import io.github.fr_ost.hisab.core.Ids
 import io.github.fr_ost.hisab.core.Ledger
 import io.github.fr_ost.hisab.core.LedgerData
+import io.github.fr_ost.hisab.core.Recurring
 import io.github.fr_ost.hisab.core.RecurringInput
 import io.github.fr_ost.hisab.core.Recurrings
 import io.github.fr_ost.hisab.core.Synced
@@ -313,6 +314,37 @@ class SmsImportTest {
         // That message has told of October. November is added on its day, like any month without one.
         book.save(Recurrings.postAllDue(book.data, "2026-11-03", book.now()))
         assertEquals(listOf("2026-10-03" to TODAY, "2026-11-03" to "2026-11-03"), book.transactions().map { it.occurrenceDate to it.date }.sortedBy { it.first })
+    }
+
+    /** Paid and recorded before its date, it isn't to come any more; what is left out next is the one after it. */
+    @Test
+    fun aRecurringPaymentThatCameEarlyIsNoLongerToCome() {
+        fun rule(due: String, end: String? = null): Recurring {
+            val made = Recurrings.create(book.data, RecurringInput(EntryType.EXPENSE, 35_000, bkash, categoryId = shopping, scope = ExpenseScope.PERSONAL, description = "DPS", frequency = Frequency.MONTHLY, startDate = due, endDate = end), "2026-09-01", backfill = false, createdAt = book.now())
+            book.save(made)
+            return made.first() as Recurring
+        }
+        fun toCome() = Recurrings.upcoming(book.data, TODAY, days = 40).map { (rule, date) -> rule.id to date }
+        val first = rule("2026-10-01")
+        val second = rule("2026-10-03", end = "2026-10-20")
+        assertEquals(listOf(first.id to "2026-10-01", second.id to "2026-10-03", first.id to "2026-11-01"), toCome())
+        assertEquals(emptySet(), Recurrings.recordedEarly(book.data, TODAY))
+        // One message is one payment: the first due is it, and the other one is still to come.
+        assertEquals(SmsStatus.ADDED, book.add(payment()).status)
+        assertEquals(setOf(first.id), Recurrings.recordedEarly(book.data, TODAY))
+        assertEquals(listOf(second.id to "2026-10-03", first.id to "2026-11-01"), toCome())
+        assertEquals("2026-11-01", Recurrings.afterNext(first))
+        assertEquals(null, Recurrings.afterNext(second))
+        // The next one to come is left out, not the one that is paid.
+        val before = book.data
+        book.save(Recurrings.skipNext(book.data, first.id, TODAY))
+        assertEquals("2026-12-01", book.data.live().recurring.first { it.id == first.id }.nextOccurrence)
+        book.save(Recurrings.skipNext(book.data, second.id, TODAY))
+        assertEquals(null, book.data.live().recurring.first { it.id == second.id }.nextOccurrence)
+        // As it was, both days pass: October is paid once by the message and once by Hisab.
+        book.data = before
+        book.save(Recurrings.postAllDue(book.data, "2026-10-03", book.now()))
+        assertEquals(listOf(TODAY to "2026-10-01", "2026-10-03" to "2026-10-03"), book.transactions().map { it.date to it.occurrenceDate }.sortedBy { it.second })
     }
 
     @Test

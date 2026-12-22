@@ -6,10 +6,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onLast
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
-import io.github.fr_ost.hisab.AppLock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -61,8 +59,7 @@ class StartLookTest : ScreenTest() {
         runCatching { node.performScrollTo() }
         rule.waitForIdle()
         node.assertIsDisplayed()
-        node.performClick()
-        rule.waitForIdle()
+        tap(text, exact)
     }
 
     private fun waitFor(text: String) = rule.waitUntil(20_000) { shows(text) }
@@ -117,9 +114,9 @@ class StartLookTest : ScreenTest() {
             "2580".forEach { digit -> press(digit.toString()) }
             press(if (it == 0) "Continue" else "Set this PIN")
         }
-        rule.waitUntil(20_000) { app.lock.method == AppLock.Method.PIN }
+        // It lies over the button on a small screen until it goes by itself.
+        waitFor("App lock is on")
         shot("lock-settings")
-        // "App lock is on" lies over the button on a small screen until it goes by itself.
         rule.mainClock.advanceTimeBy(5_000)
         reach("Lock now")
         press("Lock now")

@@ -907,6 +907,17 @@ class SmsListTest {
         assertEquals(emptyList<ListedSms>(), adding.toList())
     }
 
+    /** The second of two taps finds them gone already, before the screen shows it: the Undo of the first is the one that brings them back. */
+    @Test
+    fun skippedWithTwoTapsTheyComeBackToo() = runBlocking<Unit> {
+        app.repository.bringBack(listOf(waiting(payment), waiting(received, minutesAgo = 5)))
+        val keys = shown { it.messages.size == 2 }.messages.map { it.key }
+        val told = list.skip(keys)!!
+        assertNull(list.skip(keys)?.text)
+        tellsUndo(told)
+        assertEquals(2, app.repository.waiting.value.size)
+    }
+
     @Test
     fun aSenderCanBeLeftOutAndTakenBack() = runBlocking<Unit> {
         app.repository.bringBack(listOf(waiting(payment, sender = "SHOP"), waiting(received, sender = "SHOP", minutesAgo = 5), waiting(cashOut)))

@@ -326,8 +326,7 @@ internal class Welcoming(private val app: HisabApplication) {
             problem = outcome.message
             return@work
         }
-        // Not later than now: some may have come before the date was put right.
-        val waiting = app.repository.waiting.value.map { IncomingSms(it.sender, it.text, minOf(it.receivedAt, System.currentTimeMillis())) }
+        val waiting = app.repository.waiting.value.map { IncomingSms(it.sender, it.text, it.receivedAt) }
         val outcomes = if (waiting.isEmpty()) emptyList() else withContext(Dispatchers.IO) { SmsReading.read(app, waiting, notify = false) { recording = SmsReading.Progress(it, waiting.size) } }
         change { it.copy(step = Step.SAFE, made = made(ticked.size, outcomes)) }
     }

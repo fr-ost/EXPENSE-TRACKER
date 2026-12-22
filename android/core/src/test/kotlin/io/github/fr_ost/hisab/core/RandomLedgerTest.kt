@@ -243,7 +243,7 @@ class RandomLedgerTest {
                 0, 1 -> Recurrings.create(data, input, today, backfill = chance(50), createdAt = now())
                 2 -> Recurrings.update(data, rule!!.id, input, today)
                 3, 4 -> Recurrings.setActive(data, rule!!.id, !rule.isActive, today)
-                5 -> Recurrings.skipNext(data, rule!!.id)
+                5 -> Recurrings.skipNext(data, rule!!.id, today)
                 else -> Recurrings.delete(data, rule!!.id)
             }
             // Today's goes by the phone's clock, which is another day than the one of this life.

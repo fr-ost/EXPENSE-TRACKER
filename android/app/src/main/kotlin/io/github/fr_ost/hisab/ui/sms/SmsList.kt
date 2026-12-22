@@ -852,7 +852,8 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
         var claimed = emptySet<String>()
         val waiting = repository.waiting.value.associateBy { it.fingerprint }
         desk.update { d ->
-            claimed = keys.filterTo(LinkedHashSet()) { key -> key !in d.busy && d.done[key]?.let { stands(it) } != true }
+            // One that a first tap has taken off the list already isn't there any more.
+            claimed = keys.filterTo(LinkedHashSet()) { key -> key !in d.busy && (key in waiting || key in d.held || key in d.pasted) && d.done[key]?.let { stands(it) } != true }
             d.copy(
                 busy = d.busy + claimed,
                 leaving = if (leaving) d.leaving + claimed else d.leaving,
@@ -1093,6 +1094,8 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
         val id = Ids.new()
         val sleeping = repository.data.value?.accounts?.firstOrNull { !it.deleted && !it.isActive && it.name.equals(suggestion.name, ignoreCase = true) }
         val outcome = repository.edit { data ->
+            // A second tap finds it there already.
+            if (data.accounts.any { !it.deleted && it.isActive && it.currency == currency && it.name.equals(suggestion.name, ignoreCase = true) }) return@edit emptyList()
             if (sleeping != null) return@edit listOf(sleeping.copy(isActive = true))
             val clock = repository.clock()
             val input = AccountInput(suggestion.name, suggestion.type, currency, suggestion.openingBalance, Dates.min(suggestion.openingDate, clock.today))
@@ -1101,6 +1104,7 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
         when (outcome) {
             is Outcome.Refused -> Told("Couldn't add ${suggestion.name}", outcome.message, NoticeKind.PROBLEM)
             is Outcome.Done -> {
+                if (outcome.undo.before.isEmpty()) return@withContext null
                 val tally = settleWanting(sleeping?.id ?: id)
                 val made = if (sleeping != null) "${suggestion.name} is active again" else "${suggestion.name} added"
                 val added = tally.added.size.takeIf { it > 0 }?.let { "${Words.count(it, "transaction")} added to it." }

@@ -162,8 +162,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   entered ahead of its day, counts from the start of that day
   (`Ledger.START_OF_DAY`), so a balance checked or reported that day has it in
   it; a recurring payment whose SMS came in the week before its date is that
-  entry and isn't added again (`Recurrings.paidEarly`); the balance an SMS
-  reported goes along when its entry gets another account.
+  entry, isn't added again (`Recurrings.paidEarly`) and no longer counts as
+  still to come (`recordedEarly`); the balance an SMS reported goes along when
+  its entry gets another account.
 - On top of the website's SMS rules the phone has its own, because nobody
   looks on while it adds (`SmsCheck.kt`): a doubt (a sender it hasn't added
   from before, an unclear or called-off message, an offer) keeps a message

@@ -35,11 +35,15 @@ import io.github.fr_ost.hisab.core.Edits
 import io.github.fr_ost.hisab.core.EntryType
 import io.github.fr_ost.hisab.core.ExpenseScope
 import io.github.fr_ost.hisab.core.Frequency
+import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.Recurring
 import io.github.fr_ost.hisab.core.Words
+import io.github.fr_ost.hisab.core.sms.SmsImport
 import io.github.fr_ost.hisab.data.Store
+import io.github.fr_ost.hisab.data.WaitingSms
 import io.github.fr_ost.hisab.phone.FakeSms
 import io.github.fr_ost.hisab.ui.sms.SmsAccess
+import io.github.fr_ost.hisab.ui.sms.SmsList
 import java.io.File
 import java.time.Duration
 import java.time.LocalDate
@@ -150,6 +154,36 @@ class RobustTest : LedgerFormsTest() {
     }
 
     @Test
+    fun severalDeletedWithTwoTapsCanStillComeBack() {
+        start(small.copy(transactions = listOf(spent("a", 100_00, daysAgo(2)), spent("b", 200_00, daysAgo(3)))), open = "activity")
+        tap("Select")
+        tap("Select all")
+        tap("Delete")
+        tapTwice("Delete")
+        // Saved away from the screen's own thread, one after the other.
+        rule.waitUntil(20_000) { saved.transactions.isEmpty() && !shows("Stop selecting") }
+        Thread.sleep(300)
+        rule.waitForIdle()
+        assertTrue(shows("Undo"))
+        tap("Undo")
+        rule.waitUntil(20_000) { saved.transactions.size == 2 }
+    }
+
+    @Test
+    fun undoneWithTwoTapsItIsSaidToBeUndone() {
+        start(small, open = "accounts")
+        tap("New account")
+        type("Name", "Nagad")
+        tap("Add account")
+        rule.waitUntil(20_000) { shows("Undo") }
+        assertEquals(3, saved.accounts.size)
+        tapTwice("Undo")
+        rule.waitForIdle()
+        assertEquals(setOf("Cash", "bKash"), saved.accounts.map { it.name }.toSet())
+        assertTrue(shows("Undone"))
+    }
+
+    @Test
     fun aBalanceUpdateRemovedWithTwoTapsCanStillComeBack() {
         val known = Checkpoint("cp", "cash", daysAgo(1), time = "18:30", balance = 900_00, note = "Counted", createdAt = 90)
         start(small.copy(checkpoints = listOf(known)), open = "accounts")
@@ -172,6 +206,43 @@ class RobustTest : LedgerFormsTest() {
         assertTrue(saved.accounts.all { it.isActive })
         tap("Undo")
         assertFalse(saved.accounts.first { it.id == "bkash" }.isActive)
+    }
+
+    /** Two messages of bKash wait on Import SMS. */
+    private fun twoMessagesWait(ledger: LedgerData) {
+        val messages = listOf("Cash Out Tk 1,000.00 to 01712000000 successful. Fee Tk 18.50. Balance Tk 4,410.00. TrxID BLN7X2K9QA", "Payment Tk 410.00 to Daraz (01712345678) successful. Balance Tk 4,000.00. TrxID BIU1EF7G8H")
+        for ((minutes, text) in messages.withIndex()) app.store.keep(WaitingSms(SmsImport.fingerprint(text), text, "bKash", System.currentTimeMillis() - (60 - minutes) * 60_000L))
+        start(ledger, open = "sms")
+        rule.waitUntil(20_000) { shows("2 to review") }
+    }
+
+    @Test
+    fun aSenderLeftOutWithTwoTapsGivesItsMessagesBack() {
+        twoMessagesWait(small)
+        tap("Payment Tk 410", exact = false)
+        rule.waitForIdle()
+        reach("More for this message")
+        tap("More for this message")
+        tapTwice("Never read messages from “bKash”")
+        rule.waitUntil(20_000) { app.repository.waiting.value.isEmpty() && shows("Undo") }
+        Thread.sleep(300)
+        tap("Undo")
+        rule.waitUntil(20_000) { app.preferences.ignoredSenders.value.isEmpty() }
+        Thread.sleep(300)
+        assertEquals(2, app.repository.waiting.value.size)
+    }
+
+    @Test
+    fun anAccountFromTheMessagesAddedWithTwoTapsCanBeTakenBack() {
+        twoMessagesWait(small.copy(accounts = listOf(cash)))
+        reach("Add bKash")
+        tapTwice("Add bKash")
+        rule.waitUntil(20_000) { saved.accounts.size == 2 }
+        Thread.sleep(500)
+        rule.waitForIdle()
+        assertFalse(shows("Couldn't add bKash"))
+        tap("Undo")
+        rule.waitUntil(20_000) { saved.accounts.size == 1 }
     }
 
     // ---- Turned while it closes ----------------------------------------------------------
@@ -538,6 +609,23 @@ class RobustTest : LedgerFormsTest() {
         } finally {
             TimeZone.setDefault(usual)
         }
+    }
+
+    /** They wait since the date was set a year ahead, and say no date of their own: they are offered for today, and the later one says what the account holds. */
+    @Test
+    fun whatCameWithTheDateAheadIsOfferedForToday() {
+        val then = System.currentTimeMillis() + 400 * DAY
+        val received = "You have received Tk 5,000.00 from 01711000000. Fee Tk 0.00. Balance Tk 20,410.00. TrxID BLN7X2K9QP"
+        val payment = "Payment Tk 410.00 to Daraz (01712345678) successful. Balance Tk 20,000.00. TrxID BIU1EF7G8H"
+        for ((minutes, text) in listOf(received, payment).withIndex()) app.store.keep(WaitingSms(SmsImport.fingerprint(text), text, "bKash", then + minutes * 60_000L))
+        // Hisab was opened then too.
+        app.preferences.smsReadUntil = then
+        start(small, open = "sms")
+        waitFor("Update bKash balance to ৳20,000.00")
+        val list = app.desk["sms"] as SmsList
+        runBlocking { list.add(list.state.value.messages.map { it.key }) }
+        assertEquals(listOf(today, today), saved.transactions.filter { it.smsKey != null }.map { it.date })
+        assertEquals(20_000_00L, holds("bkash"))
     }
 
     @Test

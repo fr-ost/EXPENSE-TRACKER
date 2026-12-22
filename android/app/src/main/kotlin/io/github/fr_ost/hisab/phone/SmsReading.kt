@@ -102,11 +102,16 @@ object SmsReading {
     fun moment(sent: Long, arrived: Long): Long = if (sent in arrived - RECENT_DAYS * DAY..arrived) sent else arrived
 
     /**
-     * The same for a message that has just come. A phone whose battery was
-     * empty can start with a date from long ago: where Hisab has seen a later
-     * day on it than today, the network's time is the right one.
+     * The same for a message that has just come, on a phone whose date may be
+     * wrong. After an empty battery it can start long ago: where Hisab has
+     * seen a later day on it than today, the network's time is the right one.
+     * So it is where it goes on from when Hisab last looked, and today is
+     * months after that: somebody has set the date ahead.
      */
-    fun moment(app: HisabApplication, sent: Long, now: Long): Long = if (minOf(sent, app.preferences.smsReadUntil) > now + DAY) sent else moment(sent, now)
+    fun moment(app: HisabApplication, sent: Long, now: Long): Long {
+        val seen = app.preferences.smsReadUntil
+        return if (minOf(sent, seen) > now + DAY || (seen in 1..sent && sent <= now)) sent else moment(sent, now)
+    }
 
     /**
      * Messages that have just come. They are stored before the ledger is
@@ -261,6 +266,7 @@ object SmsReading {
         )
         val found = mutableListOf<InInbox>()
         val now = System.currentTimeMillis()
+        var later = 0
         // The newest first, so a very full inbox still gives the latest ones.
         context.contentResolver.query(
             Telephony.Sms.Inbox.CONTENT_URI,
@@ -276,14 +282,15 @@ object SmsReading {
                     // When it was sent, as SmsReceiver has it; some phones leave that out.
                     val arrived = cursor.getLong(2)
                     val sent = cursor.getLong(3)
-                    // Later than now, as the network and this phone had it then: a battery that was empty has set the clock far back.
-                    // Everything in the inbox would be new, and dated wrong; it is read once the date is right.
-                    if (minOf(sent, arrived) > now + DAY) throw IOException("This phone's date is wrong. Set it right, then try again.")
+                    if (arrived > now + DAY && (sent == 0L || sent > now + DAY)) later++
                     // Not later than now: it came while the date was set too far ahead.
-                    found += InInbox(IncomingSms(sender, body.trim(), minOf(moment(sent, arrived), now)), arrived)
+                    found += InInbox(IncomingSms(sender, body.trim(), moment(sent, minOf(arrived, now))), arrived)
                 }
             }
         }
+        // Most of them later than now: a battery that was empty has set the clock far back. Everything
+        // in the inbox would be new, and dated wrong; it is read once the date is right.
+        if (later > found.size / 2) throw IOException("This phone's date is wrong. Set it right, then try again.")
         return found.asReversed()
     }
 }

@@ -212,7 +212,7 @@ jobs:
     name: On a phone (${{ matrix.phone }})
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:

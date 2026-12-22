@@ -98,7 +98,7 @@ class RecurringsTest {
     @Test
     fun canSkipTheNextOccurrence() {
         save(Recurrings.create(data, rent.copy(startDate = "2026-10-03"), "2026-09-28", backfill = false))
-        save(Recurrings.skipNext(data, rule().id))
+        save(Recurrings.skipNext(data, rule().id, "2026-09-28"))
         save(Recurrings.postAllDue(data, "2026-11-10"))
         assertEquals(listOf("2026-11-03"), posted().map { it.date })
     }

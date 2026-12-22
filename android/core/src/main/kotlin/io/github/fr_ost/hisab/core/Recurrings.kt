@@ -139,11 +139,15 @@ object Recurrings {
         return if (active) postDue(data, changed, today) else listOf(changed)
     }
 
-    fun skipNext(data: LedgerData, id: String): List<Synced> {
+    /** Leave out the next one to come. One that is recorded already, because its message came before its date, isn't that: it is the one after it. */
+    fun skipNext(data: LedgerData, id: String, today: String): List<Synced> {
         val rule = data.live().recurring.firstOrNull { it.id == id } ?: throw EditError("That recurring entry no longer exists.")
         if (rule.nextOccurrence == null) return emptyList()
-        return listOf(schedule(rule, rule.occurrenceIndex + 1))
+        return listOf(schedule(rule, rule.occurrenceIndex + if (id in recordedEarly(data, today)) 2 else 1))
     }
+
+    /** When the one after the next comes; null when the next is the last. */
+    fun afterNext(rule: Recurring): String? = if (rule.nextOccurrence == null) null else schedule(rule, rule.occurrenceIndex + 1).nextOccurrence
 
     /** Deleting a rule keeps the entries it already posted. */
     fun delete(data: LedgerData, id: String): List<Synced> {
@@ -161,13 +165,22 @@ object Recurrings {
      * and there is nothing to add. Only one recorded after the rule was made,
      * that belongs to no rule yet and is the same in all that counts.
      */
-    private fun paidEarly(data: LedgerData, rule: Recurring, date: String): Transaction? {
+    private fun paidEarly(transactions: List<Transaction>, rule: Recurring, date: String): Transaction? {
         val planned = entry(rule, date)
         val since = Dates.addDays(date, if (rule.frequency == Frequency.WEEKLY) -3 else -7)
-        return data.live().transactions.filter {
-            it.smsKey?.endsWith(":0") == true && it.recurringId == null && it.createdAt > rule.createdAt && it.date in since..date &&
+        return transactions.filter {
+            !it.deleted && it.smsKey?.endsWith(":0") == true && it.recurringId == null && it.createdAt > rule.createdAt && it.date in since..date &&
                 it.type == planned.type && it.amount == planned.amount && it.accountId == planned.accountId && it.toAccountId == planned.toAccountId && it.categoryId == planned.categoryId
         }.maxByOrNull { it.date }
+    }
+
+    /** The rules whose next occurrence, still to come, is recorded already; an entry is the occurrence of one rule only. */
+    fun recordedEarly(data: LedgerData, today: String): Set<String> {
+        // Only what is as new as this can be one of them.
+        val since = Dates.addDays(today, -7)
+        val left = data.transactions.filterTo(mutableListOf()) { it.date > since }
+        return data.recurring.filter { !it.deleted && it.isActive && it.nextOccurrence != null && it.nextOccurrence > today }.sortedBy { it.nextOccurrence }
+            .filter { rule -> paidEarly(left, rule, rule.nextOccurrence!!)?.let(left::remove) == true }.map { it.id }.toSet()
     }
 
     /**
@@ -190,7 +203,7 @@ object Recurrings {
             val id = occurrenceId(rule.id, date)
             // Posted already — here, on another phone, or posted and then deleted.
             val known = working.transactions.any { it.id == id || (!it.deleted && it.recurringId == rule.id && it.occurrenceDate == date) }
-            val paid = if (planned && !known) paidEarly(working, rule, date)?.copy(recurringId = rule.id, occurrenceDate = date) else null
+            val paid = if (planned && !known) paidEarly(working.transactions, rule, date)?.copy(recurringId = rule.id, occurrenceDate = date) else null
             if (!known) {
                 val transaction = paid ?: try {
                     // Checked as a brand-new entry.
@@ -255,9 +268,10 @@ object Recurrings {
         return changed
     }
 
-    /** Occurrences of active rules in the next `days` days. */
+    /** What active rules bring in the next `days` days, without what is recorded already because its message came before its date. */
     fun upcoming(data: LedgerData, today: String, days: Int = 30): List<Pair<Recurring, String>> {
         val until = Dates.addDays(today, days.toLong())
+        val early = recordedEarly(data, today)
         val items = mutableListOf<Pair<Recurring, String>>()
         for (rule in data.live().recurring) {
             val next = rule.nextOccurrence ?: continue
@@ -266,7 +280,7 @@ object Recurrings {
             for (n in 0 until 60) {
                 val date = occurrenceDate(rule.startDate, rule.frequency, index)
                 if (date > until || (rule.endDate != null && date > rule.endDate)) break
-                if (date > today) items += rule to date
+                if (date > today && !(date == next && rule.id in early)) items += rule to date
                 index++
             }
         }

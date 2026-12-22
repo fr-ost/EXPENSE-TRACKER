@@ -717,7 +717,8 @@ private fun CardButtons(message: ListedSms, on: SmsCardActions) {
             var open by rememberSaveable(message.key) { mutableStateOf(false) }
             Box(Modifier.offset(x = 12.dp)) {
                 HIconButton(Lucide.EllipsisVertical, "More for this message", { open = true }, tint = c.textTertiary, enabled = enabled)
-                SmsMenu(open, { open = false }) { SmsMenuItem("Never read messages from “$sender”", Lucide.BellOff) { open = false; on.ignoreSender(sender) } }
+                // Once: while the menu fades away its row can still be tapped, and then none would wait any more for Undo to bring back.
+                SmsMenu(open, { open = false }) { SmsMenuItem("Never read messages from “$sender”", Lucide.BellOff) { if (open) { open = false; on.ignoreSender(sender) } } }
             }
         }
     }

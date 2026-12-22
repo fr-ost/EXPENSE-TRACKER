@@ -47,6 +47,7 @@ abstract class PhoneTest {
     @Before
     fun quiet() {
         SmsReading.told()
+        SmsReading.toldRecent()
         // All tests have one list of notifications here: the Hisab of the last one may have said something after its end.
         app.getSystemService(NotificationManager::class.java).cancelAll()
     }

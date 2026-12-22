@@ -100,6 +100,21 @@ class SmsReadingTest : PhoneTest() {
         assertEquals("Once the date is right", 9_700_00L, Book(live, day).summary("bkash")!!.balance)
     }
 
+    /** Somebody set the date more than a year ahead; the network's time goes on from when Hisab last looked. */
+    @Test
+    fun aClockFarAheadDoesNotMoveAMessageToAnotherYear() {
+        val really = System.currentTimeMillis() - 400 * DAY
+        val day = Dates.local(really).first
+        app.preferences.smsReadUntil = really - 2 * DAY
+        val ledger = small()
+        closed(ledger.copy(accounts = ledger.accounts.map { it.copy(openingDate = Dates.addDays(day, -10)) }))
+        wait(receive(FakeSms.arrives("bKash", money(1, on = day).substringBefore(" at "), sentAt = really)))
+        wait(receive(FakeSms.arrives("bKash", money(2, amount = 700, balance = 9_700, on = day).replace("00:01", Dates.local(really).second), sentAt = really + 60_000L)))
+        val live = app.repository.data.value!!.live()
+        assertEquals(listOf(day, day), live.transactions.filter { it.smsKey != null }.map { it.date })
+        assertEquals("Once the date is right", 9_700_00L, Book(live, day).summary("bkash")!!.balance)
+    }
+
     @Test
     fun aLongMessageInPartsIsOne() {
         closed()
@@ -389,7 +404,13 @@ class SmsReadingTest : PhoneTest() {
 
     /** A phone whose battery was empty can come up with a date from long ago, until it finds the network. */
     @Test
-    fun aClockFarBehindDoesNotFetchTheWholeInbox() {
+    fun aClockFarBehindDoesNotFetchTheWholeInbox() = aClockFarBehind(saysWhenSent = true)
+
+    /** Not every phone's inbox says when a message was sent. */
+    @Test
+    fun aClockFarBehindIsNoticedWithoutTheNetworksTime() = aClockFarBehind(saysWhenSent = false)
+
+    private fun aClockFarBehind(saysWhenSent: Boolean) {
         begin()
         val inbox = FakeSms.inbox(app)
         // It is really 400 days later than the phone thinks. Reading was turned on yesterday; all of these came long before that.
@@ -403,7 +424,7 @@ class SmsReadingTest : PhoneTest() {
             val text = money(400 + id, amount = 100 + id, on = Dates.local(at).first).let { if (id % 2 == 0) it else it.substringBefore(" at ") }
             val message = IncomingSms("bKash", text, at)
             inbox.messages += message
-            inbox.sent[message] = at
+            if (saysWhenSent) inbox.sent[message] = at
         }
         catchUp()
         assertEquals("Added", emptyList<String>(), fromSms())
@@ -412,6 +433,27 @@ class SmsReadingTest : PhoneTest() {
         val asked = runCatching { runBlocking { SmsReading.readRecent(app) } }
         assertEquals("This phone's date is wrong. Set it right, then try again.", asked.exceptionOrNull()?.message)
         assertEquals(0, app.repository.waiting.value.size)
+    }
+
+    /** The date was set ahead for an hour, and a message came then: that one is no reason to read nothing until its day comes. */
+    @Test
+    fun aMessageFromADateSetAheadDoesNotStopTheReading() {
+        begin()
+        val inbox = FakeSms.inbox(app)
+        val now = System.currentTimeMillis()
+        app.preferences.smsReadUntil = now - DAY
+        val ahead = IncomingSms("bKash", money(31), now + 200 * DAY)
+        inbox.messages += ahead
+        inbox.sent[ahead] = ahead.receivedAt
+        for (id in 32..34) inbox.messages += IncomingSms("bKash", money(id, amount = 100 + id), now - id * 60_000L)
+        // Another one from then, which says no date; the network had it right.
+        val undated = IncomingSms("bKash", money(35, amount = 777).substringBefore(" at "), now + 200 * DAY + 60_000L)
+        inbox.messages += undated
+        inbox.sent[undated] = now - 3 * DAY
+        catchUp()
+        assertEquals(5, fromSms().size)
+        assertEquals(Dates.local(now - 3 * DAY).first, app.repository.data.value!!.live().transactions.single { it.amount == 777_00L }.date)
+        assertTrue(app.preferences.smsReadUntil in now..now + DAY)
     }
 
     /** From Android 15 on, "the phone has started" is also said when Hisab is opened after the phone had stopped it. */

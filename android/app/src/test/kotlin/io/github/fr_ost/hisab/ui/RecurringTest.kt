@@ -31,6 +31,7 @@ import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.Recurring
 import io.github.fr_ost.hisab.core.RecurringInput
 import io.github.fr_ost.hisab.core.Recurrings
+import io.github.fr_ost.hisab.core.Transaction
 import io.github.fr_ost.hisab.core.Words
 import io.github.fr_ost.hisab.ui.kit.LocalNotices
 import io.github.fr_ost.hisab.ui.kit.Notices
@@ -419,6 +420,27 @@ class RecurringTest : ScreenTest() {
         shoot("recurring-skipped")
         tap("Undo")
         assertEquals(next, rule("rent")!!.nextOccurrence)
+    }
+
+    /** The bank took it before its date and wrote so: it isn't to come any more, and the next one is the one after it. */
+    @Test
+    fun oneThatCameEarlyIsNotToComeAgain() {
+        val ledger = nothing.with("rent", expense("House rent", 24_000_00, day(3), Frequency.MONTHLY)).with("internet", expense("Internet bill", 1_250_00, day(5)))
+        val paid = Transaction("paid", EntryType.EXPENSE, 24_000_00, day(-1), accountId = "bank", categoryId = category("Bills"), scope = ExpenseScope.FAMILY, description = "House rent", smsKey = "sms:paid:0", createdAt = 50)
+        open(ledger.copy(transactions = listOf(paid)))
+        assertTrue(shows("1 scheduled"))
+        assertTrue(shows("−৳1,250"))
+        reach("is recorded already")
+        assertTrue(shows("The one ${comingOn(day(3), today)} is recorded already"))
+        val after = Dates.addMonths(day(3), 1)
+        assertTrue(shows("Next: ${comingDay(after, today)}"))
+        shoot("recurring-early")
+        press("More for House rent")
+        press("Skip the next one", exact = false)
+        soon("Skipped the one ${comingOn(after, today)}")
+        assertEquals(Dates.addMonths(day(3), 2), rule("rent")!!.nextOccurrence)
+        tap("Undo")
+        assertEquals(day(3), rule("rent")!!.nextOccurrence)
     }
 
     @Test

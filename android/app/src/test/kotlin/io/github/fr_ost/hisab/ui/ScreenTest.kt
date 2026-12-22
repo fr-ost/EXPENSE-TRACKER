@@ -3,6 +3,7 @@ package io.github.fr_ost.hisab.ui
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -26,6 +27,7 @@ import io.github.fr_ost.hisab.MainActivity
 import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.Demo
 import io.github.fr_ost.hisab.core.LedgerData
+import io.github.fr_ost.hisab.phone.SmsReading
 import java.io.File
 import kotlinx.coroutines.cancel
 import org.junit.Rule
@@ -50,6 +52,9 @@ abstract class ScreenTest {
     @get:Rule(order = 1) val closing = TestRule { test, about ->
         object : Statement() {
             override fun evaluate() = try {
+                // What an earlier test read and nobody has said yet would lie over the page as a message.
+                SmsReading.told()
+                SmsReading.toldRecent()
                 test.evaluate()
             } catch (e: Throwable) {
                 runCatching { e.addSuppressed(Throwable("On the screen: " + words().joinToString(" | "))) }
@@ -122,7 +127,18 @@ abstract class ScreenTest {
     /** Tap it. What is worked out in the background comes a moment later on a busy computer: it is waited for. */
     fun tap(text: String, exact: Boolean = true) {
         patiently { find(text, exact).assertExists() }
+        waitUntilUncovered(find(text, exact).fetchSemanticsNode())
         find(text, exact).performClick()
+        rule.waitForIdle()
+    }
+
+    /** A message along the bottom can lie over it, on a slow computer also a moment later than expected: as a person does, wait until that has gone. */
+    private fun waitUntilUncovered(node: SemanticsNode) {
+        val around = generateSequence(node) { it.parent }.toList()
+        val covered = rule.onAllNodes(MESSAGE).fetchSemanticsNodes().any { message ->
+            around.none { it.id == message.id } && generateSequence(message) { it.parent }.last().id == around.last().id && message.boundsInRoot.contains(node.boundsInRoot.center)
+        }
+        if (covered) rule.mainClock.advanceTimeBy(8_000)
         rule.waitForIdle()
     }
 
@@ -157,5 +173,10 @@ abstract class ScreenTest {
     /** Press the phone's Back. */
     fun back() {
         activity { it.onBackPressedDispatcher.onBackPressed() }
+    }
+
+    private companion object {
+        /** What Hisab says along the bottom (`NoticeCard`). */
+        val MESSAGE = SemanticsMatcher("a message along the bottom") { it.config.contains(SemanticsProperties.LiveRegion) && it.config.getOrNull(SemanticsActions.OnClick)?.label == "Dismiss" }
     }
 }

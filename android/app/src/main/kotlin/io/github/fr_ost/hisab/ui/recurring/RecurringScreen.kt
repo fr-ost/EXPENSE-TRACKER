@@ -113,7 +113,9 @@ fun RecurringScreen() {
     // The rules as they are recorded: what is tapped shows at once, also while the balances of a long ledger are still being worked out.
     val recorded by app.repository.data.collectAsStateWithLifecycle()
     val rules = remember(recorded) { recorded?.recurring.orEmpty().filterNot { it.deleted }.sortedWith(compareBy<Recurring> { it.nextOccurrence ?: "9999" }.thenBy { it.createdAt }) }
-    val coming = remember(rules, book.today) { Recurrings.upcoming(LedgerData(recurring = rules), book.today) }
+    val coming = remember(recorded, book.today) { recorded?.let { Recurrings.upcoming(it, book.today) }.orEmpty() }
+    // Their next one is recorded already, because its message came before its date: it isn't added again.
+    val early = remember(recorded, book.today) { recorded?.let { Recurrings.recordedEarly(it, book.today) }.orEmpty() }
     val added = remember(book) { book.live.transactions.mapNotNull { it.recurringId }.groupingBy { it }.eachCount() }
 
     var unfolded by rememberSaveable { mutableStateOf(false) }
@@ -151,11 +153,12 @@ fun RecurringScreen() {
 
     fun skip(rule: Recurring) {
         var saved: Recurring? = null
-        val outcome = change(rule) { data -> Recurrings.skipNext(data, rule.id).also { saved = it.firstOrNull() as? Recurring } } ?: return
+        val skipped = if (rule.id in early) Recurrings.afterNext(rule) else rule.nextOccurrence
+        val outcome = change(rule) { data -> Recurrings.skipNext(data, rule.id, book.today).also { saved = it.firstOrNull() as? Recurring } } ?: return
         val next = saved?.nextOccurrence
         changes.say(
             outcome,
-            "Skipped the one ${rule.nextOccurrence?.let { comingOn(it, book.today) }.orEmpty()}",
+            "Skipped the one ${skipped?.let { comingOn(it, book.today) }.orEmpty()}",
             "${book.title(rule)}: ${if (next != null) "the next one comes ${comingOn(next, book.today)}." else "that was the last one."}",
             tell = true,
         )
@@ -181,7 +184,7 @@ fun RecurringScreen() {
             item(key = "examples") { Examples { example = it } }
         } else {
             item(key = "coming") { Coming(coming, unfolded, { unfolded = !unfolded }, taps.open) }
-            val row: @Composable (Recurring) -> Unit = { rule -> RuleRow(rule, added[rule.id] ?: 0, menu == rule.id, { menu = if (it) rule.id else null }, taps) }
+            val row: @Composable (Recurring) -> Unit = { rule -> RuleRow(rule, added[rule.id] ?: 0, rule.id in early, menu == rule.id, { menu = if (it) rule.id else null }, taps) }
             group("Active", rules.filter { it.isActive && it.nextOccurrence != null }, row)
             group("Paused", rules.filter { !it.isActive && it.nextOccurrence != null }, row)
             group("Ended", rules.filter { it.nextOccurrence == null }, row)
@@ -213,11 +216,13 @@ private fun LazyListScope.group(title: String, rules: List<Recurring>, row: @Com
 /** One rule: what repeats and how often, when it comes next, a switch to pause it and what else can be done. All of it opens the form. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RuleRow(rule: Recurring, added: Int, menuOpen: Boolean, onMenu: (Boolean) -> Unit, taps: RuleTaps) {
+private fun RuleRow(rule: Recurring, added: Int, early: Boolean, menuOpen: Boolean, onMenu: (Boolean) -> Unit, taps: RuleTaps) {
     val c = Hisab.colors
     val book = LocalBook.current
     val name = book.title(rule)
     val next = rule.nextOccurrence
+    // The next one to come: not the one that came early and is recorded.
+    val coming = if (early) Recurrings.afterNext(rule) else next
     val stuck = remember(book, rule) { if (next == null) null else book.holdsBack(rule) }
 
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { taps.open(rule) }.padding(start = 18.dp, end = 6.dp, top = 12.dp, bottom = 5.dp)) {
@@ -239,8 +244,10 @@ private fun RuleRow(rule: Recurring, added: Int, menuOpen: Boolean, onMenu: (Boo
                         next == null -> (rule.endDate?.let { "Ended ${Words.medium(it)}" } ?: "Ended") to c.textSecondary
                         !rule.isActive -> "Paused" to c.textSecondary
                         next <= book.today -> "Due since ${Words.medium(next)}" to c.warningText
-                        else -> "Next: ${comingDay(next, book.today).let { if (it == "Tomorrow") "tomorrow" else it }}" to c.textSecondary
+                        coming == null -> "None after this one" to c.textSecondary
+                        else -> "Next: ${comingDay(coming, book.today).let { if (it == "Tomorrow") "tomorrow" else it }}" to c.textSecondary
                     }
+                    if (early && next != null) Text("The one ${comingOn(next, book.today)} is recorded already", style = Hisab.type.small, color = c.textTertiary)
                     QuietNote(words, style = Hisab.type.smallStrong, color = tone)
                     if (added > 0) Text(if (added == 1) "Added once" else "Added $added times", style = Hisab.type.small, color = c.textTertiary)
                 }
@@ -255,7 +262,7 @@ private fun RuleRow(rule: Recurring, added: Int, menuOpen: Boolean, onMenu: (Boo
                         // Once: while the menu fades away its rows can still be tapped.
                         fun leave(act: (Recurring) -> Unit): () -> Unit = { if (menuOpen) { onMenu(false); act(rule) } }
                         MenuItem("Edit", Lucide.Pencil, leave(taps.open))
-                        if (rule.isActive && next != null) MenuItem("Skip the next one", Lucide.SkipForward, leave(taps.skip), detail = comingDay(next, book.today))
+                        if (rule.isActive && coming != null) MenuItem("Skip the next one", Lucide.SkipForward, leave(taps.skip), detail = comingDay(coming, book.today))
                         if (added > 0) MenuItem("See what it has added", Lucide.History, leave(taps.history))
                         MenuItem("Delete", Lucide.Trash2, leave(taps.delete), danger = true)
                     }

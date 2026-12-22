@@ -92,6 +92,8 @@ internal fun SeveralBar(chosen: List<Transaction>, shown: Int, onAll: () -> Unit
 
     /** `asIs`: said when none of them changes. */
     fun change(verb: String, detail: String?, asIs: String, what: (LedgerData) -> List<Synced>) {
+        // A second tap would find nothing to change, and say so in place of the Undo.
+        if (busy) return
         busy = true
         // Very many take a moment to save: not on the screen's own thread, and also when the page is left meanwhile.
         app.scope.launch {
@@ -102,8 +104,7 @@ internal fun SeveralBar(chosen: List<Transaction>, shown: Int, onAll: () -> Unit
             } else {
                 changes.say(outcome, "$verb ${book.countOf(changed)}", detail, tell = true)
             }
-            busy = false
-            if (outcome is Outcome.Done) onDone()
+            if (outcome is Outcome.Done) onDone() else busy = false
         }
     }
     fun closed() {
