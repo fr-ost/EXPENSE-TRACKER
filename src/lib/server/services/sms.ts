@@ -3,13 +3,13 @@ import { createHash } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import { addDays, fromDbDate, toDbDate, type Clock, type ISODate } from "@/lib/dates";
 import type { EntryType, ExpenseScope } from "@/lib/domain";
-import { normalizeMoney, type Money } from "@/lib/money";
-import { normalizeSmsText } from "@/lib/sms/parse";
-import type { SmsBalanceInput, SmsImportInput } from "@/lib/validation";
+import { compareMoney, normalizeMoney, type Money } from "@/lib/money";
+import { normalizeSmsText, parseSms } from "@/lib/sms/parse";
+import type { SmsBalanceInput, SmsImportInput, TransactionInput } from "@/lib/validation";
 import { prisma, type Tx } from "../db";
 import { AppError, invalid } from "../errors";
 import type { UserId } from "../user-id";
-import { isUniqueViolation } from "./mappers";
+import { isUniqueViolation, money } from "./mappers";
 import { loggedTimeFor, resolveEntry } from "./transactions";
 
 /**
@@ -160,10 +160,10 @@ const PLACED = { id: true, idempotencyKey: true, accountId: true, toAccountId: t
 /**
  * An SMS balance replaces the account's balance — nothing is added to it. The
  * newest message for an account (none sent later, and no balance you entered
- * for a later moment) sets the balance as of now: everything already recorded
- * is taken as included, so the account shows exactly what the bank or wallet
- * said. An older message is kept as history at its own moment. Idempotent per
- * message.
+ * for a later moment, the opening balance included) sets the balance as of
+ * now: everything already recorded is taken as included, so the account shows
+ * exactly what the bank or wallet said. An older message is kept as history at
+ * its own moment. Idempotent per message.
  */
 async function saveSmsCheckpoint(
   client: Tx,
@@ -174,6 +174,9 @@ async function saveSmsCheckpoint(
   const at = input.messageTime ?? "24:00";
   const [{ newer }] = await client.$queryRaw<[{ newer: boolean }]>`
     SELECT EXISTS (
+      SELECT 1 FROM "Account" a
+      WHERE a."userId" = ${userId} AND a."id" = ${input.accountId} AND a."openingDate" > ${input.messageDate}::date
+    ) OR EXISTS (
       SELECT 1 FROM "BalanceCheckpoint" c
       WHERE c."userId" = ${userId} AND c."accountId" = ${input.accountId} AND (
         (c."source" = 'SMS' AND (c."messageDate" > ${input.messageDate}::date OR (
@@ -233,12 +236,67 @@ class PossibleDuplicate extends Error {
   }
 }
 
+/** What linking a message needs to know of the recorded transaction. */
+const RECORDED = { ...PLACED, type: true, amount: true, categoryId: true, description: true, notes: true, affectsBalance: true } as const;
+type Recorded = Prisma.TransactionGetPayload<{ select: typeof RECORDED }>;
+
 /**
- * The user confirmed a flagged message is a transaction already recorded
- * (e.g. typed in by hand). The message becomes its record: the transaction
- * takes the message's date and time — the bank's clock beats a guess — so the
- * balance the message reports lands right after it, and pasting the message
- * again finds it.
+ * The transfer that a recorded expense or income and a message are the two
+ * halves of: the same money out of one of your accounts and into another.
+ * Null when the message tells of the recorded side itself, or of something
+ * else.
+ */
+async function transferOf(
+  tx: Tx,
+  userId: UserId,
+  item: ImportItem,
+  recorded: Recorded,
+  clock: Clock,
+): Promise<Omit<Extract<TransactionInput, { type: "TRANSFER" }>, "date" | "time"> | null> {
+  const read = (text: string) => parseSms(text, { today: clock.today });
+  const draft = item.transaction;
+  const transfer = draft.type === "TRANSFER" ? draft : null;
+  // A message read as a transfer is about one of its two accounts (see ownAccountId, components/sms/sms-model.ts).
+  const incoming = transfer ? read(item.text).direction === "credit" : draft.type === "INCOME";
+  const own = transfer && incoming ? transfer.toAccountId : draft.accountId;
+  const other = !transfer ? recorded.accountId : incoming ? transfer.accountId : transfer.toAccountId;
+  if (recorded.type !== (incoming ? "EXPENSE" : "INCOME") || other !== recorded.accountId || own === other) return null;
+  if (compareMoney(money(recorded.amount), draft.amount) !== 0) return null;
+  // An account that isn't there is for resolveEntry to refuse.
+  const currencies = await tx.account.findMany({ where: { userId, id: { in: [own, other] } }, select: { currency: true }, distinct: ["currency"] });
+  if (currencies.length > 1) return null;
+
+  // Still called what its own message was read as ("City Bank debit")? Then it takes the transfer's name: how a
+  // name was recorded last is repeated for the next message (checkSms), and the bank's next debit may be anything.
+  const unnamed = recorded.idempotencyKey?.startsWith("sms:") && read(recorded.notes ?? "").description === recorded.description;
+  return {
+    type: "TRANSFER",
+    accountId: incoming ? other : own,
+    toAccountId: incoming ? own : other,
+    amount: draft.amount,
+    toAmount: null,
+    countAsExpense: transfer?.countAsExpense ?? false,
+    categoryId: transfer?.categoryId ?? null,
+    scope: transfer?.scope ?? null,
+    description: transfer && unnamed ? transfer.description : recorded.description,
+    notes: recorded.notes,
+  };
+}
+
+/** When an entry counts, for comparing: its time, else when it was logged, else the end of its day. */
+const momentOf = (row: { date: Date; time: string | null; loggedTime: string | null }) =>
+  `${fromDbDate(row.date)} ${row.time ?? row.loggedTime ?? "24:00"}`;
+
+/**
+ * The user confirmed a flagged message is a transaction already recorded.
+ * - Typed in by hand, it becomes the message's record: it takes the message's
+ *   key, so pasting it again finds it, and its date and time — the bank's
+ *   clock beats a guess — so the balance it reports lands right after it.
+ * - Recorded from another message (the other side of a transfer), it stays
+ *   that one's, at the earlier of the two moments: any later, and it would
+ *   move past the balance that message reported and change it.
+ * - Recorded as spending or income, when this message is its other half on
+ *   another of your accounts, it becomes the transfer between them.
  */
 async function linkToRecorded(
   tx: Tx,
@@ -248,23 +306,27 @@ async function linkToRecorded(
   mainKey: string,
   clock: Clock,
 ): Promise<SmsImportResult> {
-  const target = await tx.transaction.findUnique({ where: { id: targetId, userId }, select: { ...PLACED, type: true } });
+  const target = await tx.transaction.findUnique({ where: { id: targetId, userId }, select: RECORDED });
   if (!target || target.type === "ADJUSTMENT") throw invalid("That transaction no longer exists.");
-  const date = item.transaction.date;
-  const time = item.transaction.time ?? target.time;
+  const fromSms = !!target.idempotencyKey?.startsWith("sms:");
+
+  const { date } = item.transaction;
+  const time = item.transaction.time ?? (fromSms ? null : target.time);
   const unmoved = fromDbDate(target.date) === date && target.time === time;
+  const sent = { date: toDbDate(date), time, loggedTime: time ? null : unmoved ? target.loggedTime : loggedTimeFor(date, null, clock) };
+  const { date: day, time: clockTime, loggedTime } = fromSms && momentOf(target) <= momentOf(sent) ? target : sent;
+
+  const transfer = await transferOf(tx, userId, item, target, clock);
+  const data = transfer
+    ? // As in an edit, the account it is recorded on may be inactive; the other may not.
+      await resolveEntry(tx, userId, { ...transfer, date: fromDbDate(day), time: clockTime }, clock, { ...target, toAccountId: target.accountId })
+    : { date: day, time: clockTime, loggedTime };
   const linked = await tx.transaction.update({
     where: { id: target.id, userId },
-    data: {
-      date: toDbDate(date),
-      time,
-      loggedTime: time ? null : unmoved ? target.loggedTime : loggedTimeFor(date, null, clock),
-      // Keep a key another message already gave it (the other side of a transfer).
-      ...(target.idempotencyKey?.startsWith("sms:") ? {} : { idempotencyKey: mainKey }),
-    },
+    data: { ...data, ...(fromSms ? {} : { idempotencyKey: mainKey }) },
     select: PLACED,
   });
-  return { status: "exists", ids: [linked.id], balanceSaved: await recordReportedBalance(tx, userId, item, linked, clock) };
+  return { status: "exists", ids: [linked.id], balanceSaved: await recordReportedBalance(tx, userId, item, { ...linked, ...sent }, clock) };
 }
 
 async function importOne(userId: UserId, item: ImportItem, clock: Clock): Promise<SmsImportResult> {

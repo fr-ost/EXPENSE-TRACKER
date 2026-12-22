@@ -222,6 +222,110 @@ describe("messages that aren't transactions", () => {
   });
 });
 
+describe("codes, and warnings about them", () => {
+  it("a safety footer doesn't hide the transaction above it", () => {
+    expect(parse("BDT 1,250.00 spent at SHWAPNO with card 4567. Never share your PIN or OTP with anyone.")).toMatchObject({
+      direction: "debit",
+      channel: "payment",
+      amount: "1250.00",
+      counterparty: "Shwapno",
+      accountDigits: "4567",
+      ignored: null,
+    });
+    expect(parse("Tk 700 paid to DESCO. Do not share your OTP/PIN. For any query call 16247.")).toMatchObject({
+      direction: "debit",
+      channel: "bill",
+      amount: "700.00",
+      counterparty: "Desco",
+      ignored: null,
+    });
+  });
+
+  it("the transaction reads as if the footer weren't there", () => {
+    const alerts = [
+      "Payment Tk 350.00 to Daraz Bangladesh Ltd (01712345678) successful. Balance Tk 1,000.00. TrxID BIU1EF7G8H at 28/09/2026 12:00.",
+      "You have received Tk 500.00 from 01712345678. Ref 12. Fee Tk 0.00. Balance Tk 1,010.14. TrxID BIR7ZX2T1B at 27/09/2026 20:03.",
+      "Dear Customer, your A/C 123.***.4567 has been debited by BDT 2,500.00 on 28-09-2026 13:05. Avl Bal BDT 45,000.00.",
+      "Your Card ending 1234 has been used for BDT 1,250.00 at DARAZ BD on 28-Sep-2026 14:22:10. Available limit BDT 98,750.00.",
+      "Tk 900.00 debited from A/C **4567.",
+      "আপনার অ্যাকাউন্ট থেকে ৫০০ টাকা উত্তোলন করা হয়েছে। তারিখ: ২৮/০৯/২০২৬।",
+    ];
+    const footers = [
+      "Never share your PIN or OTP with anyone.",
+      "Do not share your OTP/PIN. Call 16247.",
+      "Please don't share your OTP, PIN, CVV or password with anyone. Helpline: 16234",
+      "Never disclose your ATM PIN, card number or OTP to anyone.",
+      "We never ask for your OTP or PIN.",
+      "The bank will never call you for OTP, PIN or password.",
+      "Keep your OTP and PIN secret.",
+      "Beware of fraudsters asking for OTP.",
+      "PIN/OTP কাউকে বলবেন না।",
+      "আপনার পিন ও OTP গোপন রাখুন।",
+      "ওটিপি বা পিন কারো সাথে শেয়ার করবেন না।",
+    ];
+    const read = (text: string) => ({ ...parse(text), text: "" });
+    for (const alert of alerts) {
+      expect(read(alert).ignored, alert).toBeNull();
+      for (const footer of footers) {
+        expect(read(`${alert} ${footer}`), footer).toEqual(read(alert));
+        expect(read(`${alert}\n${footer}`), footer).toEqual(read(alert));
+        expect(read(`${footer} ${alert}`), footer).toEqual(read(alert));
+      }
+    }
+    // Without a full stop anywhere, too.
+    expect(parse("Tk 700 paid to DESCO Do not share your OTP/PIN Call 16247")).toMatchObject({ amount: "700.00", counterparty: "Desco", ignored: null });
+    expect(parse("Keep your PIN and OTP secret Purchase BDT 1,250.00 at DARAZ on 28-SEP-26 card 4567")).toMatchObject({ amount: "1250.00", counterparty: "Daraz", ignored: null });
+  });
+
+  it("a payment made with a code, or that has an approval code, is a payment", () => {
+    const paid = "BDT 1,250.00 purchased at DARAZ with your City Bank Card ***1234 on 22-SEP-26";
+    for (const text of [`${paid}, verified by OTP.`, `${paid}. Approval code 482913.`, `${paid}. Approval code 482913. Never share your OTP.`]) {
+      expect(parse(text), text).toMatchObject({ direction: "debit", amount: "1250.00", counterparty: "Daraz", accountDigits: "1234", ignored: null });
+    }
+    // And a balance is a balance.
+    expect(parse("Your bKash account balance is Tk 8,000.00. Never share your PIN or OTP.")).toMatchObject({ amount: null, balance: "8000.00", ignored: "no_amount" });
+  });
+
+  it("a message that carries a code is one, whatever it says beside it", () => {
+    for (const text of [
+      "Your bKash verification code is 123456. Never share your code and PIN with anyone.",
+      "Your OTP is 482913 for BDT 500.00 at Daraz. Never share your OTP with anyone.",
+      "Your OTP is 482913, do not share it with anyone. Amount BDT 1,250.00 at DARAZ, card ending 1234.",
+      "Do not share OTP 482913 with anyone. Purchase of BDT 1,250.00 at DARAZ with City Bank card ending 1234.",
+      "482913 is your OTP for BDT 1,250.00 at DARAZ with City Bank Card ***1234. Valid for 3 minutes. Do not share with anyone.",
+      "482913 is your One-Time Password (OTP) for BDT 1,250.00 at DARAZ. Do not share OTP with anyone.",
+      "Use 482913 as your OTP for a transaction of BDT 1,250.00 at DARAZ.",
+      "Your one-time password for BDT 1,250.00 at DARAZ on 22-SEP-26 is 482913.",
+      "OTP for your payment of Tk. 500 to DARAZ.COM: 482913. Valid for 2 min.",
+      "Your One Time Password (OTP) is: 482 913. Txn BDT 1,250.00 at DARAZ.",
+      "OTP to access your account is 4829.",
+      "Money once transferred can't be returned. Your OTP to send Tk 500.00 to 01712345678 is 482913.",
+      // The code is called something else, or nothing at all; only the warning says what it is.
+      "Your TAC is 482913 for a transfer of BDT 500.00 to 01712345678. Do not share your OTP/PIN with anyone.",
+      "Enter 482913 to confirm your payment of BDT 1,250.00 to DARAZ. Never share your OTP with anyone.",
+      "482913. BDT 1,250.00 at DARAZ. Do not share this OTP with anyone.",
+      "Your OTP is 482913 BDT 1,250.00 at DARAZ never share your OTP with anyone",
+      // Bengali.
+      "DARAZ-এ ১,২৫০ টাকা পেমেন্টের জন্য আপনার ওটিপি ৪৮২৯১৩। কাউকে বলবেন না।",
+      "আপনার OTP ৪৮২৯১৩। পরিমাণ ৳১,২৫০।",
+    ]) {
+      expect(parse(text), text).toMatchObject({ ignored: "otp", confidence: "low" });
+    }
+  });
+
+  it("asking for a code isn't a payment yet", () => {
+    for (const text of [
+      "Enter the OTP sent to your mobile to complete your payment of BDT 1,250.00 at DARAZ with card ending 1234.",
+      "Dear Customer, an OTP has been sent successfully to your registered mobile for the purchase of BDT 1,250.00 at DARAZ on 28-SEP-26. City Bank",
+      "BDT 1,250.00 is to be paid to DARAZ from A/C **4567. OTP has been emailed to you.",
+    ]) {
+      expect(parse(text), text).toMatchObject({ ignored: "reminder", confidence: "low" });
+    }
+    // A warning alone says nothing about money at all.
+    expect(parse("Never share your PIN or OTP with anyone. Call 16247.").ignored).toBe("no_amount");
+  });
+});
+
 describe("splitting pasted text", () => {
   it("splits on blank lines and on lines that are complete alerts", () => {
     const text = [
@@ -304,6 +408,97 @@ describe("messages that only report a balance", () => {
       "Nagad: Your account balance is Tk. 8,000.00",
     ]) {
       expect(parse(text), text).toMatchObject({ amount: null, balance: "8000.00", ignored: "no_amount" });
+    }
+  });
+});
+
+describe("a balance the bank asks for", () => {
+  it("is never the account's balance", () => {
+    expect(parse("Tk 500.00 debited from A/C 1234 at SHWAPNO. Please maintain minimum balance Tk 1,000.00")).toMatchObject({
+      direction: "debit",
+      amount: "500.00",
+      balance: null,
+      balanceCurrency: null,
+      counterparty: "Shwapno",
+      accountDigits: "1234",
+      ignored: null,
+    });
+    // Nothing to add, and no balance to save either.
+    expect(parse("Dear Customer, minimum balance of BDT 5,000.00 is required in A/C 4567.")).toMatchObject({
+      amount: null,
+      balance: null,
+      accountDigits: "4567",
+      ignored: "no_amount",
+    });
+  });
+
+  it("whatever it is called, and with or without a currency", () => {
+    for (const asked of [
+      "Please maintain minimum balance Tk 1,000.00",
+      "Min. balance Tk 1,000.00 applies",
+      "Min Bal: Tk1,000.00",
+      "Min. Bal. BDT 1,000",
+      "Keep minimum-balance of BDT 1,000.00 to avoid charges",
+      "Required balance BDT 1,000.00",
+      "Required minimum balance is BDT 1,000.00",
+      "Minimum required monthly average balance: BDT 1,000.00",
+      "The minimum balance requirement is BDT 1,000.00",
+      "Minimum savings account balance BDT 1,000.00",
+      "Your account is below the minimum of BDT 1,000.00",
+      "An average balance BDT 1,000.00 is required",
+      "A balance of BDT 1,000.00 is required in your account",
+      "Balance BDT 1,000.00 must be maintained",
+      "Please maintain a balance of BDT 1,000.00",
+      "Please keep balance Tk 1,000.00 for auto debit",
+      "Please keep your account balance above BDT 1,000.00",
+      "Please ensure a balance of BDT 1,000.00 for your next EMI",
+      "Your balance must be BDT 1,000.00 or more",
+      "Minimum balance (MAB) of BDT 1,000.00 applies",
+      "Please maintain minimum\nbalance Tk 1,000.00",
+      // Written without a currency, or with it behind.
+      "Please maintain minimum balance 1,000.00",
+      "Minimum balance of 1,000 BDT is required",
+      "Balance 1,000.00 is required",
+      // Bengali.
+      "অ্যাকাউন্টে ন্যূনতম ব্যালেন্স ১,০০০ টাকা রাখুন",
+      "অ্যাকাউন্টে ন্যূনতম ১,০০০ টাকা ব্যালেন্স রাখুন",
+      "সর্বনিম্ন ব্যালেন্স ৳১,০০০.০০",
+      "মিনিমাম ব্যালেন্স: ১,০০০ টাকা",
+      "প্রয়োজনীয় ব্যালেন্স ১,০০০ টাকা",
+      "ন্যূনতম গড় ব্যালেন্স ১,০০০",
+      "অ্যাকাউন্টে ব্যালেন্স ১,০০০ টাকা রাখুন",
+    ]) {
+      expect(parse(`${asked}.`), asked).toMatchObject({ amount: null, balance: null, ignored: "no_amount" });
+      // Beside a transaction it changes nothing about it…
+      const paid = "BDT 230.00 debited from A/C ***4567 on 28-SEP-26";
+      expect(parse(`${paid}. ${asked}.`), asked).toMatchObject({ amount: "230.00", balance: null, ignored: null });
+      // …nor about the balance the account does hold, on either side of it.
+      expect(parse(`${paid}. Avl Bal BDT 9,770.00. ${asked}.`), asked).toMatchObject({ amount: "230.00", balance: "9770.00" });
+      expect(parse(`${asked}. ${paid}. Avl Bal: 9,770.00`), asked).toMatchObject({ amount: "230.00", balance: "9770.00" });
+    }
+  });
+
+  it("leaves the balance it is compared with", () => {
+    expect(
+      parse("BDT 230.00 debited from A/C ***4567 on 28-SEP-26 for not maintaining minimum balance of BDT 5,000.00. Avl Bal BDT 9,770.00"),
+    ).toMatchObject({ amount: "230.00", balance: "9770.00" });
+    expect(parse("Minimum balance alert: your balance is Tk 800.00")).toMatchObject({ amount: null, balance: "800.00" });
+    expect(parse("Your A/C **4567 is below the minimum balance. Your current balance is BDT 800.00")).toMatchObject({ amount: null, balance: "800.00" });
+    expect(parse("A/C **4567: balance BDT 800.00 is below the required minimum balance BDT 1,000.00")).toMatchObject({ amount: null, balance: "800.00" });
+    // Ten minutes are no minimum, and what another sentence or line asks for is something else.
+    expect(parse("Call charged Tk 6.50 for 10 min. Balance Tk 23.50")).toMatchObject({ amount: "6.50", balance: "23.50" });
+    for (const other of ["No action required.", "No action required\n", "Please keep your card safe.", "Please keep this SMS for reference.", "Thank you for keeping your account active,"]) {
+      expect(parse(`Tk 500.00 debited from A/C **4567. ${other} Balance: Tk 9,500.00`), other).toMatchObject({ amount: "500.00", balance: "9500.00" });
+    }
+  });
+
+  it("doesn't hide what falling below it cost", () => {
+    for (const text of [
+      "Your A/C ***4567 fell below the minimum balance. BDT 230.00 has been debited on 28-SEP-26. Balance BDT 4,770.00",
+      "Your A/C ***4567 fell below the minimum balance\nBDT 230.00 debited on 28-SEP-26. Balance BDT 4,770.00",
+      "For not maintaining minimum balance BDT 230.00 has been debited from A/C ***4567 on 28-SEP-26. Balance BDT 4,770.00",
+    ]) {
+      expect(parse(text), text).toMatchObject({ direction: "debit", amount: "230.00", balance: "4770.00", accountDigits: "4567", ignored: null });
     }
   });
 });

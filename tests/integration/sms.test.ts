@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/server/db";
-import { getAccount } from "@/lib/server/services/accounts";
+import { balanceAsOf, getAccount, setAccountActive } from "@/lib/server/services/accounts";
+import { periodSummary } from "@/lib/server/services/analytics";
 import { listBalanceUpdates } from "@/lib/server/services/balances";
 import { checkSms, importSms, saveSmsBalances, smsFingerprint } from "@/lib/server/services/sms";
 import { createTransaction, deleteTransaction, getTransaction, updateTransaction } from "@/lib/server/services/transactions";
@@ -319,6 +320,29 @@ describe("an SMS balance replaces the balance", () => {
     expect(await balance()).toBe("4000.00");
   });
 
+  it("a message from before the opening date never sets today's balance", async () => {
+    // The account was opened in Hisab with what it held on 1 September; last month's message is pasted after that.
+    await importSms(me, received("500", "800", "10:05", "2026-08-31"), DAY, "15:00:00");
+    expect(await balance()).toBe("5000.00");
+    // It is history: what the account held back then.
+    const [update] = await listBalanceUpdates(me, bkash);
+    expect(update).toMatchObject({ date: "2026-08-31", time: "10:05", balance: "800.00", source: "SMS" });
+    expect(await balanceAsOf(me, bkash, "2026-08-31")).toBe("800.00");
+    expect(await balanceAsOf(me, bkash, "2026-09-01")).toBe("5000.00");
+
+    // The same for a message that only reports a balance, with or without a time.
+    const reported = (text: string, amount: string, time: string | null) => ({ text, balance: { accountId: bkash, amount }, reportedAt: { date: "2026-08-20", time } });
+    expect(
+      await saveSmsBalances(me, [reported("Your bKash account balance is Tk 300.00.", "300.00", "09:00"), reported("Balance: Tk 310.00", "310.00", null)], { today: DAY, time: "15:05:00" }),
+    ).toEqual([{ saved: true }, { saved: true }]);
+    expect(await balance()).toBe("5000.00");
+    expect(await balanceAsOf(me, bkash, "2026-08-20")).toBe("310.00");
+
+    // A message sent since then still does, from the opening date on.
+    await importSms(me, received("200", "5200", "08:00", "2026-09-01"), DAY, "15:10:00");
+    expect(await balance()).toBe("5200.00");
+  });
+
   it("a message that only reports a balance sets it, once", async () => {
     const text = "Your bKash account balance is Tk 8,000.00.";
     const item = { text, balance: { accountId: bkash, amount: "8000.00" }, reportedAt: { date: DAY, time: null } };
@@ -356,5 +380,192 @@ describe("an SMS stamped a minute ahead of the clock", () => {
       "15:00:20",
     );
     expect((await getAccount(me, bkash, "2026-10-03")).balance).toBe("600.00");
+  });
+});
+
+describe("a message that is the other half of a transfer between your own accounts", () => {
+  const DAY = "2026-10-03";
+  const SENT = "Dear Customer, BDT 5,000.00 has been debited from your A/C ***4567 on 03/10/2026 10:00. Avl Bal BDT 45,000.00. City Bank";
+  const RECEIVED = "You have received deposit from iBanking of Tk 5,000.00 from City Bank. Fee Tk 0.00. Balance Tk 5,100.00. TrxID BJ31ABCDEF at 03/10/2026 10:02";
+  let bank: string;
+  let bkash: string;
+  let cash: string;
+  let food: string;
+  let gifts: string;
+
+  beforeEach(async () => {
+    await resetData();
+    bank = await makeAccount({ name: "City Bank 4567", type: "BANK", openingBalance: "50000", openingDate: "2026-09-01" });
+    bkash = await makeAccount({ name: "bKash", type: "MOBILE_WALLET", openingBalance: "100", openingDate: "2026-09-01" });
+    cash = await makeAccount({ name: "Cash", openingBalance: "1000", openingDate: "2026-09-01" });
+    food = await categoryId("EXPENSE", "Food");
+    gifts = await categoryId("INCOME", "Other");
+  });
+
+  /** A message as it is handed in: what it was read as, and the balance it reports. */
+  const sms = (text: string, transaction: object, balance: { accountId: string; amount: string } | null = null, sameAs: string | null = null) =>
+    smsImportInput.parse({ items: [{ text, transaction: { amount: "5000.00", date: DAY, notes: text, ...transaction }, balance, sameAs }] });
+
+  /** The bank's message, read as spending. */
+  const sent = (sameAs?: string, time: string | null = "10:00") =>
+    sms(SENT, { type: "EXPENSE", accountId: bank, categoryId: food, scope: "FAMILY", time, description: "City Bank debit" }, { accountId: bank, amount: "45000.00" }, sameAs);
+  /** bKash's message, read as income. */
+  const received = (sameAs?: string) =>
+    sms(RECEIVED, { type: "INCOME", accountId: bkash, categoryId: gifts, time: "10:02", description: "Money received" }, { accountId: bkash, amount: "5100.00" }, sameAs);
+  /** Either message, read as the transfer it is. */
+  const moved = (text: string, balance: { accountId: string; amount: string } | null, sameAs?: string, overrides: object = {}) =>
+    sms(text, { type: "TRANSFER", accountId: bank, toAccountId: bkash, time: text === SENT ? "10:00" : "10:02", description: "Add money", ...overrides }, balance, sameAs);
+
+  /** Hand a message in at a moment, and get the transaction it is recorded as. */
+  const add = async (input: ReturnType<typeof sms>, clockTime: string) => {
+    const [result] = await importSms(me, input, DAY, clockTime);
+    expect(result.status).toBe(input.items[0].sameAs ? "exists" : "added");
+    return result.status === "added" || result.status === "exists" ? result.ids[0] : "";
+  };
+  const balances = async () => [(await getAccount(me, bank, DAY)).balance, (await getAccount(me, bkash, DAY)).balance];
+  const typed = (transaction: object): TransactionInput =>
+    smsImportInput.parse({ items: [{ text: "typed", transaction: { amount: "5000", date: DAY, description: "Typed", ...transaction } }] }).items[0].transaction;
+
+  it("turns the recorded spending into a transfer, and each account holds what its message says", async () => {
+    // Read as it arrived, before bKash's own message.
+    const id = await add(sent(), "10:00:30");
+    expect(await balances()).toEqual(["45000.00", "100.00"]);
+
+    // bKash names the bank, so its message reads as the transfer — which looks like the recorded expense.
+    const other = moved(RECEIVED, { accountId: bkash, amount: "5100.00" });
+    expect((await importSms(me, other, DAY, "10:02:30"))[0]).toMatchObject({ status: "possible_duplicate", similar: { id } });
+    other.items[0].sameAs = id;
+    expect((await importSms(me, other, DAY, "10:02:40"))[0]).toEqual({ status: "exists", ids: [id], balanceSaved: true });
+
+    expect(await prisma.transaction.count()).toBe(1);
+    expect(await getTransaction(me, id)).toMatchObject({
+      type: "TRANSFER",
+      amount: "5000.00",
+      toAmount: null,
+      account: { id: bank },
+      toAccount: { id: bkash },
+      category: null,
+      scope: null,
+      countAsExpense: false,
+      // Still the record of the bank's message, but called what it is.
+      fromSms: true,
+      description: "Add money",
+      notes: SENT,
+    });
+    expect(await balances()).toEqual(["45000.00", "5100.00"]);
+    expect(await periodSummary(me, DAY, DAY, "BDT")).toMatchObject({ income: "0.00", expenses: "0.00", transfers: "5000.00", transferCount: 1 });
+
+    // The bank's message is still found when it comes again.
+    expect((await importSms(me, sent(), DAY, "11:00:00"))[0]).toMatchObject({ status: "exists", ids: [id] });
+  });
+
+  it("the same when the other message was read as income", async () => {
+    const id = await add(sent(), "10:00:30");
+    expect(await add(received(id), "10:02:30")).toBe(id);
+    expect(await getTransaction(me, id)).toMatchObject({ type: "TRANSFER", account: { id: bank }, toAccount: { id: bkash }, category: null, scope: null });
+    expect(await balances()).toEqual(["45000.00", "5100.00"]);
+    expect(await prisma.transaction.count()).toBe(1);
+  });
+
+  it("and when the income was recorded first, and the bank's message comes after", async () => {
+    for (const second of [sent, (id: string) => moved(SENT, { accountId: bank, amount: "45000.00" }, id)]) {
+      const id = await add(received(), "10:02:30");
+      expect(await balances()).toEqual(["50000.00", "5100.00"]);
+      expect(await add(second(id), "10:03:00")).toBe(id);
+      expect(await getTransaction(me, id)).toMatchObject({ type: "TRANSFER", account: { id: bank }, toAccount: { id: bkash }, category: null, description: "Money received", notes: RECEIVED });
+      expect(await balances()).toEqual(["45000.00", "5100.00"]);
+      expect(await periodSummary(me, DAY, DAY, "BDT")).toMatchObject({ income: "0.00", expenses: "0.00", transfers: "5000.00" });
+      await deleteTransaction(me, id);
+      await prisma.balanceCheckpoint.deleteMany();
+    }
+  });
+
+  it("keeps a name you gave it", async () => {
+    const mine = sent();
+    mine.items[0].transaction.description = "To bKash for the rent";
+    const id = await add(mine, "10:00:30");
+    await add(moved(RECEIVED, { accountId: bkash, amount: "5100.00" }, id), "10:02:30");
+    expect(await getTransaction(me, id)).toMatchObject({ type: "TRANSFER", description: "To bKash for the rent", notes: SENT });
+  });
+
+  it("the money arrives without any reported balance too, and a typed entry takes the message's moment", async () => {
+    const { id } = await createTransaction(me, typed({ type: "EXPENSE", accountId: bank, categoryId: food, scope: "PERSONAL", date: "2026-10-02", notes: "to bKash" }), { today: DAY });
+    const other = received(id);
+    other.items[0].balance = null;
+    expect((await importSms(me, other, DAY, "10:02:30"))[0]).toEqual({ status: "exists", ids: [id], balanceSaved: false });
+    expect(await getTransaction(me, id)).toMatchObject({ type: "TRANSFER", date: DAY, time: "10:02", description: "Typed", notes: "to bKash", fromSms: true });
+    expect(await balances()).toEqual(["45000.00", "5100.00"]);
+    // The message is linked to it now.
+    expect((await importSms(me, received(), DAY, "10:05:00"))[0]).toMatchObject({ status: "exists", ids: [id] });
+  });
+
+  it("counts from the earlier of two messages, so neither reported balance is moved", async () => {
+    // Each balance is recorded when its message is read; the money left before both.
+    const recorded = await add(moved(SENT, { accountId: bank, amount: "45000.00" }), "10:00:30");
+    await add(moved(RECEIVED, { accountId: bkash, amount: "5100.00" }, recorded), "10:02:30");
+    expect(await balances()).toEqual(["45000.00", "5100.00"]);
+    expect((await getTransaction(me, recorded)).time).toBe("10:00");
+    await deleteTransaction(me, recorded);
+    await prisma.balanceCheckpoint.deleteMany();
+
+    // A bank that states no time was read at 10:00:30; bKash says 10:02.
+    const untimed = await add(sent(undefined, null), "10:00:30");
+    await add(received(untimed), "10:02:30");
+    expect(await getTransaction(me, untimed)).toMatchObject({ type: "TRANSFER", time: null });
+    expect(await balances()).toEqual(["45000.00", "5100.00"]);
+  });
+
+  it("a transfer you count as spending stays spending", async () => {
+    const id = await add(sent(), "10:00:30");
+    await add(moved(RECEIVED, { accountId: bkash, amount: "5100.00" }, id, { countAsExpense: true, categoryId: food, scope: "FAMILY" }), "10:02:30");
+    expect(await getTransaction(me, id)).toMatchObject({ type: "TRANSFER", toAccount: { id: bkash }, countAsExpense: true, category: { id: food }, scope: "FAMILY" });
+    expect(await periodSummary(me, DAY, DAY, "BDT")).toMatchObject({ income: "0.00", expenses: "5000.00" });
+  });
+
+  it("leaves an entry alone that isn't the other half", async () => {
+    const expense = { type: "EXPENSE", accountId: bank, categoryId: food, scope: "PERSONAL" };
+    const usd = await makeAccount({ name: "Dollars", currency: "USD", openingBalance: "9000", openingDate: "2026-09-01" });
+    const CASH_OUT = "Cash Out Tk 5,000.00 to 01912345678 successful. Fee Tk 92.50. Balance Tk 7.50. TrxID BJ32ABCDEF at 03/10/2026 10:02";
+    const cases: Array<[string, object, ReturnType<typeof sms>]> = [
+      ["another amount", { ...expense, amount: "5000.01" }, received()],
+      ["another currency", { ...expense, accountId: usd }, received()],
+      ["another currency, read as a conversion", { ...expense, accountId: usd }, moved(RECEIVED, null, undefined, { accountId: usd, toAmount: "5000.00" })],
+      ["the same side", expense, sent()],
+      ["the same account", { type: "INCOME", accountId: bank, categoryId: gifts }, sent()],
+      ["two incomes", { type: "INCOME", accountId: bank, categoryId: gifts }, received()],
+      ["another account of the transfer", { ...expense, accountId: cash }, moved(RECEIVED, null)],
+      // bKash's own message: what you recorded as spending from bKash is what it tells of.
+      ["its own cash out", { ...expense, accountId: bkash }, moved(CASH_OUT, null, undefined, { accountId: bkash, toAccountId: cash })],
+      ["its own deposit", { type: "INCOME", accountId: bkash, categoryId: gifts }, moved(RECEIVED, null)],
+    ];
+    for (const [name, recorded, message] of cases) {
+      const { id } = await createTransaction(me, typed(recorded), { today: DAY });
+      const before = await getTransaction(me, id);
+      message.items[0].sameAs = id;
+      expect((await importSms(me, message, DAY, "10:05:00"))[0], name).toMatchObject({ status: "exists", ids: [id] });
+      // Only linked to the message, as before.
+      expect(await getTransaction(me, id), name).toEqual({ ...before, time: message.items[0].transaction.time, fromSms: true });
+      await deleteTransaction(me, id);
+      await prisma.balanceCheckpoint.deleteMany();
+    }
+  });
+
+  it("follows the entry rules: an account that can't take it leaves everything as it was", async () => {
+    const id = await add(sent(), "10:00:30");
+    const before = [await getTransaction(me, id), await listBalanceUpdates(me, bank)];
+
+    await setAccountActive(me, bkash, false);
+    expect((await importSms(me, received(id), DAY, "10:02:30"))[0]).toMatchObject({ status: "error", fieldErrors: { toAccountId: expect.stringContaining("bKash is inactive") } });
+    const gone = received(id);
+    gone.items[0].transaction.accountId = "no-such-account";
+    expect((await importSms(me, gone, DAY, "10:02:30"))[0]).toMatchObject({ status: "error", fieldErrors: { toAccountId: "This account no longer exists." } });
+    expect([await getTransaction(me, id), await listBalanceUpdates(me, bank)]).toEqual(before);
+    expect(await prisma.balanceCheckpoint.count({ where: { accountId: bkash } })).toBe(0);
+
+    // The account it is recorded on already may be inactive, as when editing.
+    await setAccountActive(me, bkash, true);
+    await setAccountActive(me, bank, false);
+    await add(received(id), "10:03:00");
+    expect(await getTransaction(me, id)).toMatchObject({ type: "TRANSFER", account: { id: bank }, toAccount: { id: bkash } });
   });
 });

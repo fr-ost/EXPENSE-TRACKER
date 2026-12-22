@@ -90,6 +90,34 @@ describe("messages handed in by a linked phone", () => {
     expect(await prisma.balanceCheckpoint.count()).toBe(0);
   });
 
+  it("adds a payment that ends with a safety warning, and takes no minimum balance for the account's", async () => {
+    const warned = PAYMENT.replace(" TrxID", " Never share your PIN or OTP with anyone. TrxID");
+    expect(await receiveSms(me, phone, [sms(warned, "12:01")])).toMatchObject([{ status: "added", title: "Spent ৳350 · Daraz", detail: "bKash · balance ৳150" }]);
+    const demand = "Dear Customer, a minimum balance of Tk 5,000.00 is required in your bKash account.";
+    expect(await receiveSms(me, phone, [sms(demand, "12:05")])).toEqual([{ status: "ignored" }]);
+    expect((await getAccount(me, bkash, TODAY)).balance).toBe("150.00");
+    expect(await countWaitingSms(me)).toBe(0);
+  });
+
+  it("doesn't take the bank's next message for a transfer because the last one was half of one", async () => {
+    const bank = await makeAccount({ name: "City Bank 4567", type: "BANK", openingBalance: "50000", openingDate: "2025-01-01" });
+    const debited = (amount: string, time: string, balance: string) =>
+      `Dear Customer, BDT ${amount} has been debited from your A/C ***4567 on 28/09/2026 ${time}. Avl Bal BDT ${balance}. City Bank`;
+    const arrived = "You have received deposit from iBanking of Tk 5,000.00 from City Bank. Fee Tk 0.00. Balance Tk 7,537.00. TrxID BIW3JK1L2M at 28/09/2026 10:02";
+    expect(await receiveSms(me, phone, [sms(debited("5,000.00", "10:00", "45,000.00"), "10:00")])).toMatchObject([{ status: "added", title: "Spent ৳5,000 · City Bank debit" }]);
+    // bKash's message tells of the same money, so it waits. "It's the same one", says the user.
+    expect(await receiveSms(me, phone, [sms(arrived, "10:02")])).toEqual([{ status: "review" }]);
+    const { id: sameAs } = await prisma.transaction.findFirstOrThrow({ where: { userId: me } });
+    const transfer = { type: "TRANSFER", amount: "5000.00", date: TODAY, time: "10:02", accountId: bank, toAccountId: bkash, description: "Add money from City Bank", notes: arrived };
+    const same = smsImportInput.parse({ items: [{ text: arrived, transaction: transfer, balance: { accountId: bkash, amount: "7537.00" }, sameAs }] });
+    expect(await importSms(me, same, TODAY, "14:30:00")).toEqual([{ status: "exists", ids: [sameAs], balanceSaved: true }]);
+    expect(await countWaitingSms(me)).toBe(0);
+
+    expect(await receiveSms(me, phone, [sms(debited("700.00", "14:29", "44,300.00"), "14:30")])).toMatchObject([{ status: "added", title: "Spent ৳700 · City Bank debit" }]);
+    expect((await getAccount(me, bank, TODAY)).balance).toBe("44300.00");
+    expect((await getAccount(me, bkash, TODAY)).balance).toBe("7537.00");
+  });
+
   it("keeps a message it can't place for the user, once, until it is dealt with", async () => {
     // There is no Nagad account.
     expect(await receiveSms(me, phone, [sms(NAGAD, "09:16", "NAGAD")])).toEqual([{ status: "review" }]);

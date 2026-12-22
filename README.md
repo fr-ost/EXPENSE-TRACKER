@@ -306,7 +306,7 @@ Open **Import SMS**, paste one message or several (blank lines or one per line s
 
 With **Add automatically when certain** on, messages that clearly match one of your accounts are added as soon as you paste them (with Undo). Anything uncertain waits for a quick review with the normal transaction fields.
 
-The same message is never added twice (on any device), and a message that looks like something already recorded — typed in by hand, or the other side of a transfer imported from the other bank's SMS — is flagged instead of added. OTPs, adverts, failed transactions and reminders are skipped.
+The same message is never added twice (on any device), and a message that looks like something already recorded — typed in by hand, or the other side of a transfer imported from the other bank's SMS — is flagged instead of added. Messages with a one-time code, adverts, failed transactions and reminders are skipped. A payment that ends with "never share your PIN or OTP" is still a payment.
 
 ### Balances from SMS
 
@@ -314,7 +314,8 @@ bKash, Nagad and most bank alerts end with the balance after the transaction. Ad
 
 - A message added before (even before balances were read) records its balance when pasted again.
 - A message flagged as already recorded — typed in by hand earlier — offers **It's the same one**: the SMS is linked to that transaction (which takes the SMS's date and time) and sets the balance, without counting it twice.
-- A card's available limit is never taken as a balance, a balance in another currency is ignored, and a message older than the account's latest balance only fills in history. Undo removes the balance a message set.
+- The same button joins the two halves of a transfer between your own accounts. If the bank's message was added as spending and bKash then says the same money arrived, the recorded transaction becomes a transfer from the bank to bKash.
+- A card's available limit is never taken as a balance, nor is a minimum balance the bank asks you to keep. A balance in another currency is ignored. A message older than the account's latest balance, or from before its opening date, only fills in history. Undo removes the balance a message set.
 
 Works with bKash, Nagad, Rocket, Upay and alerts from Bangladeshi banks and cards (DBBL, City, BRAC, EBL, Islami Bank, Standard Chartered and about 40 more), in English or Bengali. The original message is kept in the transaction's notes.
 
@@ -404,7 +405,7 @@ Set `CHROMIUM_PATH` to use an installed Chromium for e2e tests instead of runnin
 
 Balances with historical entries, balance updates (corrections, back-filled history before them, order within a day, deleting one, entries kept out of the balance, balances read from SMS), exact cents, transfers, transfers counted as expense (once), edit/delete, future-dated entries, idempotent and concurrent creation, cross-currency transfers, account history protection, database CHECK constraints, monthly and yearly analytics (including the worked example: income 80,000 / spending 35,000 including a 10,000 transfer / transfers 20,000 / savings 45,000 / 56.25%), income and spending in dollars counted at the rate (and balances added up across currencies), Personal / Family budgets and thresholds, recurring schedules and duplicate-free posting.
 
-The SMS parser on real message formats (wallets, banks, cards, Bengali, OTPs, adverts), account and category matching, idempotent and concurrent SMS import, duplicate detection.
+The SMS parser on real message formats (wallets, banks, cards, Bengali, OTPs, adverts), account and category matching, idempotent and concurrent SMS import, duplicate detection, joining the two halves of a transfer.
 
 Two people trying every read, write and import against each other's data. Google ID tokens (wrong app, issuer, nonce, key, algorithm; expired or stale), creating an account on first sign-in and handing the earlier ledger to its owner. Sessions, the PIN lock and its waits.
 

@@ -341,6 +341,17 @@ describe("one user's data is invisible and untouchable to another", () => {
     merge.items[0].sameAs = a.expense;
     merge.items[0].text = `${SMS} (again)`;
     expect((await importSms(bob, merge, TODAY))[0].status).toBe("error");
+    // …nor be the other half of a transfer to or from their account, whichever way it is read.
+    const half = aliceSms(b.cash, b.food).items[0];
+    half.sameAs = b.expense;
+    for (const [n, transaction] of [
+      { type: "INCOME", amount: "50", date: TODAY, accountId: a.bank, categoryId: a.salary, description: "" },
+      { type: "TRANSFER", amount: "50", date: TODAY, accountId: b.cash, toAccountId: a.bank, description: "" },
+    ].entries()) {
+      const input = smsImportInput.parse({ items: [{ ...half, text: `You have received Tk 50.00 (${n})`, transaction, balance: { accountId: a.bank, amount: "9.00" } }] });
+      expect((await importSms(bob, input, TODAY))[0]).toMatchObject({ status: "error" });
+    }
+    expect(await getTransaction(bob, b.expense)).toMatchObject({ type: "EXPENSE", toAccount: null, fromSms: false });
     await expect(
       saveSmsBalances(bob, smsBalanceInput.parse({ items: [{ text: "Your balance is Tk 9", balance: { accountId: a.cash, amount: "9" }, reportedAt: { date: TODAY, time: null } }] }).items, { today: TODAY }),
     ).rejects.toMatchObject(invalid);

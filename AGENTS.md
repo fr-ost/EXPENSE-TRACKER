@@ -101,15 +101,23 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   1 fee, b its balance update; unique per user) and flags likely duplicates via the
   `TransactionLeg` view. An SMS balance replaces the account's balance
   (`saveSmsCheckpoint`): the newest message — none sent later, no manual
-  update for a later moment — is anchored at the moment it is read, so the
-  account shows exactly that; an older one stays history at its own moment
-  (`messageDate` / `messageTime` keep when it was sent). A message that only
-  reports a balance is saved by `saveSmsBalances` with `reportedAt`. A
-  reported balance is recorded only with its own
+  update for a later moment, not from before the opening date — is anchored at
+  the moment it is read, so the account shows exactly that; an older one stays
+  history at its own moment (`messageDate` / `messageTime` keep when it was
+  sent). A message that only reports a balance is saved by `saveSmsBalances`
+  with `reportedAt`. A reported balance is recorded only with its own
   transaction and deleted with it (`deleteTransaction`): on add, on a repeat
   of a message added earlier ("exists", or `saveSmsBalances`), or when a
-  flagged duplicate is confirmed with `sameAs` (the recorded transaction takes
-  the message's key, date and time). Card limits are never balances.
+  flagged duplicate is confirmed with `sameAs`. `linkToRecorded`: a typed
+  transaction takes the message's key, date and time; one recorded from
+  another message keeps its key and the earlier of the two moments (later, it
+  would move past the balance that message reported); an expense or income
+  whose other half the message is — the same money, on another of the user's
+  accounts — becomes the transfer between them, through `resolveEntry`.
+  Card limits are never balances, nor is one the bank asks for ("minimum
+  balance", label `required`). A message is a code only when it carries one:
+  safety warnings ("never share your OTP") are taken out before it is read
+  (`withoutWarnings`).
   Add new message formats as parser tests first (`tests/unit/sms-parse.test.ts`).
 - Automatic SMS import from a linked phone (server side): a `Device` hands
   bank and wallet messages to `POST /api/devices/inbox` (`deviceAuthed()`:
