@@ -1,14 +1,15 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { asUser, person, signIn, signInApi } from "./auth";
 
 /**
- * Automatic SMS import, from the Android app's side of the wire: a phone is
- * linked with a one-time code, hands in messages with its own token, and can
- * do nothing else with it.
+ * Automatic SMS import, from a linked phone's side of the wire: it is linked
+ * with a one-time code, hands in messages with its own token, and can do
+ * nothing else with it. (The Android app did this once; it works on its own
+ * now, and the endpoints stay for other clients.)
  */
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
-/** The Android app's requests: its token, and no cookies at all. */
+/** A phone's requests: its token, and no cookies at all. */
 const asPhone = (token: string) => ({ ...JSON_HEADERS, Authorization: `Bearer ${token}`, Cookie: "no_cookies=1" });
 
 const CASH_OUT = "Cash Out Tk 2,000.00 to 01912345678 successful. Fee Tk 37.00. Balance Tk 500.00. TrxID BIT9CD5E6F at 28/09/2026 10:05";
@@ -18,7 +19,7 @@ const RECEIVED = new Date("2026-09-28T10:06:00+06:00").getTime();
 
 const account = (name: string, extra = {}) => ({ name, type: "CASH", currency: "BDT", openingBalance: "0", openingDate: "2025-01-01", icon: null, color: null, isActive: true, ...extra });
 
-/** Link a phone as the Android app does, and return its token. */
+/** Link a phone, and return its token. */
 async function linkPhone(request: APIRequestContext, cookie: string, name = "Pixel 8", ip = "198.51.100.7") {
   const started = await request.post("/api/devices/link", { headers: asUser(cookie) });
   expect(started.status()).toBe(200);
@@ -33,6 +34,11 @@ async function linkPhone(request: APIRequestContext, cookie: string, name = "Pix
   // Whose account it is, for the phone to ask about before it reads anything.
   expect(account).toMatchObject({ email: expect.stringMatching(/@example\.com$/), name: expect.any(String) });
   return { code, token: token as string };
+}
+
+/** The signed-in browser's session, for requests made beside it. */
+async function sessionOf(page: Page) {
+  return (await page.context().cookies()).filter((c) => c.name.includes("hisab_session")).map((c) => `${c.name}=${c.value}`).join("; ");
 }
 
 async function setUp(request: APIRequestContext, key: string, name: string) {
@@ -112,7 +118,7 @@ test("a phone's token hands messages in and does nothing else", async ({ request
   expect(reused.status()).toBe(400);
   expect((await request.get("/api/devices/self", { headers: asPhone(code) })).status()).toBe(401);
 
-  // Requests the Android app would never send are refused.
+  // Requests a phone would never send are refused.
   const inbox = (headers: Record<string, string>, body: unknown) => request.post("/api/devices/inbox", { headers, data: typeof body === "string" ? body : JSON.stringify(body) });
   const good = { messages: [{ text: OTP, sender: "bKash", receivedAt: RECEIVED }] };
   expect((await inbox(JSON_HEADERS, good)).status()).toBe(401);
@@ -145,7 +151,7 @@ test("a client that keeps sending bad link codes is made to wait; others are not
 test("waiting messages are reviewed on Import SMS, and phones are managed in Settings", async ({ page, request }) => {
   const who = person("reviewer", "Reviewer");
   await signIn(page, who);
-  const cookie = (await page.context().cookies()).filter((c) => c.name.includes("hisab_session")).map((c) => `${c.name}=${c.value}`).join("; ");
+  const cookie = await sessionOf(page);
   for (const body of [account("Cash", { openingBalance: "1000" }), account("bKash", { type: "MOBILE_WALLET", openingBalance: "2537" })]) {
     expect((await request.post("/api/accounts", { headers: asUser(cookie), data: JSON.stringify(body) })).status()).toBe(201);
   }
@@ -180,29 +186,29 @@ test("waiting messages are reviewed on Import SMS, and phones are managed in Set
   const phones = page.getByRole("list", { name: "Linked phones" });
   await expect(phones.getByText("Pixel 8")).toBeVisible();
   await expect(phones.getByText(/last message/)).toBeVisible();
-  // A desktop browser can't be linked: it says where to go instead.
-  await expect(page.getByText("To set it up, open this page in the Hisab app on your Android phone.")).toBeVisible();
   await phones.getByRole("button", { name: "Remove" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
   await expect(page.getByText("Pixel 8 removed")).toBeVisible();
-  await expect(phones).toBeHidden();
   expect((await request.get("/api/devices/self", { headers: asPhone(token) })).status()).toBe(401);
+  // It was the only one, so the section goes too, and the page works on without it.
+  await expect(page.locator("#sms-phones")).toHaveCount(0);
+  await page.getByRole("navigation", { name: "Main" }).first().getByRole("link", { name: "Accounts" }).click();
+  await expect(page).toHaveURL(/\/accounts$/);
 });
 
-test("on an Android phone, Settings offers to set this phone up @mobile", async ({ page }) => {
+test("Settings shows linked phones only while there is one, and offers to link no other @mobile", async ({ page, request }) => {
+  // An Android phone's browser: where the earlier app was set up from.
   await signIn(page, person("android-user", "Android User"));
-  await page.goto("/settings#sms-phones");
-  const setUpButton = page.getByRole("button", { name: "Set up on this phone" });
-  await expect(setUpButton).toBeVisible();
+  const section = page.locator("#sms-phones");
+  // The second is where that app sent people back to.
+  for (const url of ["/settings", "/settings?phone=missing#sms-phones"]) {
+    await page.goto(url);
+    await expect(page.locator("#app-lock")).toBeVisible();
+    await expect(section, url).toHaveCount(0);
+  }
 
-  // Pressing it asks for a one-time code to hand to the app (which this browser doesn't have).
-  const [linked] = await Promise.all([page.waitForResponse((response) => response.url().endsWith("/api/devices/link")), setUpButton.click()]);
-  expect(linked.status()).toBe(200);
-  expect((await linked.json()).code).toMatch(/^[\w-]{43}$/);
-
-  // Back from a phone without the app: the page says so.
-  await page.goto("/settings?phone=missing#sms-phones");
-  await expect(page.getByText("The Hisab app isn't on this phone yet.")).toBeVisible();
-  await page.goto("/settings?phone=linked#sms-phones");
-  await expect(page.getByText("This phone is linked.")).toBeVisible();
+  await linkPhone(request, await sessionOf(page), "Pixel 8");
+  await page.reload();
+  await expect(section.getByText("Pixel 8")).toBeVisible();
+  await expect(section.getByRole("button")).toHaveText(["Remove"]);
 });

@@ -80,9 +80,17 @@ test("the privacy policy is public and says what happens to text messages", asyn
   expect(response?.status()).toBe(200);
   await expect(page).toHaveURL(/\/privacy$/);
   await expect(page.getByRole("heading", { name: "Privacy policy" })).toBeVisible();
+  // Also of the ones a phone that is still linked hands in.
   const sms = page.locator("#sms");
-  await expect(sms.getByText("Messages from people and verification codes are not read any further and never leave your phone.")).toBeVisible();
+  await expect(sms.getByText("thrown away, not stored")).toBeVisible();
   await expect(sms.getByText(/never sold, never shared/)).toBeVisible();
+  // It is the website's policy: all it says of the Android app is where to read the app's own.
+  await expect(page.getByText(/Android/)).toHaveCount(1);
+  await expect(page.getByText("The Android app is separate: it keeps everything on the phone, and has its own privacy policy.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "its own privacy policy" })).toHaveAttribute(
+    "href",
+    "https://github.com/fr-ost/EXPENSE-TRACKER/blob/main/docs/privacy-android.md",
+  );
   // Linked from the sign-in page.
   await page.goto("/login");
   await page.getByRole("link", { name: "Privacy" }).click();

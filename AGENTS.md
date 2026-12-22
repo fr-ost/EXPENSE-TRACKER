@@ -117,6 +117,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   code (`startDeviceLink`, 10 minutes, once), the phone exchanges it for a
   token (`completeDeviceLink`, limited like failed sign-ins). Tokens and codes
   are stored only as SHA-256; a token can hand messages in and nothing else.
+  The website itself offers no linking: Settings lists the phones only while
+  one is linked, to remove it, and `/privacy` (about the website alone) says
+  what is kept of them.
   `receiveSms` (`services/sms-inbox.ts`) reads each message with the browser
   importer's own code (`buildItem` / `itemPayload` from
   `components/sms/sms-model.ts`, so keep those free of browser-only work at

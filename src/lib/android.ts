@@ -1,12 +1,15 @@
 /**
- * The Android app (android/) is this site inside a shell: the phone's browser
- * shows it full screen, without an address bar, only for an app the site
- * vouches for. The vouching is /.well-known/assetlinks.json, built here: the
- * app's id, and the certificates a genuine copy is signed with.
+ * The Android app (android/) is an app of its own: it keeps everything on the
+ * phone and never opens or calls this site. The site still says which app is
+ * the genuine one, in /.well-known/assetlinks.json, built here: the app's id,
+ * and the certificates a genuine copy is signed with.
  */
 
 /** The app's id on the phone and on Google Play. `hisabApplicationId` in android/gradle.properties must say the same. */
 export const ANDROID_PACKAGE = "io.github.fr_ost.hisab";
+
+/** The app's own privacy policy: docs/privacy-android.md in this repository. The website's, /privacy, links to it. */
+export const ANDROID_PRIVACY_POLICY = "https://github.com/fr-ost/EXPENSE-TRACKER/blob/main/docs/privacy-android.md";
 
 /**
  * SHA-256 fingerprints of the certificates a genuine copy is signed with,
@@ -18,16 +21,6 @@ export const ANDROID_CERTIFICATES: readonly string[] = [
   // The upload key ("CN=Hisab", made 17 Nov 2026): copies built by GitHub Actions and published as releases.
   "C7:8C:94:DC:2F:18:C7:B7:5B:E4:26:97:85:B8:29:4A:08:23:B0:A2:AB:8E:53:77:3D:5F:4A:5E:69:D1:53:55",
 ];
-
-/**
- * The link a page hands the Android app (it opens the app's set-up screen
- * with a one-time code, services/devices.ts). Chrome passes an "intent:" link
- * to the app named in it and to no other; when that app isn't installed it
- * goes to `fallback` instead.
- */
-export function androidLinkIntent(code: string, fallback: string): string {
-  return `intent://link?code=${encodeURIComponent(code)}#Intent;scheme=hisab;package=${ANDROID_PACKAGE};S.browser_fallback_url=${encodeURIComponent(fallback)};end`;
-}
 
 const FINGERPRINT = /^[0-9A-F]{64}$/;
 

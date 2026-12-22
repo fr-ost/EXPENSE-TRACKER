@@ -42,7 +42,6 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
     searchParams,
   ]);
   const driveNotice = typeof params.drive === "string" ? params.drive : undefined;
-  const phoneNotice = typeof params.phone === "string" ? params.phone : undefined;
 
   return (
     <div className="flex flex-col gap-6">
@@ -97,12 +96,14 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         </div>
       </Card>
 
-      <Card id="sms-phones" className="scroll-mt-20">
-        <CardHeader title="Automatic SMS import" description="Bank and wallet messages, added as they arrive on your phone." />
-        <div className="px-5 pb-6 pt-4 sm:px-6">
-          <SmsPhones phones={phones.map(({ id, name, linkedAt, lastSeenAt }) => ({ id, name, linkedAt, lastSeenAt }))} notice={phoneNotice} />
-        </div>
-      </Card>
+      {phones.length > 0 && (
+        <Card id="sms-phones" className="scroll-mt-20">
+          <CardHeader title="Linked phones" description="Each can send bank and wallet messages to your account until you remove it." />
+          <div className="px-5 pb-6 pt-4 sm:px-6">
+            <SmsPhones phones={phones.map(({ id, name, linkedAt, lastSeenAt }) => ({ id, name, linkedAt, lastSeenAt }))} />
+          </div>
+        </Card>
+      )}
 
       <Card>
         <CardHeader title="App" description={`Version ${appVersion()}`} />
