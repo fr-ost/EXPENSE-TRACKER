@@ -17,6 +17,7 @@ import io.github.fr_ost.hisab.HisabApplication
 import io.github.fr_ost.hisab.core.Backup
 import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.LedgerData
+import io.github.fr_ost.hisab.core.Synced
 import io.github.fr_ost.hisab.core.Words
 import io.github.fr_ost.hisab.phone.Alerts
 import java.io.File
@@ -81,8 +82,8 @@ class Backups(context: Context, private val repository: Repository) {
         held = prefs.getBoolean("held", false),
     )
 
-    /** Keep the backup here from now on, and write the first one. */
-    fun choose(uri: Uri, isFolder: Boolean): Job = scope.launch {
+    /** Keep the backup here from now on, and write the first one; `over` a backup that is there already (`atStake`) only when the person wants that. */
+    fun choose(uri: Uri, isFolder: Boolean, over: Boolean = false): Job = scope.launch {
         val lasting = runCatching {
             context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         }.isSuccess
@@ -101,7 +102,7 @@ class Backups(context: Context, private val repository: Repository) {
             before
         }
         if (before != null && before.uri != uri.toString()) release(before.uri)
-        save()
+        save(force = over)
     }
 
     /** Stop keeping a backup there. The files already written stay. */
@@ -170,10 +171,14 @@ class Backups(context: Context, private val repository: Repository) {
         val place = status.value.place
         val digest = digestOf(data)
         val loss = loss()
-        // Records are missing here that the backups of before still have.
-        if (loss != null && !force && loss != prefs.getString("accepted", null)) return if (place == null) null else fail(place, lossSaid(), held = true)
-        keepCopy(data, digest)
-        if (place == null) return null
+        // Records are missing here that the copies and the backup of before still have. (In a place just chosen `other` looks for those.)
+        val spare = loss != null && !force && loss != prefs.getString("accepted", null)
+        if (spare && place != null && prefs.getBoolean("ours", false)) return fail(place, lossSaid(), held = true)
+        if (!spare) keepCopy(data, digest)
+        if (place == null) {
+            if (force && loss != null) prefs.edit { putString("accepted", loss) }
+            return null
+        }
         return try {
             if (!force && status.value.problem == null && digest == prefs.getString("digest", null) && isStillThere(place)) {
                 cancelIfSaved(data)
@@ -240,18 +245,31 @@ class Backups(context: Context, private val repository: Repository) {
     }
 
     private fun lossSaid(): String = repository.unreadable.value.let { count ->
-        if (count > 0) "${Words.count(count, "record")} on this phone can't be read, so the backup from before is left as it is. Restore it to have them back; trying again writes over it."
-        else "This phone's storage damaged what was recorded, so the backup from before is left as it is. Restore it to have everything back; trying again writes over it."
+        if (count > 0) "${Words.count(count, "record")} on this phone can't be read, so the backup from before is left as it is. Restore it to have them back."
+        else "This phone's storage damaged what was recorded, so the backup from before is left as it is. Restore it to have everything back."
     }
 
-    /** A new place may hold the backup of another ledger, the one of the last phone say: perhaps the only one. */
+    /** The backup that is in a new place already, in words, when writing there would lose it. */
     private fun other(place: Place, data: LedgerData): String? {
         val file = if (place.isFolder) list(place.uri.toUri()).maxByOrNull { it.date }?.uri ?: return null else place.uri.toUri()
-        val there = runCatching { Backup.read(Files.read(context, file)) }.getOrNull() as? Backup.Read.Ok ?: return null
-        val mine = data.accounts.mapTo(HashSet()) { it.createdAt }
-        if (there.data.accounts.isEmpty() || there.data.accounts.any { it.createdAt in mine }) return null
+        val there = atStake(file, data) ?: return null
         val made = runCatching { Dates.local(Instant.parse(there.exportedAt).toEpochMilli()).first }.getOrDefault(there.asOf)
-        return "There is another backup in it already: ${Words.count(there.data.transactions.size, "transaction")}, saved on ${Words.medium(made)}. Restore that one if you need it; trying again writes over it."
+        return "There is another backup in it already: ${Words.count(there.data.transactions.size, "transaction")}, saved on ${Words.medium(made)}. Restore that one if you need it."
+    }
+
+    /**
+     * The backup in this file, if it holds accounts or entries that aren't
+     * here: the ledger of the last phone, say, or a later state of this one.
+     * Perhaps it is the only one, so nothing is written over it unasked.
+     */
+    fun atStake(file: Uri, data: LedgerData): Backup.Read.Ok? {
+        val there = runCatching { Backup.read(Files.read(context, file)) }.getOrNull() as? Backup.Read.Ok ?: return null
+        // The moment a record was made stays with it, through every change and in a backup.
+        fun <T : Synced> lacks(here: List<T>, there: List<T>, made: (T) -> Long): Boolean {
+            val mine = here.filterNot { it.deleted }.groupingBy(made).eachCount()
+            return there.groupingBy(made).eachCount().any { (at, count) -> count > (mine[at] ?: 0) }
+        }
+        return there.takeIf { lacks(data.accounts, it.data.accounts) { a -> a.createdAt } || lacks(data.transactions, it.data.transactions) { t -> t.createdAt } }
     }
 
     /** Looked at twice a day at most, while nothing changes: a backup that was deleted or moved is no backup. */

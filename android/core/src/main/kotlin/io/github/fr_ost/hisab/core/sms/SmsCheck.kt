@@ -137,8 +137,11 @@ object SmsCheck {
     /**
      * Why a message that reads as a complete transaction still isn't added
      * by itself, in the words its card shows. Empty: nothing speaks against it.
+     * `matched`: its account was found by what the message says, not only
+     * taken over from the last entry with the same description (which may have
+     * been paid from anywhere, in cash even).
      */
-    fun doubts(parsed: ParsedSms, own: Account?, accounts: List<Account>, remembered: Map<String, String>, sender: SmsSender?, today: String): List<String> = buildList {
+    fun doubts(parsed: ParsedSms, own: Account?, matched: Boolean, accounts: List<Account>, remembered: Map<String, String>, sender: SmsSender?, today: String): List<String> = buildList {
         if (sender != null && !isKnown(sender, parsed.provider)) add("Hisab hasn't added a message from “${sender.name}” before.")
         val body = body(SmsParser.normalize(parsed.text))
         if (UNSURE.containsMatchIn(body) && !GIVEN_BACK.containsMatchIn(body)) add("Check that this has really happened.")
@@ -149,11 +152,13 @@ object SmsCheck {
             // Filed there before, or the account carries the same digits: that settles it.
             val settled = SmsSuggest.digitsMatch(own, digits) || SmsSuggest.rememberKey(parsed)?.let { remembered[it] } == own.id
             val namesAnother = own.name.split(Regex("\\D+")).any { it.length >= 3 }
-            if (!settled && (namesAnother || parsed.isCard != (own.type == AccountType.CARD))) add("It is about ${if (parsed.isCard) "a card" else "an account"} ending $digits. Is that ${own.name}?")
-        } else if (parsed.provider != null) {
-            val same = accounts.count { it.isActive && !it.deleted && SmsSuggest.nameMatches(it, parsed.provider) }
-            if (same > 1) add("You have $same ${parsed.provider.name} accounts. Is it ${own.name}?")
+            // The messages recorded on it so far were about another number.
+            val knownByAnother = remembered.any { (key, id) -> id == own.id && key.substringAfter(':').let { it.isNotEmpty() && !it.endsWith(digits) && !digits.endsWith(it) } }
+            if (!settled && (!matched || namesAnother || knownByAnother || parsed.isCard != (own.type == AccountType.CARD))) add("It is about ${if (parsed.isCard) "a card" else "an account"} ending $digits. Is that ${own.name}?")
+            return@buildList
         }
+        val same = parsed.provider?.let { provider -> accounts.count { it.isActive && !it.deleted && SmsSuggest.nameMatches(it, provider) } } ?: 0
+        if (same > 1) add("You have $same ${parsed.provider?.name} accounts. Is it ${own.name}?") else if (!matched) add("It doesn't say which account it is about. Is it ${own.name}?")
     }
 
     /** A plain statement of what the account holds ("Your balance is Tk 8,000"). */

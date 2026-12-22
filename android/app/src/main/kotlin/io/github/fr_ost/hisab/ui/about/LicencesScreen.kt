@@ -1,7 +1,7 @@
 package io.github.fr_ost.hisab.ui.about
 
 import androidx.annotation.RawRes
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -88,7 +88,7 @@ private fun LicenceSheet(part: Part, onClose: () -> Unit) {
     }
     HSheet(part.name, onClose, subtitle = "By ${part.owner}. ${part.licence.title}.", scrolls = false) {
         SelectionContainer(Modifier.weight(1f, fill = false)) {
-            LazyColumn(Modifier.fillMaxWidth()) {
+            LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 16.dp)) {
                 items(paragraphs) {
                     Text(
                         it.text,
@@ -97,7 +97,6 @@ private fun LicenceSheet(part: Part, onClose: () -> Unit) {
                         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = if (it.heading) 14.dp else 5.dp, bottom = 5.dp).then(if (it.heading) Modifier.semantics { heading() } else Modifier),
                     )
                 }
-                item { Column(Modifier.padding(bottom = 16.dp)) {} }
             }
         }
     }

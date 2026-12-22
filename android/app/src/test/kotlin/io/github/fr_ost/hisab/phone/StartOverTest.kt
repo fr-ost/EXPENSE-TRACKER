@@ -96,7 +96,7 @@ class StartOverTest : PhoneTest() {
         assertTrue("There is something to erase: ${traces()}", traces().size >= 5)
         assertTrue(app.backups.copies.value.isNotEmpty() && app.backups.restoredAt.value != null)
 
-        app.startOver()
+        runBlocking { app.startOver() }
 
         assertEquals(emptyList<String>(), traces())
         assertTrue(app.repository.data.value!!.isEmpty())
@@ -131,7 +131,7 @@ class StartOverTest : PhoneTest() {
     fun hisabWorksRightAfterIt() {
         begin()
         app.lock.setPin("2468")
-        app.startOver()
+        runBlocking { app.startOver() }
         assertTrue(app.repository.startFresh("Mina", "BDT") is Outcome.Done)
         assertTrue(app.repository.edit { _ -> small().accounts + entry("Bread") } is Outcome.Done)
         until("the book") { app.repository.book.value?.accounts?.size == 2 }
@@ -147,6 +147,22 @@ class StartOverTest : PhoneTest() {
         val again = Repository(app, app.preferences, Store(app))
         assertEquals("Mina", runBlocking { again.loaded() }.settings.displayName)
         assertEquals(listOf("Bread"), again.data.value!!.live().transactions.map { it.id })
+    }
+
+    /** The ledger was read for a backup already, but its copy of the day not yet written. */
+    @Test
+    fun aCopyBegunBeforeItIsntWrittenAfterIt() {
+        val ledger = bigLedger()
+        begin(ledger)
+        for (wait in listOf(0L, 10L, 20L, 40L, 60L, 80L, 120L)) {
+            app.repository.commit(ledger.records() + entry("Tea $wait"))
+            val saving = thread { runBlocking { app.backups.save() } }
+            Thread.sleep(wait)
+            runBlocking { app.startOver() }
+            saving.join()
+            assertEquals("After $wait ms", emptyList<Backups.Copy>(), app.backups.copies.value)
+            assertFalse("After $wait ms", File(app.filesDir, "copies").exists())
+        }
     }
 
     /** A backup, a copy of the day and messages are under way at that moment: none of them brings anything back. */
@@ -167,7 +183,7 @@ class StartOverTest : PhoneTest() {
             val saving = thread { runBlocking { app.backups.save() } }
             val reading = thread { runBlocking { runCatching { SmsReading.readArrived(app) } } }
             Thread.sleep(wait)
-            app.startOver()
+            runBlocking { app.startOver() }
             saving.join()
             reading.join()
             assertTrue("After $wait ms", app.repository.data.value!!.isEmpty())

@@ -70,7 +70,7 @@ private fun Prove(app: HisabApplication, entry: PinEntry, onForgotten: () -> Uni
 private fun BeforePin(app: HisabApplication, onContinue: () -> Unit) {
     val c = Hisab.colors
     val backup by app.backups.state.collectAsStateWithLifecycle()
-    val keep = rememberBackupPlace()
+    val keep = rememberBackupPlace("pin")
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("If you forget the PIN, nothing on this phone can open Hisab again: there is no screen lock here that could show it's you.", style = Hisab.type.body, color = c.textSecondary)
         Text("Then only a backup file brings back what you have recorded. It is wise to have one before you go on.", style = Hisab.type.body, color = c.textSecondary)
@@ -78,7 +78,7 @@ private fun BeforePin(app: HisabApplication, onContinue: () -> Unit) {
         if (place != null) {
             Note(backup.problem ?: "Your backup is kept in “${place.name}”.", if (backup.problem == null) NoteTone.POSITIVE else NoteTone.WARNING, icon = if (backup.problem == null) Lucide.CircleCheck else Lucide.TriangleAlert)
         } else {
-            HButton("Choose where to keep a backup", keep, Modifier.fillMaxWidth(), icon = Lucide.HardDriveDownload)
+            HButton("Choose where to keep a backup", keep.choose, Modifier.fillMaxWidth(), icon = Lucide.HardDriveDownload, busy = keep.looking)
         }
         HButton(if (place != null) "Choose a PIN" else "Go on without a backup", onContinue, Modifier.fillMaxWidth(), kind = if (place != null) ButtonKind.PRIMARY else ButtonKind.SECONDARY)
     }

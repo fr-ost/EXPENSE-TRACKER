@@ -44,10 +44,12 @@ import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.EntryDraft
 import io.github.fr_ost.hisab.core.EntryType
 import io.github.fr_ost.hisab.core.ExpenseScope
+import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.Money
 import io.github.fr_ost.hisab.core.Recurring
 import io.github.fr_ost.hisab.core.Recurrings
 import io.github.fr_ost.hisab.core.StartAccounts
+import io.github.fr_ost.hisab.core.Synced
 import io.github.fr_ost.hisab.core.Words
 import io.github.fr_ost.hisab.data.Book
 import io.github.fr_ost.hisab.data.Outcome
@@ -83,8 +85,6 @@ import io.github.fr_ost.hisab.ui.kit.NoticeKind
 import io.github.fr_ost.hisab.ui.kit.TextLink
 import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
 import io.github.fr_ost.hisab.ui.theme.Hisab
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 /** How many of the coming payments show before the rest is unfolded. */
 private const val SHOWN = 7
@@ -108,8 +108,10 @@ fun RecurringScreen() {
     val notices = LocalNotices.current
     val overdue by app.repository.overdue.collectAsStateWithLifecycle()
 
-    val rules = remember(book) { book.live.recurring.sortedWith(compareBy<Recurring> { it.nextOccurrence ?: "9999" }.thenBy { it.createdAt }) }
-    val coming = remember(book) { Recurrings.upcoming(book.live, book.today) }
+    // The rules as they are recorded: what is tapped shows at once, also while the balances of a long ledger are still being worked out.
+    val recorded by app.repository.data.collectAsStateWithLifecycle()
+    val rules = remember(recorded) { recorded?.recurring.orEmpty().filterNot { it.deleted }.sortedWith(compareBy<Recurring> { it.nextOccurrence ?: "9999" }.thenBy { it.createdAt }) }
+    val coming = remember(rules, book.today) { Recurrings.upcoming(LedgerData(recurring = rules), book.today) }
     val added = remember(book) { book.live.transactions.mapNotNull { it.recurringId }.groupingBy { it }.eachCount() }
 
     var unfolded by rememberSaveable { mutableStateOf(false) }
@@ -118,45 +120,46 @@ fun RecurringScreen() {
     var history by rememberSaveable { mutableStateOf<String?>(null) }
     var example by rememberSaveable { mutableStateOf<Example?>(null) }
 
-    val taps = RuleTaps(
-        open = { nav.open(Sheet.EditRecurring(it.id)) },
-        turn = { rule, on ->
-            val name = book.title(rule)
-            // It would only pause itself again on its next date.
-            val reason = if (on) book.holdsBack(rule) else null
-            if (reason != null) {
-                notices.show("$name can't go on yet.", reason, NoticeKind.PROBLEM, action = "Edit") { nav.open(Sheet.EditRecurring(rule.id)) }
-            } else {
-                var saved: Recurring? = null
-                var posted = 0
-                val outcome = app.repository.edit { data ->
-                    Recurrings.setActive(data, rule.id, on, book.today).also { saved = it.firstOrNull() as? Recurring; posted = it.size - 1 }
-                }
-                val next = saved?.nextOccurrence
-                val detail = when {
-                    !on -> "It adds nothing until you switch it on again."
-                    posted > 0 -> "Today's has just been added."
-                    next != null -> "The next one comes ${comingOn(next, book.today)}."
-                    else -> null
-                }
-                changes.say(outcome, if (on) "$name goes on" else "$name paused", detail, tell = true)
-            }
-        },
-        skip = { rule ->
-            val skipped = rule.nextOccurrence
-            var saved: Recurring? = null
-            val outcome = app.repository.edit { data -> Recurrings.skipNext(data, rule.id).also { saved = it.firstOrNull() as? Recurring } }
-            val next = saved?.nextOccurrence
-            changes.say(
-                outcome,
-                "Skipped the one ${skipped?.let { comingOn(it, book.today) }.orEmpty()}",
-                "${book.title(rule)}: ${if (next != null) "the next one comes ${comingOn(next, book.today)}." else "that was the last one."}",
-                tell = true,
-            )
-        },
-        history = { history = it.id },
-        delete = { deleting = it.id },
-    )
+    /** Changes a rule that is still as this page shows it: of two taps in one moment, the second one changes nothing more. */
+    fun change(rule: Recurring, by: (LedgerData) -> List<Synced>): Outcome? =
+        if (app.repository.data.value?.recurring?.contains(rule) == true) app.repository.edit(by) else null
+
+    fun turn(rule: Recurring, on: Boolean) {
+        val name = book.title(rule)
+        // It would only pause itself again on its next date.
+        val reason = if (on) book.holdsBack(rule) else null
+        if (reason != null) {
+            notices.show("$name can't go on yet.", reason, NoticeKind.PROBLEM, action = "Edit") { nav.open(Sheet.EditRecurring(rule.id)) }
+            return
+        }
+        var saved: Recurring? = null
+        var posted = 0
+        val outcome = change(rule) { data ->
+            Recurrings.setActive(data, rule.id, on, book.today).also { saved = it.firstOrNull() as? Recurring; posted = it.size - 1 }
+        } ?: return
+        val next = saved?.nextOccurrence
+        val detail = when {
+            !on -> "It adds nothing until you switch it on again."
+            posted > 0 -> "Today's has just been added."
+            next != null -> "The next one comes ${comingOn(next, book.today)}."
+            else -> null
+        }
+        changes.say(outcome, if (on) "$name goes on" else "$name paused", detail, tell = true)
+    }
+
+    fun skip(rule: Recurring) {
+        var saved: Recurring? = null
+        val outcome = change(rule) { data -> Recurrings.skipNext(data, rule.id).also { saved = it.firstOrNull() as? Recurring } } ?: return
+        val next = saved?.nextOccurrence
+        changes.say(
+            outcome,
+            "Skipped the one ${rule.nextOccurrence?.let { comingOn(it, book.today) }.orEmpty()}",
+            "${book.title(rule)}: ${if (next != null) "the next one comes ${comingOn(next, book.today)}." else "that was the last one."}",
+            tell = true,
+        )
+    }
+
+    val taps = RuleTaps(open = { nav.open(Sheet.EditRecurring(it.id)) }, turn = ::turn, skip = ::skip, history = { history = it.id }, delete = { deleting = it.id })
 
     Page(
         "Recurring",
@@ -183,7 +186,7 @@ fun RecurringScreen() {
         }
     }
 
-    deleting?.let { id -> DeleteRule(id) { deleting = null } }
+    deleting?.let { id -> rules.firstOrNull { it.id == id }?.let { DeleteRule(it) { deleting = null } } }
     history?.let { id -> rules.firstOrNull { it.id == id }?.let { AddedSheet(it) { history = null } } }
     example?.let { RecurringForm(null, it.draft(book, app), { example = null }) }
 }
@@ -247,7 +250,8 @@ private fun RuleRow(rule: Recurring, added: Int, menuOpen: Boolean, onMenu: (Boo
                         menuOpen, { onMenu(false) },
                         shape = Hisab.control, containerColor = c.surface, tonalElevation = 0.dp, shadowElevation = 8.dp, border = BorderStroke(1.dp, c.border),
                     ) {
-                        fun leave(act: (Recurring) -> Unit): () -> Unit = { onMenu(false); act(rule) }
+                        // Once: while the menu fades away its rows can still be tapped.
+                        fun leave(act: (Recurring) -> Unit): () -> Unit = { if (menuOpen) { onMenu(false); act(rule) } }
                         MenuItem("Edit", Lucide.Pencil, leave(taps.open))
                         if (rule.isActive && next != null) MenuItem("Skip the next one", Lucide.SkipForward, leave(taps.skip), detail = comingDay(next, book.today))
                         if (added > 0) MenuItem("See what it has added", Lucide.History, leave(taps.history))
@@ -283,11 +287,11 @@ private fun MenuItem(text: String, icon: ImageVector, onClick: () -> Unit, detai
 
 /** Asks, then deletes a rule; what it has added stays, and Undo brings the rule back. */
 @Composable
-fun DeleteRule(id: String, onDismiss: () -> Unit) {
+fun DeleteRule(rule: Recurring, onDismiss: () -> Unit) {
+    val app = LocalApp.current
     val book = LocalBook.current
     val changes = LocalChanges.current
-    val rule = book.live.recurring.firstOrNull { it.id == id } ?: return
-    val added = remember(book, id) { book.live.transactions.count { it.recurringId == id } }
+    val added = remember(book, rule.id) { book.live.transactions.count { it.recurringId == rule.id } }
     ConfirmDialog(
         title = "Delete this recurring transaction?",
         text = "“${book.title(rule)}” won't be added any more." + when (added) {
@@ -298,7 +302,10 @@ fun DeleteRule(id: String, onDismiss: () -> Unit) {
         confirm = "Delete",
         onConfirm = {
             onDismiss()
-            changes.make("Recurring transaction deleted", "${book.title(rule)} won't be added any more.", tell = true) { Recurrings.delete(it, id) }
+            var found = false
+            val outcome = app.repository.edit { data -> Recurrings.delete(data, rule.id).also { found = it.isNotEmpty() } }
+            // Tapped twice, it is gone already.
+            if (found) changes.say(outcome, "Recurring transaction deleted", "${book.title(rule)} won't be added any more.", tell = true)
         },
         onDismiss = onDismiss,
     )
@@ -397,54 +404,15 @@ private fun Total(label: String, value: String, color: Color, modifier: Modifier
 /** Hisab wasn't opened for months, or the phone's date jumped ahead: it asks before adding everything that came due. */
 @Composable
 private fun Overdue(due: Recurrings.Due) {
-    val app = LocalApp.current
-    val book = LocalBook.current
-    val notices = LocalNotices.current
-
-    /** Say how it went, with a way back; `after` puts right what else belongs to that. */
-    fun said(outcome: Outcome, words: String, detail: String?, after: () -> Unit) = when (outcome) {
-        is Outcome.Refused -> notices.problem(outcome.message)
-        is Outcome.Done -> notices.show(words, detail, action = "Undo") {
-            app.scope.launch(Dispatchers.Default) {
-                app.repository.undo(outcome.undo)
-                after()
-                notices.show("Undone", kind = NoticeKind.INFO)
-            }
-        }
-    }
-
+    val answer = rememberOverdueAnswer()
+    val them = if (due.count == 1) "it" else "them"
     Note(
-        "${Words.count(due.count, "recurring transaction")} came due since ${Words.medium(due.since)}, while Hisab wasn't opened. Add ${if (due.count == 1) "it" else "them"} now?",
+        "${Words.count(due.count, "recurring transaction")} came due since ${Words.medium(due.since)}, while Hisab wasn't opened. Add $them now?",
         NoteTone.WARNING, Lucide.CalendarClock,
         action = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HButton("Add ${if (due.count == 1) "it" else "them"}", {
-                    app.scope.launch(Dispatchers.Default) {
-                        val before = app.repository.loaded().live()
-                        val outcome = try {
-                            app.repository.edit { Recurrings.postAllDue(it, book.today) }
-                        } catch (_: RuntimeException) {
-                            Outcome.Refused("That couldn't be added.")
-                        }
-                        if (outcome is Outcome.Done) app.repository.addDue() // They are in: the question goes too.
-                        val now = app.repository.loaded().live()
-                        val added = now.transactions.size - before.transactions.size
-                        val stopped = now.recurring.count { !it.isActive } - before.recurring.count { !it.isActive }
-                        said(
-                            outcome, if (added > 0) "Added ${Words.count(added, "transaction")}" else "Nothing could be added",
-                            if (stopped > 0) "${Words.count(stopped, "recurring transaction")} couldn't go on and ${if (stopped == 1) "is" else "are"} paused now." else null,
-                        ) {
-                            // What was added once is never added again, so taken back it is left out.
-                            app.repository.skipDue()
-                        }
-                    }
-                }, compact = true)
-                HButton("Leave out", {
-                    app.scope.launch(Dispatchers.Default) {
-                        // Looked at again as when the app opens: the question comes back too.
-                        said(app.repository.skipDue(), "Left out", "Each goes on from its next date.") { app.repository.newDay() }
-                    }
-                }, kind = ButtonKind.GHOST, compact = true)
+                HButton("Add $them", answer::add, compact = true, busy = answer.working)
+                HButton("Leave out", answer::leaveOut, kind = ButtonKind.GHOST, compact = true, enabled = !answer.working)
             }
         },
     )

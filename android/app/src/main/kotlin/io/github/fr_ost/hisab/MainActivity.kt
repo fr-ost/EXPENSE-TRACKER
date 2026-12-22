@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.IntentSender
 import android.content.res.Configuration
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -16,12 +15,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.core.graphics.drawable.toDrawable
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.fr_ost.hisab.ui.HisabRoot
+import io.github.fr_ost.hisab.ui.kit.leaveFieldsAlone
 import io.github.fr_ost.hisab.ui.theme.HisabTheme
 import io.github.fr_ost.hisab.ui.theme.ThemeChoice
 import io.github.fr_ost.hisab.ui.theme.isDark
@@ -54,6 +55,7 @@ class MainActivity : FragmentActivity() {
             LaunchedEffect(dark) { dress(dark) }
             HisabTheme(dark) { HisabRoot(app) }
         }
+        window.leaveFieldsAlone()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // With a lock on, the recent-apps screen shows no picture of Hisab.
@@ -74,7 +76,7 @@ class MainActivity : FragmentActivity() {
 
     /** The window behind the pages, which shows before the first of them, and the phone's own bars. */
     private fun dress(dark: Boolean) {
-        window.setBackgroundDrawable(ColorDrawable(getColor(if (dark) R.color.ink else R.color.canvas)))
+        window.setBackgroundDrawable(getColor(if (dark) R.color.ink else R.color.canvas).toDrawable())
         val style = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
         enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
     }

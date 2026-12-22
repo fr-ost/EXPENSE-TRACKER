@@ -86,7 +86,7 @@ internal fun HelloStep(welcome: Welcoming, onStart: () -> Unit) {
     }
 
     welcome.backup?.let { read ->
-        RestoreSheet(read, busy = welcome.busy, onRestore = welcome::restore, onAnother = { pick(app, notices, picker::launch) }) { welcome.backup = null }
+        RestoreSheet(read, busy = welcome.busy, onRestore = welcome::restore, onAnother = { pick(app, notices, picker::launch) }) { welcome.offer(null) }
     }
 }
 

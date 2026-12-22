@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,15 +42,23 @@ import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.HButton
 import io.github.fr_ost.hisab.ui.kit.HSheet
 import io.github.fr_ost.hisab.ui.kit.LocalNotices
+import io.github.fr_ost.hisab.ui.kit.Note
+import io.github.fr_ost.hisab.ui.kit.NoteTone
 import io.github.fr_ost.hisab.ui.kit.TextInput
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import io.github.fr_ost.hisab.ui.welcome.inWords
+import io.github.fr_ost.hisab.ui.welcome.moment
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** What has to be typed before everything is erased, as on the website. */
 private const val WORD = "DELETE"
+
+/** The erasing under way. It outlives the screen, which a rotation makes anew. */
+private var erasing by mutableStateOf<Job?>(null)
 
 /** The end of everything recorded here: what goes and what stays, a backup first, and a word to type so it can't happen by a slip. */
 @Composable
@@ -59,18 +68,27 @@ fun EraseSheet(onClose: () -> Unit) {
     val book = LocalBook.current
     val notices = LocalNotices.current
     val waiting by app.repository.waiting.collectAsStateWithLifecycle()
-    val backup by app.backups.state.collectAsStateWithLifecycle()
+    val keeping by app.backups.state.collectAsStateWithLifecycle()
     var typed by rememberSaveable { mutableStateOf("") }
     var saved by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    var erasing by remember { mutableStateOf(false) }
+    // The backup that stays gets what was recorded since it was last written.
+    var upToDate by remember { mutableStateOf(false) }
+    // Said only when it takes its time: mostly it is done before the sheet has opened.
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val writing = app.backups.saveSoon()
+        slow = withTimeoutOrNull(600) { writing.join() } == null
+        writing.join()
+        upToDate = app.repository.unreadable.value == 0
+    }
 
     val picker = rememberLauncherForActivityResult(CreateFile) { uri ->
         if (uri != null) {
             saving = true
             app.scope.launch(Dispatchers.Main) {
                 try {
-                    withContext(Dispatchers.IO) { Files.save(app, uri, app.repository.backupText(BuildConfig.VERSION_NAME).toByteArray(Charsets.UTF_8)) }
+                    withContext(Dispatchers.IO) { Files.saveNew(app, uri, app.repository.backupText(BuildConfig.VERSION_NAME).toByteArray(Charsets.UTF_8)) }
                     saved = true
                 } catch (e: Exception) {
                     notices.problem("The backup couldn't be saved. Nothing has been erased.", e.message)
@@ -83,21 +101,30 @@ fun EraseSheet(onClose: () -> Unit) {
 
     HSheet(
         "Erase everything",
-        onClose,
+        // Closed while the backup is still being written: then nothing is erased.
+        onClose = { erasing?.cancel(); onClose() },
         footer = {
             HButton("Erase everything", {
-                erasing = true
-                app.scope.launch(Dispatchers.Main) {
+                erasing = app.scope.launch(Dispatchers.Main) {
                     try {
-                        withContext(Dispatchers.IO) { app.startOver() }
+                        // The backup that stays has to be whole before the rest goes. With a file saved just now nothing depends on it.
+                        if (saved || withTimeoutOrNull(20_000) { app.backups.saveSoon().join() } != null) {
+                            app.startOver()
+                        } else {
+                            notices.problem("Your backup is still being written, so nothing was erased.", "Try again in a while, or save a backup file here first.")
+                        }
                     } catch (e: SQLiteException) {
-                        erasing = false
-                        notices.problem("Not everything could be erased. This phone's storage may be full.", e.message)
+                        notices.problem("Couldn't erase it: this phone's storage may be full. Nothing was changed.", e.message)
+                    } finally {
+                        erasing = null
                     }
                 }
-            }, Modifier.weight(1f), kind = ButtonKind.DANGER, icon = Lucide.Trash2, enabled = typed.trim() == WORD && !saving, busy = erasing)
+            }, Modifier.weight(1f), kind = ButtonKind.DANGER, icon = Lucide.Trash2, enabled = typed.trim() == WORD && !saving, busy = erasing != null)
         },
     ) {
+        val backup = keeping
+        val place = backup.place
+        val behind = place != null && backup.problem != null
         Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text("This goes for good", style = Hisab.type.bodyStrong, color = c.text)
@@ -112,8 +139,26 @@ fun EraseSheet(onClose: () -> Unit) {
             }
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text("This stays", style = Hisab.type.bodyStrong, color = c.text)
-                Line(Lucide.Check, c.positiveText, backup.place?.let { "Your backup in “${it.name}”. Hisab stops writing to it." } ?: "Backup files you have saved")
+                Line(Lucide.Check, c.positiveText, when {
+                    place == null || (behind && backup.savedAt == null) -> "Backup files you have saved"
+                    behind && backup.savedAt != null -> "Your backup in “${place.name}”, as it was on ${moment(backup.savedAt)}. Hisab stops writing to it."
+                    (slow || erasing != null) && backup.saving -> "Your backup in “${place.name}”, once it is up to date"
+                    upToDate -> "Your backup in “${place.name}”, up to date. Hisab stops writing to it."
+                    else -> "Your backup in “${place.name}”. Hisab stops writing to it."
+                })
                 Line(Lucide.Check, c.positiveText, "The messages in your phone's own SMS app")
+            }
+            if (place != null && behind && !saved) {
+                Note(
+                    when {
+                        backup.savedAt != null -> "Your backup couldn't be brought up to date. What you have recorded since then isn't in it."
+                        // It is another one, and Hisab leaves it alone.
+                        backup.held -> "What is recorded here isn't in “${place.name}”. ${backup.problem}"
+                        else -> "There is no backup in “${place.name}”: nothing could be written there."
+                    },
+                    NoteTone.WARNING,
+                    Lucide.TriangleAlert,
+                )
             }
             if (saved) {
                 Line(Lucide.CircleCheck, c.positiveText, "A backup file is saved. With it all of this can come back.")
@@ -132,7 +177,7 @@ fun EraseSheet(onClose: () -> Unit) {
                 { typed = it.take(20) },
                 label = "Type $WORD to go on",
                 placeholder = WORD,
-                enabled = !erasing,
+                enabled = erasing == null,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Done),
             )
         }

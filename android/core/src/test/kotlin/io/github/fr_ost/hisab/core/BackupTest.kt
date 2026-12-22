@@ -131,6 +131,8 @@ class BackupTest {
         assertTrue(bad("""{"format":"something-else"}""").contains("isn't a Hisab backup"))
         assertTrue(bad(websiteFile.replace("\"createdAt\":\"2026-09-20T12:30:00.000Z\"", "\"createdAt\":\"+999999999-01-01T00:00:00Z\"")).contains("is not a moment"))
         assertTrue(bad(websiteFile.replace("\"version\":1", "\"version\":2")).contains("newer version"))
+        assertTrue(bad("""{"format":"hisab-backup","version":3,"ledger":{"rows":[]}}""").contains("newer version"))
+        assertTrue(bad("""{"format":"hisab-backup","version":1,"ledger":{"rows":[]}}""").contains("damaged"))
         assertTrue(bad(websiteFile.replace("\"amount\":\"37.00\"", "\"amount\":\"-37.00\"")).contains("greater than zero"))
         assertTrue(bad(websiteFile.replace("\"amount\":\"200.00\"", "\"amount\":\"lots\"")).contains("not an amount"))
         assertTrue(bad(websiteFile.replace("\"categoryId\":\"food\",\"countAsExpense\":false,\"scope\":\"FAMILY\"", "\"categoryId\":\"nowhere\",\"countAsExpense\":false,\"scope\":\"FAMILY\"")).contains("category that isn't in the file"))

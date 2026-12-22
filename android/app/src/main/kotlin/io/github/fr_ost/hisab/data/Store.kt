@@ -119,16 +119,19 @@ class Store private constructor(context: Context, private val damage: Damage) : 
 
     /** Keep a message for the person, once; beyond `MAX_WAITING` the oldest give way. */
     @Synchronized
-    fun keep(message: WaitingSms) = writableDatabase.transaction { put(message) }
+    fun keep(message: WaitingSms) = writableDatabase.transaction { put(listOf(message)) }
 
-    private fun SQLiteDatabase.put(message: WaitingSms) {
-        val values = ContentValues().apply {
-            put("fingerprint", message.fingerprint)
-            put("text", message.text)
-            put("sender", message.sender)
-            put("received_at", message.receivedAt)
+    @JvmName("putWaiting")
+    private fun SQLiteDatabase.put(messages: List<WaitingSms>) {
+        for (message in messages) {
+            val values = ContentValues().apply {
+                put("fingerprint", message.fingerprint)
+                put("text", message.text)
+                put("sender", message.sender)
+                put("received_at", message.receivedAt)
+            }
+            insertWithOnConflict("inbox", null, values, SQLiteDatabase.CONFLICT_IGNORE)
         }
-        insertWithOnConflict("inbox", null, values, SQLiteDatabase.CONFLICT_IGNORE)
         execSQL("DELETE FROM inbox WHERE fingerprint NOT IN (SELECT fingerprint FROM inbox ORDER BY received_at DESC LIMIT $MAX_WAITING)")
     }
 
@@ -151,10 +154,8 @@ class Store private constructor(context: Context, private val damage: Damage) : 
     /** Skipped by mistake: these wait again, all of them or none. */
     @Synchronized
     fun bringBack(messages: List<WaitingSms>) = writableDatabase.transaction {
-        for (message in messages) {
-            delete("skipped", "fingerprint = ?", arrayOf(message.fingerprint))
-            put(message)
-        }
+        for (message in messages) delete("skipped", "fingerprint = ?", arrayOf(message.fingerprint))
+        put(messages)
     }
 
     @Synchronized
@@ -223,7 +224,7 @@ class Store private constructor(context: Context, private val damage: Damage) : 
     fun begin(records: List<Synced>, waiting: List<WaitingSms>, skipped: Set<String>) {
         writableDatabase.transaction {
             put(records)
-            waiting.forEach { put(it) }
+            put(waiting)
             skipped.forEach { putSkipped(it) }
         }
         damage.found = false
@@ -308,7 +309,8 @@ class Store private constructor(context: Context, private val damage: Damage) : 
         const val NAME = "hisab.db"
         /** The damaged file set aside, if that ever happened (see Damage). */
         private const val DAMAGED = "hisab-damaged.db"
-        const val MAX_WAITING = 500
+        /** More than the first look at the inbox brings (`SmsReading.MAX_RECENT`): before there are accounts, all of it waits. */
+        const val MAX_WAITING = 2_000
         /** The most messages read in one go. */
         private const val AT_ONCE = 100
         private const val SETTINGS = "settings"

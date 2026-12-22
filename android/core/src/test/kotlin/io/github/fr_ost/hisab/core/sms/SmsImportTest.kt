@@ -276,7 +276,7 @@ class SmsImportTest {
         // What it held before the ৳1,000 came in, so the message's ৳1,500 then holds.
         assertEquals(SmsImport.AccountSuggestion("Nagad", AccountType.MOBILE_WALLET, 50_000, TODAY), SmsImport.suggestAccount(item, "BDT"))
         val id = book.account("Nagad", AccountType.MOBILE_WALLET, 50_000, TODAY)
-        val again = SmsImport.rematch(item, book.data, TODAY, emptyMap())
+        val again = SmsImport.build(nagad, book.data, TODAY, emptyMap())
         assertEquals(id, again.draft.accountId)
         assertNull(SmsImport.missingAccount(again))
     }

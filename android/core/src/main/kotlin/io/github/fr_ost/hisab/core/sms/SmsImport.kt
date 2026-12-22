@@ -118,9 +118,6 @@ object SmsImport {
 
     fun key(text: String, part: String) = "sms:${fingerprint(text)}:$part"
 
-    /** The same message, whatever its spacing or case. */
-    fun messageKey(text: String) = SmsParser.normalize(text).lowercase().replace(SPACES, " ")
-
     // ---- Reading -------------------------------------------------------------
 
     /**
@@ -195,7 +192,7 @@ object SmsImport {
         val (existing, balanceSaved) = existing(live, text)
         val draft = suggestion.draft
         val ownId = if (draft.type == EntryType.TRANSFER && parsed.direction == Direction.CREDIT) draft.toAccountId else draft.accountId
-        val doubts = SmsCheck.doubts(parsed, live.accounts.firstOrNull { it.id == ownId }, live.accounts, known, sender, today)
+        val doubts = SmsCheck.doubts(parsed, live.accounts.firstOrNull { it.id == ownId }, suggestion.ownMatch != null, live.accounts, known, sender, today)
         val status = when {
             existing.isNotEmpty() -> SmsStatus.EXISTS
             parsed.ignored != null -> SmsStatus.IGNORED
@@ -249,13 +246,6 @@ object SmsImport {
             sender = sender,
             unreadable = true,
         )
-    }
-
-    /** The message read again against the ledger as it is now (e.g. after an account was added for it). */
-    fun rematch(item: SmsItem, data: LedgerData, today: String, remembered: Map<String, String>): SmsItem {
-        val fresh = build(item.text, data, today, remembered, item.receivedAt, item.sender)
-        if (missingAccount(fresh) != null && fresh.status != SmsStatus.IGNORED) return item
-        return fresh.copy(includeFee = item.includeFee, includeBalance = item.includeBalance)
     }
 
     /** The account the message is about (money into it for a credit transfer, out of it otherwise). */

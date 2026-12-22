@@ -4,7 +4,6 @@ import java.time.Instant
 import java.time.format.DateTimeParseException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 /**
@@ -20,6 +19,8 @@ import kotlinx.serialization.json.Json
 object Backup {
     const val FORMAT = "hisab-backup"
     const val VERSION = 1
+
+    private const val NEWER = "This backup is from a newer version of Hisab. Update the app first."
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -56,13 +57,13 @@ object Backup {
     fun read(text: String): Read {
         val file = try {
             json.decodeFromString(File.serializer(), text)
-        } catch (e: SerializationException) {
-            return Read.Bad("This isn't a Hisab backup file, or it is damaged.")
-        } catch (e: IllegalArgumentException) {
-            return Read.Bad("This isn't a Hisab backup file, or it is damaged.")
+        } catch (_: IllegalArgumentException) {
+            // Also what a newer Hisab writes, if it writes its rows in another way.
+            val head = runCatching { json.decodeFromString(Head.serializer(), text) }.getOrNull()
+            return Read.Bad(if (head != null && head.format == FORMAT && head.version > VERSION) NEWER else "This isn't a Hisab backup file, or it is damaged.")
         }
         if (file.format != FORMAT) return Read.Bad("This isn't a Hisab backup file.")
-        if (file.version > VERSION) return Read.Bad("This backup is from a newer version of Hisab. Update the app first.")
+        if (file.version > VERSION) return Read.Bad(NEWER)
         return try {
             val data = convert(file)
             Read.Ok(data, summarize(file), file.exportedAt, file.asOf, differences(file, data))
@@ -405,6 +406,10 @@ object Backup {
         )
         return json.encodeToString(File.serializer(), file)
     }
+
+    /** What says which file it is: the only part every version writes the same way. */
+    @Serializable
+    private data class Head(val format: String, val version: Int)
 
     @Serializable
     private data class File(

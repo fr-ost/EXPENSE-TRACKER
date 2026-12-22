@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.fr_ost.hisab.HisabApplication
@@ -31,6 +32,7 @@ import io.github.fr_ost.hisab.data.Book
 import io.github.fr_ost.hisab.data.Files
 import io.github.fr_ost.hisab.data.Outcome
 import io.github.fr_ost.hisab.data.WaitingSms
+import io.github.fr_ost.hisab.phone.Alerts
 import io.github.fr_ost.hisab.phone.SmsReading
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
@@ -117,6 +119,10 @@ internal class Welcoming(private val app: HisabApplication) {
     var refused by mutableStateOf<Map<String, String>>(emptyMap())
         private set
 
+    /** Goes up whenever accounts were refused: the first of them then comes into view. */
+    var refusals by mutableIntStateOf(0)
+        private set
+
     /** The accounts the waiting messages are about, and the currency they are in. */
     var found by mutableStateOf<List<SmsImport.FoundAccount>>(emptyList())
         private set
@@ -124,6 +130,16 @@ internal class Welcoming(private val app: HisabApplication) {
 
     /** The backup file that was picked, as it was read. */
     var backup by mutableStateOf<Backup.Read?>(null)
+        private set
+
+    /** That file, when it was picked for keeping the backup in: Hisab goes on with it once it is restored. */
+    private var goOnWith: Uri? = null
+
+    /** Show what is in a backup, to be restored or put away (null). */
+    fun offer(read: Backup.Read?, goOnWith: Uri? = null) {
+        backup = read
+        this.goOnWith = goOnWith
+    }
 
     /** Where it was left. */
     private fun leftOff(): Draft {
@@ -169,16 +185,19 @@ internal class Welcoming(private val app: HisabApplication) {
     }
 
     fun lookAround() = work(Work.EXAMPLE, "The example couldn't be made. This phone's storage may be full.") {
-        // An invented person's budgets are no reason for a notification. (startOver puts this back.)
-        app.preferences.budgetAlerts.value = false
-        // Before the example is there: closed just then, it isn't taken for a ledger that was begun.
-        app.preferences.welcoming.value = false
-        withContext(Dispatchers.IO) { app.repository.commit(Demo.ledger(Dates.today(), System.currentTimeMillis()).records()) }
+        withContext(Dispatchers.IO) {
+            val example = Demo.ledger(Dates.today(), System.currentTimeMillis())
+            // What an invented person has spent by now is no reason for a notification.
+            Alerts.reset(app, Book(example, Dates.today()))
+            // Before the example is there: closed just then, it isn't taken for a ledger that was begun.
+            app.preferences.welcoming.value = false
+            app.repository.commit(example.records())
+        }
         done()
     }
 
     fun openBackup(uri: Uri) = work(Work.OPEN_BACKUP, "That file couldn't be read.") {
-        backup = withContext(Dispatchers.IO) { Backup.read(Files.read(app, uri)) }
+        offer(withContext(Dispatchers.IO) { Backup.read(Files.read(app, uri)) })
     }
 
     fun openCopy(copy: Backups.Copy) = work(Work.OPEN_BACKUP, "That copy couldn't be read.") {
@@ -190,7 +209,8 @@ internal class Welcoming(private val app: HisabApplication) {
         app.preferences.welcoming.value = true
         app.backups.restore(read)
         change { Draft(step = Step.SAFE, restored = true, made = "Restored ${contents(read.summary)}.") }
-        backup = null
+        goOnWith?.let { app.backups.choose(it, isFolder = false) }
+        offer(null)
     }
 
     // ---- SMS -----------------------------------------------------------------------
@@ -288,7 +308,10 @@ internal class Welcoming(private val app: HisabApplication) {
             buildMap { records(app.repository.loaded(), ticked) { offer, message -> put(offer.key, message) } }
         }
         refused = problems
-        if (problems.isNotEmpty()) return@work
+        if (problems.isNotEmpty()) {
+            refusals++
+            return@work
+        }
         val outcome = withContext(Dispatchers.IO) { app.repository.edit { data -> records(data, ticked) { _, message -> throw EditError(message, null) } } }
         if (outcome is Outcome.Refused) {
             problem = outcome.message

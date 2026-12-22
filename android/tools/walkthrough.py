@@ -36,6 +36,9 @@ def story(told):
 
 # ---- What the messages say ------------------------------------------------------
 
+# Its number in data/Backups.kt.
+BACKUP_JOB = 7
+
 OFFER = "Get 20% cashback up to Tk 100 on payment at SHWAPNO till 31 Dec! Terms apply."
 CODE = "Your OTP for the transaction of BDT 500.00 is 482913. Do not share it with anyone."
 PERSON = "I sent you Tk 500, please check your bKash"
@@ -87,6 +90,9 @@ def tab(phone: Phone, name: str) -> None:
 def more(phone: Phone, row: str) -> None:
     """A page behind More."""
     tab(phone, "More")
+    if phone.shows("Back", exact=True):
+        # A page of it was still open: once more leads to its beginning.
+        tab(phone, "More")
     phone.press(row, exact=True)
     phone.wait("Back", exact=True, seconds=10)
     time.sleep(0.5)
@@ -179,35 +185,6 @@ def upgrade(phone: Phone, apk: str) -> None:
     phone.wait("4,321.50")
     tab(phone, "Accounts")
     phone.wait("Pocket money")
-
-
-@story
-def reviewer(phone: Phone, apk: str) -> None:
-    """What docs/google-play.md tells Google's reviewer to do, with the very message it gives them."""
-    phone.empty_inbox()
-    guide = (Path(__file__).resolve().parents[2] / "docs" / "google-play.md").read_text(encoding="utf-8")
-    number, text = re.search(r'adb emu sms send (\d+) "([^"]+)"', guide).groups()
-    phone.install(apk)
-    phone.open()
-    phone.tap("Start", exact=True)
-    phone.tap("Turn on automatic reading")
-    phone.tap("Agree", exact=True)
-    phone.allow()
-    if phone.api >= 33:
-        phone.allow()
-    phone.tap("Start from today")
-    phone.tap("Continue", exact=True)
-    phone.wait("Where is your money?")
-    phone.tap("Add 1 account", "Go on without accounts")
-    phone.tap("Open Hisab", seconds=40)
-    phone.wait("Total balance")
-    phone.home()
-    phone.adb("emu", "sms", "send", number, text)
-    phone.wait_for_notification("1 SMS needs a look")
-    phone.open()
-    more(phone, "Import SMS")
-    phone.reach("Shwapno")
-    phone.shoot("reviewer")
 
 
 @story
@@ -476,15 +453,24 @@ def keeps_copies(phone: Phone, apk: str) -> None:
     leave(phone)
     phone.close()
     phone.sms("bKash", payment("Pathao", "95.00", "2,418.00", "CLM7V4X9AF"))
-    until = time.time() + 180
-    while True:
-        now = phone.fetch(path)
-        if b"Pathao" in now and len(json.loads(now)["transactions"]) > len(first["transactions"]):
-            break
-        if time.time() > until:
-            raise Problem(f"{path} still has {len(first['transactions'])} transactions.")
-        time.sleep(3)
-    print(f"    {path} followed the SMS after {180 - (until - time.time()):.0f} s")
+    phone.wait_for_notification("Pathao")
+    since = time.time()
+
+    def follows(seconds: float) -> bool:
+        until = time.time() + seconds
+        while time.time() < until:
+            now = phone.fetch(path)
+            if b"Pathao" in now and len(json.loads(now)["transactions"]) > len(first["transactions"]):
+                print(f"    {path} followed the SMS after {time.time() - since:.0f} s")
+                return True
+            time.sleep(3)
+        return False
+
+    # Hisab asks for two minutes later. The newest phones put such work off until there is more of it, up to half an hour.
+    if not follows(170):
+        print(f"    Android puts it off. Told to do it now: {phone.do_job(BACKUP_JOB)}")
+        if not follows(60):
+            raise Problem(f"{path} still has {len(first['transactions'])} transactions. {phone.shell(f'dumpsys jobscheduler {PACKAGE}', check=False)[:3000]}")
 
 
 @story
@@ -523,25 +509,53 @@ def restarted(phone: Phone, apk: str) -> None:
     phone.wait_for_notification("A transaction was added from an SMS", seconds=120)
 
 
+@story
+def reviewer(phone: Phone, apk: str) -> None:
+    """What docs/google-play.md tells Google's reviewer to do, with the very message it gives them."""
+    phone.empty_inbox()
+    guide = (Path(__file__).resolve().parents[2] / "docs" / "google-play.md").read_text(encoding="utf-8")
+    number, text = re.search(r'adb emu sms send (\d+) "([^"]+)"', guide).groups()
+    phone.install(apk)
+    phone.open()
+    phone.tap("Start", exact=True)
+    phone.tap("Turn on automatic reading")
+    phone.tap("Agree", exact=True)
+    phone.allow()
+    if phone.api >= 33:
+        phone.allow()
+    phone.tap("Start from today")
+    phone.tap("Continue", exact=True)
+    phone.wait("Where is your money?")
+    phone.tap("Add 1 account", "Go on without accounts")
+    phone.tap("Open Hisab", seconds=40)
+    phone.wait("Total balance")
+    phone.home()
+    phone.adb("emu", "sms", "send", number, text)
+    phone.wait_for_notification("1 SMS needs a look")
+    phone.open()
+    more(phone, "Import SMS")
+    phone.reach("Shwapno")
+    phone.shoot("reviewer")
+
+
 # ---- What it looks like ---------------------------------------------------------------
 
 
 def with_example(phone: Phone, apk: str) -> None:
     """A fresh Hisab with a year of an invented person's money, as their own (from a backup file)."""
-    phone.shell("settings put system font_scale 1.0; rm -f /sdcard/Download/example.json", check=False)
+    phone.shell("settings put system font_scale 1.0", check=False)
     phone.install(apk)
     phone.open()
     phone.tap("Look around with example data")
     phone.wait("This is example data", seconds=40)
     more(phone, "Backup and restore")
     phone.press("Save a file", exact=True)
-    name = phone.save_file()
+    phone.save_file()
     phone.wait("Saved")
-    phone.shell(f"mv '/sdcard/Download/{name}' /sdcard/Download/example.json")
     phone.install(apk)
     phone.open()
     phone.tap("I have a backup")
-    phone.pick_file(name)
+    phone.pick_file(phone.files("hisab-backup*")[0].rsplit("/", 1)[-1])
     phone.wait("Restore this backup?")
     phone.tap("Restore", exact=True)
     phone.tap("Open Hisab", seconds=60)

@@ -79,8 +79,8 @@ fun MainCurrencySheet(currency: String, onClose: () -> Unit) {
                 style = Hisab.type.body, color = c.textSecondary,
             )
             book.live.budgets.filter { it.amount > 0 }.maxByOrNull { it.effectiveFrom }?.let { budget ->
-                fun inWords(of: String) = Money.format(budget.amount, of, book.settings.numberFormat)
-                Note("Budgets keep their numbers: ${inWords(before)} becomes ${inWords(currency)}. Set them again under Budgets.", NoteTone.WARNING, Lucide.TriangleAlert)
+                val example = if (book.hidden) ", now in $currency" else ": ${book.money(budget.amount, before)} becomes ${book.money(budget.amount, currency)}"
+                Note("Budgets keep their numbers$example. Set them again under Budgets.", NoteTone.WARNING, Lucide.TriangleAlert)
             }
             if (missing.isNotEmpty()) {
                 Text("What are your other currencies worth in it?", style = Hisab.type.section, color = c.text)

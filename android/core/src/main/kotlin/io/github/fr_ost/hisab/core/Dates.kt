@@ -56,8 +56,6 @@ object Dates {
 
     fun shiftMonth(month: String, months: Long): String = YearMonth.parse(month).plusMonths(months).toString()
 
-    fun daysInMonth(year: Int, month: Int): Int = YearMonth.of(year, month).lengthOfMonth()
-
     /** Every day from `from` to `to`, both included. */
     fun days(from: String, to: String): List<String> = generateSequence(parse(from)) { it.plusDays(1) }.takeWhile { it <= parse(to) }.map { it.toString() }.toList()
 

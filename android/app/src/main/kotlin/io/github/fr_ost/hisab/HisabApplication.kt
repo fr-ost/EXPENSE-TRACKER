@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class HisabApplication : Application() {
     /** Work that outlives a screen. */
@@ -95,26 +96,33 @@ class HisabApplication : Application() {
         }
     }
 
-    /** Everything recorded or remembered on this phone, gone: Hisab starts as if just installed, or where `next` lets it begin. */
-    fun startOver(next: () -> Unit = {}) {
-        // Reading of SMS goes off first, so nothing is added any more.
-        preferences.clear()
-        desk.clear()
-        // An empty ledger shows the first start at once: by then it has to know where it begins.
-        next()
-        repository.wipe()
-        // From here on everything finds an empty ledger, so nothing of the old one is written again, or laid on the desk.
-        desk.keys.removeAll { it != Welcoming.DESK }
-        backups.forget()
-        backups.deleteCopies()
-        lock.clear()
-        opens.value = null
-        sharedText.value = null
-        SmsReading.told()
-        Reminder.schedule(this)
-        getSystemService(JobScheduler::class.java)?.cancelAll()
-        Notifier(this).clear()
-        Files.clean(this, all = true)
-        CrashLog.clear(this)
+    /**
+     * Everything recorded or remembered on this phone, gone: Hisab starts as if
+     * just installed, or where `next` lets it begin. Throws when the phone's
+     * storage refuses; then nothing has changed.
+     */
+    suspend fun startOver(next: () -> Unit = {}) = withContext(Dispatchers.IO) {
+        // Messages still being read would fill it again.
+        SmsReading.betweenReadings {
+            repository.wipe {
+                preferences.clear()
+                desk.clear()
+                // The screens show the first start as soon as the ledger is empty: by then it has to know where it begins.
+                next()
+            }
+            // From here on everything finds an empty ledger, so nothing of the old one is written again, or laid on the desk.
+            desk.keys.removeAll { it != Welcoming.DESK }
+            backups.forget()
+            backups.deleteCopies()
+            lock.clear()
+            opens.value = null
+            sharedText.value = null
+            SmsReading.told()
+            Reminder.schedule(this@HisabApplication)
+            getSystemService(JobScheduler::class.java)?.cancelAll()
+            Notifier(this@HisabApplication).clear()
+            Files.clean(this@HisabApplication, all = true)
+            CrashLog.clear(this@HisabApplication)
+        }
     }
 }

@@ -12,6 +12,7 @@ import io.github.fr_ost.hisab.core.sms.Received
 import io.github.fr_ost.hisab.core.sms.SmsImport
 import io.github.fr_ost.hisab.core.sms.SmsStatus
 import io.github.fr_ost.hisab.phone.PhoneTest
+import io.github.fr_ost.hisab.phone.SmsReading
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -252,7 +253,9 @@ class StoreTest : PhoneTest() {
     @Test
     fun theOldestWaitingMessagesGiveWay() {
         val store = app.store
-        (1..Store.MAX_WAITING + 5).forEach { store.keep(WaitingSms("f$it", "Message $it", "bKash", it.toLong())) }
+        assertTrue("What the first look at the inbox finds has room", Store.MAX_WAITING > SmsReading.MAX_RECENT)
+        store.bringBack((1..Store.MAX_WAITING + 4).map { WaitingSms("f$it", "Message $it", "bKash", it.toLong()) })
+        store.keep(WaitingSms("newest", "Message ${Store.MAX_WAITING + 5}", "bKash", Store.MAX_WAITING + 5L))
         val waiting = store.waiting()
         assertEquals(Store.MAX_WAITING, waiting.size)
         assertEquals("Message ${Store.MAX_WAITING + 5}", waiting.first().text)

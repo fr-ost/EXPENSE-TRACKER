@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.IntentSender
-import android.provider.DocumentsContract
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.runtime.Composable
@@ -19,6 +18,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.dropUnlessResumed
 import io.github.fr_ost.hisab.BuildConfig
 import io.github.fr_ost.hisab.data.Backups
 import io.github.fr_ost.hisab.data.Files
@@ -81,15 +81,7 @@ internal fun Once(ask: (() -> Unit) -> Unit, whole: Boolean, onMade: (Made) -> U
         if (uri != null) {
             make { made, at ->
                 val (called, here) = withContext(Dispatchers.IO) {
-                    // Android has just made it, empty, unless a file that was there already was picked.
-                    val fresh = runCatching { app.contentResolver.openInputStream(uri)?.use { it.read() } }.getOrNull() == -1
-                    try {
-                        Files.save(app, uri, made.readBytes())
-                    } catch (e: Exception) {
-                        // Left behind, it would look like a backup.
-                        if (fresh) runCatching { DocumentsContract.deleteDocument(app.contentResolver, uri) }
-                        throw e
-                    }
+                    Files.saveNew(app, uri, made.readBytes())
                     (nameOf(app, uri) ?: name) to whereabouts(app, uri, isFolder = false).onPhone
                 }
                 notices.show("Saved $called")
@@ -106,7 +98,7 @@ internal fun Once(ask: (() -> Unit) -> Unit, whole: Boolean, onMade: (Made) -> U
         CardTitle("Save or share a file once", "$name, with ${if (whole) "everything recorded up to now" else "everything that can still be read"}.")
         Buttons {
             HButton("Save a file", { ask { save.launch(name to Files.JSON) } }, kind = ButtonKind.SECONDARY, icon = Lucide.Download, compact = true, enabled = !busy)
-            HButton("Share", {
+            HButton("Share", dropUnlessResumed {
                 make { made, at ->
                     offered = at
                     app.lock.expectReturn()

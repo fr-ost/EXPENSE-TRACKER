@@ -100,7 +100,7 @@ fun ExportSheet(title: String, files: List<ExportFile>, onClose: () -> Unit, sub
             saving = null
             if (uri != null && file != null) {
                 make(file) { made ->
-                    withContext(Dispatchers.IO) { Files.save(app, uri, made.readBytes()) }
+                    withContext(Dispatchers.IO) { Files.saveNew(app, uri, made.readBytes()) }
                     notices.show("Saved ${file.name}")
                 }
                 close()

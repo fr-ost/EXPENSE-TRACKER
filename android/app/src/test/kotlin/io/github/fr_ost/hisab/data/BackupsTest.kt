@@ -261,7 +261,7 @@ class BackupsTest : PhoneTest() {
         chooseFile()
         assertTrue(backups.state.value.held)
         assertEquals(
-            "There is another backup in it already: 4 transactions, saved on ${Words.medium(Dates.addDays(today, -1))}. Restore that one if you need it; trying again writes over it.",
+            "There is another backup in it already: 4 transactions, saved on ${Words.medium(Dates.addDays(today, -1))}. Restore that one if you need it.",
             backups.state.value.problem,
         )
         add("Tea")
@@ -285,6 +285,42 @@ class BackupsTest : PhoneTest() {
         chooseFile()
         assertNull(backups.state.value.problem)
         assertEquals(first + "Tea", entries(documents.text(Backups.FILE_NAME)))
+    }
+
+    @Test
+    fun aFullerBackupOfTheSameLedgerIsNotReplacedUnasked() {
+        val ledger = begin()
+        val fuller = Backup.write(ledger.copy(transactions = ledger.transactions + entry("Eid shopping")), today, System.currentTimeMillis(), "test")
+        documents.put(Backups.FILE_NAME, fuller)
+        chooseFile()
+        assertTrue(backups.state.value.held)
+        assertEquals(fuller, documents.text(Backups.FILE_NAME))
+
+        // Nor later, when there is more here than in it: what is missing here still is.
+        app.repository.commit(listOf(entry("Tea"), entry("Coffee"), entry("Bread")))
+        assertNotNull(save())
+        assertEquals(fuller, documents.text(Backups.FILE_NAME))
+
+        // The person has seen what is in it, and wants the backup there all the same.
+        runBlocking { backups.choose(documents.document(Backups.FILE_NAME), isFolder = false, over = true).join() }
+        assertNull(backups.state.value.problem)
+        assertFalse(backups.state.value.held)
+        assertEquals(first + setOf("Tea", "Coffee", "Bread"), entries(documents.text(Backups.FILE_NAME)))
+    }
+
+    @Test
+    fun aBackupThatIsRestoredGoesOnInItsPlace() {
+        begin()
+        val another = anotherBackup()
+        documents.put(Backups.FILE_NAME, another)
+        chooseFile()
+        assertTrue(backups.state.value.held)
+        runBlocking { backups.restore(Backup.read(another) as Backup.Read.Ok) }
+        assertNull(save())
+        assertFalse(backups.state.value.held)
+        add("Tea")
+        assertNull(save())
+        assertEquals(first + setOf("Years ago", "Tea"), entries(documents.text(Backups.FILE_NAME)))
     }
 
     @Test
@@ -380,6 +416,38 @@ class BackupsTest : PhoneTest() {
         add("Coffee")
         assertNull(save())
         assertEquals(first + "Tea" + "Coffee", entries(documents.text(Backups.FILE_NAME)))
+    }
+
+    @Test
+    fun whatThePersonSaysIsWholeIsKeptAlsoBeforeThereIsAPlace() {
+        begin()
+        assertNull(save())
+        app.getDatabasePath("hisab-damaged.db").writeText("what is left")
+        add("Tea")
+        assertNull(save())
+        assertEquals("The copy from before the damage stays", first, entries(copyText(backups.copies.value.single())))
+        assertNull(save(force = true))
+        add("Coffee")
+        assertNull(save())
+        assertEquals(first + "Tea" + "Coffee", entries(copyText(backups.copies.value.single())))
+        // A new place has no backup from before the damage: nothing is asked about it.
+        chooseFile()
+        assertNull(backups.state.value.problem)
+        assertEquals(first + "Tea" + "Coffee", entries(documents.text(Backups.FILE_NAME)))
+    }
+
+    @Test
+    fun aPlaceChosenAfterTheDamageIsWrittenAtOnce() {
+        begin()
+        app.getDatabasePath("hisab-damaged.db").writeText("what is left")
+        add("Tea")
+        chooseFile()
+        assertNull(backups.state.value.problem)
+        assertEquals(first + "Tea", entries(documents.text(Backups.FILE_NAME)))
+        // But not over what was lost here.
+        documents.put("old.json", anotherBackup())
+        chooseFile("old.json")
+        assertTrue(backups.state.value.held)
     }
 
     @Test

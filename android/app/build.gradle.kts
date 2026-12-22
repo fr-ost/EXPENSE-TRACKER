@@ -72,6 +72,12 @@ android {
         unitTests {
             // Screens are drawn and driven on the JVM (Robolectric), with the app's real resources.
             isIncludeAndroidResources = true
+            all {
+                // Hundreds of screens, one after another in the same process.
+                it.maxHeapSize = "1536m"
+                // GitHub's machine has nothing else to do.
+                if (providers.environmentVariable("CI").isPresent) it.maxParallelForks = 2
+            }
         }
     }
 }

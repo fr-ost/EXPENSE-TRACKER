@@ -106,7 +106,9 @@ sealed interface Step {
      */
     class Done(val contents: Contents, val added: Int, val held: Boolean, val undoable: Boolean) : Step
     class Failed(val contents: Contents) : Step
-    data object TakenBack : Step
+
+    /** With how much is here again. */
+    class TakenBack(val transactions: Int, val accounts: Int) : Step
 }
 
 /**
@@ -177,16 +179,21 @@ class Restoring(private val app: HisabApplication, val source: String) {
             }
             step = now
             if (!watched) {
-                if (now is Step.Done) notices.show("Backup restored", action = "Undo restore".takeIf { now.undoable }) { takeBack(app, notices) } else notices.problem("The backup couldn't be restored.", "Nothing has changed.")
+                // Tapped twice, it would be put in place again.
+                var undone = false
+                if (now is Step.Done) notices.show("Backup restored", action = "Undo restore".takeIf { now.undoable }) { if (!undone) { undone = true; takeBack(app, notices) } } else notices.problem("The backup couldn't be restored.", "Nothing has changed.")
             }
         }
     }
 
     /** Back to what was here before. */
     fun undo(notices: Notices) {
-        val before = step
+        val before = step as? Step.Done ?: return
         step = Step.Working
-        takeBack(app, notices) { step = if (it) Step.TakenBack else before }
+        takeBack(app, notices) { done ->
+            val here = app.repository.data.value
+            step = if (done && here != null) Step.TakenBack(here.transactions.count { !it.deleted }, here.accounts.count { !it.deleted }) else before
+        }
     }
 }
 
@@ -271,7 +278,7 @@ fun RestoreSheet(source: String, onClose: () -> Unit, onAnother: (() -> Unit)? =
             is Step.Failed -> Outcome(Lucide.CircleAlert, NoteTone.NEGATIVE, "The backup couldn't be restored", "There may be too little room left on this phone. Nothing has changed: everything is as it was.")
             is Step.TakenBack -> Outcome(
                 Lucide.CircleCheck, NoteTone.POSITIVE, "Restore undone",
-                "What was here before is back: ${Words.count(book.live.transactions.size, "transaction")} in ${Words.count(book.live.accounts.size, "account")}.",
+                "What was here before is back: ${Words.count(step.transactions, "transaction")} in ${Words.count(step.accounts, "account")}.",
             )
         }
         if (asking && step is Step.Look) {
@@ -512,10 +519,13 @@ fun LastRestore(at: Long) {
             confirm = if (takenBack) "Restore it again" else "Undo restore",
             onConfirm = {
                 asking = false
-                busy = true
-                takeBack(app, notices) { ok ->
-                    busy = false
-                    if (ok) notices.show(if (takenBack) "Restored again" else "Restore undone", if (takenBack) null else "What was here before is back.", NoticeKind.DONE)
+                // Done twice, it would be put in place again.
+                if (!busy) {
+                    busy = true
+                    takeBack(app, notices) { ok ->
+                        busy = false
+                        if (ok) notices.show(if (takenBack) "Restored again" else "Restore undone", if (takenBack) null else "What was here before is back.", NoticeKind.DONE)
+                    }
                 }
             },
             onDismiss = { asking = false },

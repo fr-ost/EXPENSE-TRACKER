@@ -22,7 +22,7 @@ object CrashLog {
         }
     }
 
-    /** Short enough for one screenshot. An error's own words can hold what was typed, so only our own kinds are quoted. */
+    /** Short enough for one screenshot. An error's own words are left out: they can hold what was typed, or a message. */
     fun describe(error: Throwable): String = buildString {
         var cause: Throwable? = error
         var depth = 0

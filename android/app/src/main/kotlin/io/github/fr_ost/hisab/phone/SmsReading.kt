@@ -34,7 +34,7 @@ object SmsReading {
     const val RECENT_DAYS = 30
     private const val DAY = 86_400_000L
     private const val MINUTE = 60_000L
-    private const val MAX_RECENT = 1000
+    internal const val MAX_RECENT = 1_000
 
     /** So many messages that came late are worth a word: one alone can be chance (Hisab was just being updated). */
     const val LATE = 2
@@ -134,7 +134,7 @@ object SmsReading {
     suspend fun catchUp(app: HisabApplication) {
         val preferences = app.preferences
         // The person is looking at Hisab: its own screens say what came of it.
-        val outcomes = readArrived(app, notify = false) + if (preferences.readsSms.value && allowed(app)) readMissed(app) else emptyList()
+        val outcomes = readArrived(app, notify = false) + readMissed(app)
         val summary = summary(outcomes)
         if (summary.added + summary.balances > 0 && !app.repository.loaded().isEmpty()) news.value = summary
     }
@@ -142,7 +142,8 @@ object SmsReading {
     /** What is in the inbox since it was last read. */
     private suspend fun readMissed(app: HisabApplication): List<Received> = oneAtATime.withLock {
         val preferences = app.preferences
-        if (app.repository.loaded().isEmpty()) return emptyList()
+        // Asked only now: everything may have been erased while this waited.
+        if (!preferences.readsSms.value || !allowed(app) || app.repository.loaded().isEmpty()) return emptyList()
         val now = System.currentTimeMillis()
         val until = preferences.smsReadUntil
         // Version 2 read messages as they came and didn't note until when: from here on, not from 30 days ago.
@@ -189,6 +190,9 @@ object SmsReading {
             running.value = null
         }
     }
+
+    /** Do what no reading of messages may come into: after the one under way, before the next. */
+    suspend fun betweenReadings(act: () -> Unit) = oneAtATime.withLock { act() }
 
     private fun summary(outcomes: List<Received>) = Summary(
         read = outcomes.size,

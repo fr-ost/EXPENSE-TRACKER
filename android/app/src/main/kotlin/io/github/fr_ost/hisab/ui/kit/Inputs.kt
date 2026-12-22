@@ -94,9 +94,10 @@ import java.time.LocalDate
 private fun FieldLabel(label: String?, optional: Boolean, end: (@Composable () -> Unit)? = null) {
     if (label == null) return
     val words = @Composable {
-        Row {
+        // As one word: with large letters it goes on a line of its own.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(label, style = Hisab.type.label, color = Hisab.colors.text)
-            if (optional) Text(" (optional)", style = Hisab.type.small, color = Hisab.colors.textTertiary)
+            if (optional) Text("(optional)", style = Hisab.type.small, color = Hisab.colors.textTertiary)
         }
     }
     if (end == null) {

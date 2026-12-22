@@ -9,6 +9,7 @@ import io.github.fr_ost.hisab.core.Ids
 import io.github.fr_ost.hisab.core.Ledger
 import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.Synced
+import io.github.fr_ost.hisab.core.Transaction
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -187,6 +188,11 @@ class SmsCheckTest {
             assertEquals(2, entries().count { it.accountId == own })
             assertEquals(emptyList(), item(paid(300, digits), "CityBank").doubts)
         }
+        // By turns: neither is taken for the other, whichever was the last.
+        for ((amount, digits, own) in listOf(Triple(610, "4567", savings), Triple(620, "8899", salary), Triple(630, "4567", savings))) {
+            assertIs<Received.Added>(receive("CityBank", paid(amount, digits)))
+            assertEquals(own, entries().single { it.amount == amount * 100L }.accountId, "A/C $digits")
+        }
         assertEquals(0, entries().count { it.accountId == mine })
 
         // Another bank's account can end in the same digits: its name says that it is another bank's.
@@ -194,6 +200,41 @@ class SmsCheckTest {
         val other = item(paid(400, "4567"), "EBL")
         assertEquals(eastern, other.draft.accountId)
         assertEquals(Received.Review, receive("DBBL", paid(500, "4567")), "No account at that bank")
+    }
+
+    /** What was bought at the same shop before may have been paid in cash: that says nothing about whose message this is. */
+    @Test
+    fun theLastEntryLikeItDoesntSayWhichAccountAMessageIsAbout() {
+        fun paid(by: String) = "BDT 950.00 debited $by at SHWAPNO on 28-SEP-26. Avl Bal BDT 9,050.00"
+        val shop = SmsImport.build(paid("from A/C ***4567"), data, TODAY, emptyMap(), sender = SmsSender("CityBank")).draft
+        save(listOf(Transaction(Ids.new(), EntryType.EXPENSE, 40_000, "2026-09-20", accountId = cash, categoryId = shop.categoryId, scope = shop.scope, description = shop.description, createdAt = 1)))
+        // No account at that bank yet.
+        assertEquals(Received.Review, receive("CityBank", paid("from A/C ***4567")))
+        assertEquals(listOf("It is about an account ending 4567. Is that Cash?"), item(paid("from A/C ***4567"), "CityBank").doubts)
+        assertEquals(Received.Review, receive("CityBank", paid("from your account")))
+        assertEquals(listOf("It doesn't say which account it is about. Is it Cash?"), item(paid("from your account"), "CityBank").doubts)
+        assertEquals(100_000 - 40_000, balance(cash), "Nor has it the bank's balance now")
+        // With one there is no question.
+        account("City Bank", AccountType.BANK, 1_000_000)
+        assertIs<Received.Added>(receive("CityBank", paid("from A/C ***4567")))
+        assertEquals(905_000, balance(entries().first { it.amount == 95_000L }.accountId))
+    }
+
+    @Test
+    fun anAccountKnownByItsNumberIsntTakenForAnotherAtTheSameBank() {
+        val bank = account("City Bank", AccountType.BANK, 1_000_000)
+        fun paid(amount: Int, digits: String) = "City Bank: BDT $amount.00 debited from A/C $digits on 28-SEP-26. Avl Bal BDT 9,000.00"
+        assertIs<Received.Added>(receive("CityBank", paid(100, "***4567")))
+        // The same number, written longer or shorter.
+        assertIs<Received.Added>(receive("CityBank", paid(200, "**567")))
+        assertIs<Received.Added>(receive("CityBank", paid(300, "***34567")))
+        assertEquals(Received.Review, receive("CityBank", paid(400, "***8899")))
+        val other = item(paid(400, "***8899"), "CityBank")
+        assertEquals(listOf("It is about an account ending 8899. Is that City Bank?"), other.doubts)
+        // Told that it is (a new number for the old account), it needn't ask again.
+        save(SmsImport.add(data, other, Clock(TODAY, "18:00:00"), now = moment++).records)
+        assertIs<Received.Added>(receive("CityBank", paid(500, "***8899")))
+        assertEquals(5, entries().count { it.accountId == bank })
     }
 
     @Test

@@ -31,11 +31,9 @@ import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.Recurrings
 import io.github.fr_ost.hisab.core.Words
 import io.github.fr_ost.hisab.data.Backups
-import io.github.fr_ost.hisab.data.Outcome
 import io.github.fr_ost.hisab.phone.SmsReading
 import io.github.fr_ost.hisab.ui.LocalApp
 import io.github.fr_ost.hisab.ui.LocalBook
-import io.github.fr_ost.hisab.ui.LocalChanges
 import io.github.fr_ost.hisab.ui.LocalNav
 import io.github.fr_ost.hisab.ui.Screen
 import io.github.fr_ost.hisab.ui.backup.BY_HAND
@@ -47,13 +45,13 @@ import io.github.fr_ost.hisab.ui.kit.Hairline
 import io.github.fr_ost.hisab.ui.kit.IconBadge
 import io.github.fr_ost.hisab.ui.kit.ListCard
 import io.github.fr_ost.hisab.ui.kit.NoteTone
+import io.github.fr_ost.hisab.ui.recurring.rememberOverdueAnswer
 import io.github.fr_ost.hisab.ui.sms.BackgroundHelpSheet
 import io.github.fr_ost.hisab.ui.sms.SmsAccess
 import io.github.fr_ost.hisab.ui.sms.rememberSmsAccess
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import io.github.fr_ost.hisab.ui.welcome.isExample
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Something the person should know or decide, which is said at the top of the overview. */
@@ -214,35 +212,16 @@ internal fun AttentionCard(state: AttentionState, modifier: Modifier = Modifier)
 /** Recurring transactions that came due while Hisab wasn't opened for long: added or left out in one go. */
 @Composable
 private fun OverdueRow(due: Recurrings.Due) {
-    val app = LocalApp.current
     val book = LocalBook.current
-    val changes = LocalChanges.current
-    var adding by remember { mutableStateOf(false) }
+    val answer = rememberOverdueAnswer()
     val one = due.count == 1
     val what = Words.count(due.count, "recurring transaction")
     val day = if (due.since.take(4) == book.today.take(4)) Words.short(due.since) else Words.medium(due.since)
     AttentionRow(
         Lucide.Repeat, NoteTone.INFO, if (one) "$what came due on $day" else "$what came due since $day",
         "Hisab wasn't opened for a while, or the phone's date is wrong, so it asks first.",
-        listOf(
-            (if (one) "Add it" else "Add them") to {
-                adding = true
-                // Years of them take a moment to save: not on the screen's own thread.
-                app.scope.launch {
-                    val outcome = try {
-                        app.repository.edit { Recurrings.postAllDue(it, book.today) }
-                    } catch (_: RuntimeException) {
-                        Outcome.Refused("They couldn't be added.")
-                    }
-                    // They are in: nothing is left to ask about.
-                    if (outcome is Outcome.Done) app.repository.addDue()
-                    changes.say(outcome, "Added $what", tell = true)
-                    adding = false
-                }
-            },
-            (if (one) "Not this one" else "Not these") to { changes.say(app.repository.skipDue(), "Left out $what", "The next ones are added on their dates.", tell = true) },
-        ),
-        busy = adding,
+        listOf((if (one) "Add it" else "Add them") to answer::add, (if (one) "Not this one" else "Not these") to answer::leaveOut),
+        busy = answer.working,
     )
 }
 

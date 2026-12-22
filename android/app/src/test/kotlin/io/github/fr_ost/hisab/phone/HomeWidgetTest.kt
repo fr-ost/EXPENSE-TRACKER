@@ -3,7 +3,12 @@ package io.github.fr_ost.hisab.phone
 import android.app.AlarmManager
 import android.appwidget.AppWidgetManager
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.TextView
 import io.github.fr_ost.hisab.R
 import io.github.fr_ost.hisab.core.Account
@@ -14,6 +19,7 @@ import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.Rate
 import io.github.fr_ost.hisab.core.Words
 import io.github.fr_ost.hisab.data.Store
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -26,6 +32,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 
 /** Hisab on the home screen: right, up to date, and giving nothing away. */
@@ -62,6 +69,60 @@ class HomeWidgetTest : PhoneTest() {
         assertEquals(View.VISIBLE, widgets.getViewFor(id).findViewById<View>(R.id.widget_label).visibility)
         app.repository.commit(listOf(entry("Tea", 50_00L)))
         until("the change") { total == "৳4,450" && month == "৳1,550 spent in $name" }
+    }
+
+    /** The widget as a home screen of this phone draws it, so many dp wide and high; its picture goes where `HISAB_SHOTS` says. */
+    private fun drawn(name: String, width: Int, height: Int): View {
+        place()
+        fun pixels(dp: Int) = (dp * app.resources.displayMetrics.density).toInt()
+        val view = widgets.getViewFor(id)
+        (view.parent as? ViewGroup)?.removeView(view)
+        val home = FrameLayout(app).apply {
+            setBackgroundColor(Color.rgb(107, 127, 160))
+            setPadding(pixels(8), pixels(8), pixels(8), pixels(8))
+            addView(view, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            measure(View.MeasureSpec.makeMeasureSpec(pixels(width + 16), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(pixels(height + 16), View.MeasureSpec.EXACTLY))
+            layout(0, 0, measuredWidth, measuredHeight)
+        }
+        System.getenv("HISAB_SHOTS")?.let { folder ->
+            val picture = Bitmap.createBitmap(home.width, home.height, Bitmap.Config.ARGB_8888)
+            home.draw(Canvas(picture))
+            File(folder).mkdirs()
+            File(folder, "widget-$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        return view
+    }
+
+    /** One row of a home screen is as low as 64 dp on some phones, and the phone's letters may be larger. */
+    @Test
+    fun allOfItShowsInOneRow() {
+        begin(ledger())
+        for (letters in listOf(1f, 1.3f)) for (height in listOf(64, 72, 84, 100)) {
+            RuntimeEnvironment.setFontScale(letters)
+            val view = drawn("$height-$letters", 328, height)
+            for (part in listOf(R.id.widget_label, R.id.widget_total, R.id.widget_month)) {
+                val line = view.findViewById<TextView>(part)
+                val said = "${line.text} in $height dp with letters at $letters"
+                assertTrue("$said: ${line.height} of ${line.layout.height}", line.height >= line.layout.height)
+                assertEquals(said, 0, line.layout.getEllipsisCount(0))
+            }
+        }
+        RuntimeEnvironment.setFontScale(1f)
+        RuntimeEnvironment.setQualifiers("+night")
+        drawn("dark", 328, 84)
+        app.preferences.hideAmounts.value = true
+        until("the dots") { app.repository.bookNow().hidden && total == "৳••••" }
+        drawn("hidden", 328, 84)
+    }
+
+    @Test
+    fun aLargeTotalIsSmallerNotCut() {
+        begin(ledger().let { ledger -> ledger.copy(accounts = ledger.accounts.map { it.copy(openingBalance = 1_23_45_67_890_25L) }) })
+        for (width in listOf(180, 328)) {
+            val line = drawn("large-$width", width, 84).findViewById<TextView>(R.id.widget_total)
+            assertEquals("৳2,46,91,34,280.50", line.text.toString())
+            assertEquals("All of it, $width dp wide", line.text.length to 0, line.layout.getLineEnd(0) to line.layout.getEllipsisCount(0))
+        }
     }
 
     /** The phone asks for the widget just as something is recorded: what was before must not be painted over it. */
@@ -145,17 +206,21 @@ class HomeWidgetTest : PhoneTest() {
     fun itFollowsMidnightWithoutWakingThePhone() {
         begin(ledger())
         place()
-        val alarm = alarms.single()
-        assertEquals("Shown when the phone is next used", AlarmManager.RTC, alarm.getType())
-        assertEquals(LocalDate.now().plusDays(1).atTime(LocalTime.MIDNIGHT), Instant.ofEpochMilli(alarm.triggerAtMs).atZone(ZoneId.systemDefault()).toLocalDateTime())
+        // The one alarm there is, for the end of the day it is here.
+        fun followsMidnight() = until("the alarm for midnight") {
+            alarms.map { Instant.ofEpochMilli(it.triggerAtMs).atZone(ZoneId.systemDefault()).toLocalDateTime() } == listOf(LocalDate.now().plusDays(1).atTime(LocalTime.MIDNIGHT))
+        }
+        followsMidnight()
+        assertEquals("Shown when the phone is next used", AlarmManager.RTC, alarms.single().getType())
         // The day after (taken to another time zone, as far as this test can tell): what came due then is in it.
         TimeZone.setDefault(TimeZone.getTimeZone("Etc/GMT+12"))
         val done = deliver(HomeWidget(), Intent(app, HomeWidget::class.java))
         until("the widget to finish") { done.isDone }
-        assertEquals(1, alarms.size)
-        assertEquals(LocalDate.now().plusDays(1).atTime(LocalTime.MIDNIGHT), Instant.ofEpochMilli(alarms.single().triggerAtMs).atZone(ZoneId.systemDefault()).toLocalDateTime())
-        HomeWidget().onDisabled(app)
-        assertEquals("No widget is left", 0, alarms.size)
+        followsMidnight()
+        until("no alarm, with no widget left") {
+            HomeWidget().onDisabled(app)
+            alarms.isEmpty()
+        }
     }
 
     @Test

@@ -19,13 +19,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleRegistry
 import androidx.test.core.app.ApplicationProvider
+import io.github.fr_ost.hisab.MainActivity
 import io.github.fr_ost.hisab.core.Backup
 import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.Edits
@@ -34,6 +38,7 @@ import io.github.fr_ost.hisab.core.EntryType
 import io.github.fr_ost.hisab.core.ExpenseScope
 import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.data.Backups
+import io.github.fr_ost.hisab.data.Outcome
 import io.github.fr_ost.hisab.ui.backup.Standing
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import io.github.fr_ost.hisab.ui.theme.HisabTheme
@@ -42,8 +47,8 @@ import java.io.FileNotFoundException
 import java.util.zip.GZIPInputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowContentResolver
@@ -83,10 +88,27 @@ class BackupPageTest : ScreenTest() {
     }
 
     private fun spend(amount: Long, description: String) {
-        val book = app.repository.book.value!!
-        val food = book.live.categories.first { it.name == "Food" }
-        app.repository.edit { data -> listOf(Edits.addTransaction(data, EntryInput(EntryType.EXPENSE, amount, today, accountId = book.live.accounts.first { it.name == "Cash" }.id, categoryId = food.id, scope = ExpenseScope.PERSONAL, description = description), app.repository.clock())) }
+        val here = ledger.live()
+        val input = EntryInput(EntryType.EXPENSE, amount, today, accountId = here.accounts.first { it.name == "Cash" }.id, categoryId = here.categories.first { it.name == "Food" }.id, scope = ExpenseScope.PERSONAL, description = description)
+        assertTrue(app.repository.edit { data -> listOf(Edits.addTransaction(data, input, app.repository.clock())) } is Outcome.Done)
         rule.waitForIdle()
+    }
+
+    /** Android has taken Hisab from the front to open its own page: a second tap meanwhile opens no other one behind it. */
+    @Test
+    fun aSecondTapOpensNoOtherPage() {
+        fun MainActivity.now(event: Lifecycle.Event) = (lifecycle as LifecycleRegistry).handleLifecycleEvent(event)
+        start(open = "backup")
+        for (button in listOf("Choose a file", "Choose a folder", "Save a file", "Choose a backup file")) {
+            reach(button)
+            val tap = find(button).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+            activity { tap() }
+            activity { it.now(Lifecycle.Event.ON_PAUSE); tap() }
+            choose(null)
+            activity { assertNull(button, shadowOf(it).peekNextStartedActivityForResult()); it.now(Lifecycle.Event.ON_RESUME) }
+        }
+        press("Choose a file")
+        assertEquals(Intent.ACTION_CREATE_DOCUMENT, choose(null).action)
     }
 
     // ---- Keeping one ---------------------------------------------------------------------
@@ -143,10 +165,11 @@ class BackupPageTest : ScreenTest() {
         start()
         val state = Backups.State(Backups.Place(file("other.json", website).toUri().toString(), "hisab-backup.json", isFolder = false), problem = problem, held = held)
         val tapped = mutableListOf<String>()
+        val book = app.repository.book.value!!
         activity {
             it.setContent {
                 HisabTheme(false) {
-                    CompositionLocalProvider(LocalApp provides app, LocalBook provides app.repository.book.value!!) {
+                    CompositionLocalProvider(LocalApp provides app, LocalBook provides book) {
                         Column(Modifier.background(Hisab.colors.canvas).padding(16.dp)) {
                             Standing(state, null, 0, checked = true, onSave = { tapped += "save" }, onChange = { tapped += "change" }, onPick = { tapped += "pick" }, onLook = { tapped += "look" })
                         }
@@ -160,7 +183,7 @@ class BackupPageTest : ScreenTest() {
     /** What Hisab must not write over by itself is left alone until the person decides. */
     @Test
     fun aBackupThatMustStayIsWrittenOverOnlyWhenAsked() {
-        val tapped = standing("There is another backup in it already: 7 transactions, saved on 10 Jun 2026. Restore that one if you need it; trying again writes over it.", held = true)
+        val tapped = standing("There is another backup in it already: 7 transactions, saved on 10 Jun 2026. Restore that one if you need it.", held = true)
         assertTrue(shows("The backup there is left alone"))
         assertTrue(shows("There is another backup in it already: 7 transactions, saved on 10 Jun 2026. Restore that one if you need it."))
         tap("Look at that backup")
@@ -180,7 +203,7 @@ class BackupPageTest : ScreenTest() {
         shoot("backup-lost")
     }
 
-    /** The same with a file that holds the backup of another phone, where Backups holds such a one back. */
+    /** The same with a file that holds the backup of another phone. */
     @Test
     fun theBackupOfAnotherPhoneIsNotWrittenOver() {
         start(open = "backup")
@@ -188,7 +211,7 @@ class BackupPageTest : ScreenTest() {
         val there = file("kept.json", website)
         choose(there.toUri())
         rule.waitUntil(10_000) { rule.waitForIdle(); app.backups.state.value.let { it.held || it.savedAt != null } }
-        assumeTrue("Backups writes over it", app.backups.state.value.held)
+        assertTrue(app.backups.state.value.held)
         soon("The backup there is left alone")
         assertEquals(website, there.readText())
         shoot("backup-held-there")
@@ -292,6 +315,30 @@ class BackupPageTest : ScreenTest() {
         soon("Backed up by hand")
     }
 
+    /** The phone's storage once damaged the records: that is said until the person knows better, or a backup is restored. */
+    @Test
+    fun damageIsSaidUntilItIsSettled() {
+        File(app.getDatabasePath("hisab.db").path.replace("hisab.db", "hisab-damaged.db")).writeText("What is left")
+        start(open = "backup")
+        soon("This phone's storage once damaged what Hisab had recorded")
+        shoot("backup-damaged")
+        press("Nothing is missing")
+        rule.waitUntil(5_000) { !shows("once damaged") }
+        recreate()
+        soon("Not backed up yet")
+        assertFalse(shows("once damaged"))
+
+        // After a restore it would be said again, should it happen again.
+        assertTrue(app.repository.wasDamaged())
+        look(website)
+        press("Replace everything")
+        press("Replace everything")
+        soon("Backup restored")
+        press("Done")
+        assertFalse(app.repository.wasDamaged())
+        rule.waitUntil(5_000) { rule.waitForIdle(); app.preferences.recall("backup.damageSettled") == null }
+    }
+
     /** No room there: nothing that only looks like a backup stays behind, and a file from before is never deleted. */
     @Test
     fun aFileThatCantBeSavedLeavesNothingBehind() {
@@ -384,7 +431,8 @@ class BackupPageTest : ScreenTest() {
         soon("Recurring transactions have come due since.")
         shoot("restore-done")
 
-        press("Undo restore")
+        // Taken back once, however often it is tapped.
+        twiceAtOnce("Undo restore")
         soon("Restore undone")
         assertEquals(before, contents(ledger))
         shoot("restore-undone")
@@ -412,7 +460,7 @@ class BackupPageTest : ScreenTest() {
         spend(75_00, "Since then")
         shoot("backup-restored")
         press("Undo restore")
-        assertTrue(shows("1 transaction recorded since isn't in it."))
+        soon("1 transaction recorded since isn't in it.")
         press("Undo restore")
         soon("Restore undone")
         assertEquals(before, contents(ledger))

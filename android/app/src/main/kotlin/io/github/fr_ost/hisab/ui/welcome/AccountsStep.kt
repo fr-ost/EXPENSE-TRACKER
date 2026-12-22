@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,9 +63,7 @@ internal fun AccountsStep(welcome: Welcoming) {
     val found = offers.filter { it.found != null }
     val usual = offers.filter { it.found == null }
     val ticked = offers.filter(welcome::ticked)
-    // With the first problem brought into view, once.
-    val views = remember { mutableMapOf<String, BringIntoViewRequester>() }
-    LaunchedEffect(welcome.refused) { offers.firstOrNull { it.key in welcome.refused }?.let { views[it.key]?.bringIntoView() } }
+    val firstRefused = offers.firstOrNull { it.key in welcome.refused }?.key
 
     StepPage(
         "Where is your money?",
@@ -92,12 +91,12 @@ internal fun AccountsStep(welcome: Welcoming) {
         }
         if (found.isNotEmpty()) {
             GroupTitle("Found in your messages", Modifier.padding(bottom = 8.dp))
-            Offers(found, welcome, views)
+            Offers(found, welcome, firstRefused)
             Gap(20)
         }
         if (usual.isNotEmpty()) {
             GroupTitle(if (found.isEmpty() && book.accounts.isEmpty()) "What do you use?" else "What else do you use?", Modifier.padding(bottom = 8.dp))
-            Offers(usual, welcome, views)
+            Offers(usual, welcome, firstRefused)
         }
     }
 }
@@ -120,22 +119,27 @@ private fun AddedRow(account: Account) {
 }
 
 @Composable
-private fun Offers(offers: List<Offer>, welcome: Welcoming, views: MutableMap<String, BringIntoViewRequester>) {
+private fun Offers(offers: List<Offer>, welcome: Welcoming, firstRefused: String?) {
     ListCard {
         offers.forEachIndexed { index, offer ->
-            if (index > 0) Hairline(inset = 18.dp)
-            OfferRow(offer, welcome, Modifier.bringIntoViewRequester(views.getOrPut(offer.key) { BringIntoViewRequester() }))
+            // Each keeps its own state when a message that has just arrived puts another one before it.
+            key(offer.key) {
+                if (index > 0) Hairline(inset = 18.dp)
+                OfferRow(offer, welcome, isFirstRefused = offer.key == firstRefused)
+            }
         }
     }
 }
 
 @Composable
-private fun OfferRow(offer: Offer, welcome: Welcoming, modifier: Modifier) {
+private fun OfferRow(offer: Offer, welcome: Welcoming, isFirstRefused: Boolean) {
     val c = Hisab.colors
+    val view = remember { BringIntoViewRequester() }
+    LaunchedEffect(welcome.refusals) { if (isFirstRefused) view.bringIntoView() }
     val on = welcome.ticked(offer)
     val problem = welcome.refused[offer.key]
     val typed = welcome.nameOf(offer).trim()
-    Column(modifier) {
+    Column(Modifier.bringIntoViewRequester(view)) {
         Row(
             Modifier
                 .fillMaxWidth()

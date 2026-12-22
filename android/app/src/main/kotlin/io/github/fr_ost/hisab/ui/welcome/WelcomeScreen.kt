@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -44,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -70,7 +70,6 @@ import io.github.fr_ost.hisab.ui.kit.LocalNotices
 import io.github.fr_ost.hisab.ui.kit.NoticeHost
 import io.github.fr_ost.hisab.ui.kit.NoticeTimer
 import io.github.fr_ost.hisab.ui.theme.Hisab
-import kotlinx.coroutines.delay
 
 /** A phone that gets SMS (a tablet without a SIM card doesn't). */
 internal fun Context.getsSms(): Boolean = packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
@@ -113,7 +112,7 @@ fun WelcomeScreen() {
             },
             label = "step",
         ) { shown ->
-            Column(Modifier.fillMaxSize().deafWhile(comingIn(transition.currentState)), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxSize().deafWhile(comingIn()), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (shown != Step.HELLO) StepBar(steps.indexOf(shown), steps.size, mark = !welcome.draft.restored, onBack = before?.let { { if (!welcome.busy) welcome.go(it) } })
                 when (shown) {
                     Step.HELLO -> HelloStep(welcome) { welcome.begin(steps.first()) }
@@ -127,12 +126,13 @@ fun WelcomeScreen() {
     }
 }
 
-/** True for a moment when a step has just taken another's place. */
+/** True for a moment when a step has just come: another one's place, or that of the page everything was erased from. */
 @Composable
-private fun comingIn(state: EnterExitState): Boolean {
-    var coming by remember { mutableStateOf(state == EnterExitState.PreEnter) }
+private fun comingIn(): Boolean {
+    var coming by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
-        delay(280)
+        val since = withFrameNanos { it }
+        while (withFrameNanos { it } - since < 280_000_000L) Unit
         coming = false
     }
     return coming

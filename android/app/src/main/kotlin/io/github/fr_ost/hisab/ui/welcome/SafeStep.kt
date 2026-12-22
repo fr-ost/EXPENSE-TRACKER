@@ -62,7 +62,7 @@ internal fun SafeStep(welcome: Welcoming) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             welcome.draft.made?.let { Note(it, NoteTone.POSITIVE, Lucide.CircleCheck) }
             if (restored && context.getsSms()) SmsCard()
-            BackupCard(app)
+            BackupCard(app, welcome)
             LockCard(app)
         }
     }
@@ -116,19 +116,21 @@ private fun SmsCard() {
 }
 
 @Composable
-private fun BackupCard(app: HisabApplication) {
+private fun BackupCard(app: HisabApplication, welcome: Welcoming) {
     val backup by app.backups.state.collectAsStateWithLifecycle()
-    val choose = rememberBackupPlace()
+    val keep = rememberBackupPlace("welcome", onRestore = welcome::offer)
     val place = backup.place
     SafeCard(Lucide.HardDriveDownload, "green", "A backup", "Choose a place once, and Hisab writes a backup file there after every change.") {
         if (place == null) {
-            HButton("Choose where to keep a backup", choose, Modifier.fillMaxWidth(), kind = ButtonKind.SECONDARY)
+            HButton("Choose where to keep a backup", keep.choose, Modifier.fillMaxWidth(), kind = ButtonKind.SECONDARY, busy = keep.looking)
         } else {
             val problem = backup.problem
             if (problem != null) Note(problem, NoteTone.WARNING, Lucide.TriangleAlert) else Done("Kept in “${place.name}”")
-            TextLink("Choose another place", choose, Modifier.padding(top = 4.dp).offset(x = (-4).dp))
+            TextLink("Choose another place", keep.choose, Modifier.padding(top = 4.dp).offset(x = (-4).dp))
         }
     }
+    // The file already held a backup, and that is wanted back.
+    welcome.backup?.let { RestoreSheet(it, busy = welcome.busy, onRestore = welcome::restore, onAnother = keep.choose) { welcome.offer(null) } }
 }
 
 @Composable

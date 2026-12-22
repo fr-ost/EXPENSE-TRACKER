@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.core.content.FileProvider
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -75,6 +76,21 @@ object Files {
         throw failure
     }
 
+    /**
+     * Write a file the person has just had Android make. When that fails it
+     * goes again: left behind, empty, it would look like the real one.
+     */
+    fun saveNew(context: Context, uri: Uri, bytes: ByteArray) {
+        // Or was one that is there already picked again?
+        val fresh = runCatching { context.contentResolver.openInputStream(uri)?.use { it.read() } }.getOrNull() == -1
+        try {
+            save(context, uri, bytes)
+        } catch (e: Exception) {
+            if (fresh) runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+            throw e
+        }
+    }
+
     /** The text of a file the person picked; a file too large to be a backup is refused. */
     fun read(context: Context, uri: Uri, most: Int = 64 * 1024 * 1024): String {
         val input = context.contentResolver.openInputStream(uri) ?: throw IOException("The file can't be opened.")
@@ -105,10 +121,6 @@ object Files {
         send.clipData = ClipData.newUri(context.contentResolver, file.name, uri)
         return Intent.createChooser(send, null)
     }
-
-    /** Open it in an app that shows this kind of file. */
-    fun openIntent(context: Context, file: File, type: String): Intent =
-        Intent(Intent.ACTION_VIEW).setDataAndType(uri(context, file), type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 
     /** Shared files from an earlier day (everything, with `all`): nobody is reading them any more. */
     fun clean(context: Context, all: Boolean = false) {

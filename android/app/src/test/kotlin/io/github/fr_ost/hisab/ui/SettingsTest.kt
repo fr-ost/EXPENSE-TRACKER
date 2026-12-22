@@ -28,6 +28,7 @@ import io.github.fr_ost.hisab.core.Edits
 import io.github.fr_ost.hisab.core.ExpenseScope
 import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.NumberFormat
+import io.github.fr_ost.hisab.data.Store
 import io.github.fr_ost.hisab.phone.Notifier
 import io.github.fr_ost.hisab.ui.theme.ThemeChoice
 import java.io.File
@@ -165,10 +166,13 @@ class SettingsTest : ScreenTest() {
 
     @Test
     fun withoutARateItIsLeftOut() {
-        open()
+        open(ledger().let { it.withRecords(Edits.setBudget(it, ExpenseScope.PERSONAL, Dates.monthOf(today), 20_000_00)) })
         tap("Main currency, BDT", exact = false)
         tap("Euro", exact = false)
         assertTrue(shows("Without a rate, British pound stays out of the totals."))
+        assertTrue(shows("Budgets keep their numbers: ৳20,000 becomes €20,000."))
+        app.preferences.hideAmounts.value = true
+        waitFor("Budgets keep their numbers, now in EUR.")
         tap("Use EUR from now on")
         rule.waitUntil(20_000) { book.base == "EUR" }
         assertEquals(mapOf("EUR" to "1"), book.fx.rates)
@@ -272,6 +276,32 @@ class SettingsTest : ScreenTest() {
     }
 
     @Test
+    fun whatCannotBeErasedStaysAsItWas() {
+        app.lock.setPin("2580")
+        app.lock.unlockedByDevice()
+        open()
+        app.preferences.reminder.value = "21:00"
+        app.desk["pasted"] = "What was being worked on"
+        reach("Erase everything…")
+        tap("Erase everything…")
+        field("Type DELETE to go on").performTextInput("DELETE")
+        // The phone's storage refuses: the file can't be deleted, nor written.
+        val file = app.getDatabasePath(Store.NAME)
+        app.store.close()
+        val aside = File(file.path + ".aside").also { assertTrue(file.renameTo(it)) }
+        assertTrue(File(file, "in the way").mkdirs())
+        tap("Erase everything")
+        waitFor("Nothing was changed.")
+        assertTrue(file.deleteRecursively() && aside.renameTo(file))
+        assertEquals(3, book.accounts.size)
+        assertEquals(AppLock.Method.PIN, app.lock.method)
+        assertEquals("21:00", app.preferences.reminder.value)
+        assertTrue(app.desk.containsKey("pasted"))
+        tap("Erase everything")
+        waitFor("Your money, on this phone.")
+    }
+
+    @Test
     fun erasingTakesAWordAndLeavesNothing() {
         app.lock.setPin("2580")
         app.lock.unlockedByDevice()
@@ -300,10 +330,11 @@ class SettingsTest : ScreenTest() {
         recreate()
         tap("Erase everything")
         waitFor("Your money, on this phone.")
+        // The rest goes right after the ledger; the notifications that told of it are among the last.
+        rule.waitUntil(20_000) { notifications.activeNotifications.isEmpty() }
         assertTrue(app.repository.data.value!!.isEmpty())
         assertEquals(0, app.repository.waiting.value.size)
         assertEquals(AppLock.Method.NONE, app.lock.method)
-        assertEquals("Nor does a notification still tell of it", 0, notifications.activeNotifications.size)
         assertTrue("What was saved first can come back", Backup.read(kept.readText()) is Backup.Read.Ok)
 
         tap("Start")

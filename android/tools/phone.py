@@ -143,8 +143,9 @@ class Phone:
         self.shell(f"input tap {button.middle[0]} {button.middle[1]}")
         return True
 
-    def seen(self, wanted: str, exact: bool = False) -> list[Node]:
-        return [n for n in self.nodes() if (n.id.endswith(wanted[3:]) if wanted.startswith("id:") else n.has(wanted, exact)) and n.box[2] > n.box[0] and n.box[3] > n.box[1]]
+    def seen(self, wanted: str, exact: bool = False, among: list[Node] | None = None) -> list[Node]:
+        nodes = self.nodes() if among is None else among
+        return [n for n in nodes if (n.id.endswith(wanted[3:]) if wanted.startswith("id:") else n.has(wanted, exact)) and n.box[2] > n.box[0] and n.box[3] > n.box[1]]
 
     def wait(self, *wanted: str, exact: bool = False, seconds: float = 20) -> Node:
         """The last thing on the screen that says one of these (what lies on top comes last)."""
@@ -207,14 +208,21 @@ class Phone:
         self.shell(f"input swipe {x} {y} {x} {y} 900")
         time.sleep(0.6)
 
-    def reach(self, *wanted: str, exact: bool = False, down: bool = True, swipes: int = 14) -> Node:
-        """Scroll until it is on the screen, clear of the bars at the top and the bottom."""
-        for _ in range(swipes):
-            for one in wanted:
-                for node in reversed(self.seen(one, exact)):
-                    if self.height * 0.1 < node.middle[1] < self.height * 0.84:
-                        return node
-            self.swipe(0.36 if down else -0.36)
+    def reach(self, *wanted: str, exact: bool = False, down: bool = True, swipes: int = 16) -> Node:
+        """Scroll until it is on the screen, clear of the bars at the top and the bottom: to the end of the page, then the other way."""
+        for way in (0.36, -0.36) if down else (-0.36, 0.36):
+            before = None
+            for _ in range(swipes):
+                nodes = self.nodes()
+                for one in wanted:
+                    for node in reversed(self.seen(one, exact, nodes)):
+                        if self.height * 0.1 < node.middle[1] < self.height * 0.84:
+                            return node
+                now = [(n.text, n.says, n.box) for n in nodes]
+                if now == before:
+                    break
+                before = now
+                self.swipe(way)
         raise Problem(f"Not found by scrolling: {' / '.join(wanted)}. There is: {self.words()}")
 
     def swipe(self, part: float) -> None:
@@ -285,12 +293,26 @@ class Phone:
         said = self.shell("content delete --uri content://sms 2>&1", check=False)
         if "Row:" in self.inbox():
             # Some phones let only the messages app delete: straight from where Android keeps them, then.
-            self.adb("root", check=False)
-            self.adb("wait-for-device")
-            said += self.shell("sqlite3 /data/user_de/0/com.android.providers.telephony/databases/mmssms.db 'DELETE FROM sms' 2>&1", check=False)
+            self.root()
+            for place in ("user", "user_de"):
+                said += self.shell(f"sqlite3 /data/{place}/0/com.android.providers.telephony/databases/mmssms.db 'DELETE FROM sms' 2>&1", check=False)
         left = self.inbox()
         if "Row:" in left:
             raise Problem(f"The phone's SMS can't be deleted: {said} {left[:400]}")
+
+    def root(self) -> None:
+        """Commands run as the phone's root from here on, which the emulated phones let them."""
+        until = time.time() + 60
+        while self.shell("id -u", check=False) != "0":
+            if time.time() > until:
+                raise Problem("This phone gives no root.")
+            self.adb("root", check=False)
+            time.sleep(1.5)
+            self.adb("wait-for-device")
+
+    def do_job(self, number: int) -> str:
+        """Android does this job of Hisab's now, instead of when it suits the phone. What it says to that."""
+        return self.shell(f"cmd jobscheduler run -f {PACKAGE} {number} 2>&1", check=False)
 
     def notifications(self) -> str:
         """What the notifications of Hisab say."""
@@ -399,9 +421,7 @@ class Phone:
             if time.time() > until:
                 raise Problem("The phone didn't come back.")
             time.sleep(1)
-        self.adb("root")
-        time.sleep(2)
-        self.adb("wait-for-device")
+        self.root()
         self.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard", check=False)
         time.sleep(6)
 

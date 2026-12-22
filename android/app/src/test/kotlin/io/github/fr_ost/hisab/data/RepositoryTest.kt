@@ -121,6 +121,22 @@ class RepositoryTest : PhoneTest() {
         assertEquals(4, again.data.value!!.live().transactions.count { it.recurringId == "rent" })
     }
 
+    /** The rent was paid twice since the backup was made: going back to it must not lose them, nor add one twice. */
+    @Test
+    fun aRestoredBackupGetsWhatCameDueSinceIt() {
+        val before = small().copy(recurring = listOf(rent(Dates.addDays(today, -14)).copy(nextOccurrence = Dates.addDays(today, -7))), transactions = small().transactions + entry("rent-1", today = Dates.addDays(today, -14)).copy(recurringId = "rent", occurrenceDate = Dates.addDays(today, -14)))
+        begin(before)
+        val file = Backup.read(repository.backupText("test")) as Backup.Read.Ok
+        repository.newDay()
+        val dates = listOf(-14L, -7L, 0L).map { Dates.addDays(today, it) }
+        assertEquals(dates, live.transactions.filter { it.recurringId != null }.map { it.date }.sorted())
+        repeat(2) {
+            runBlocking { repository.restore(file) }
+            assertEquals(dates, live.transactions.filter { it.recurringId != null }.map { it.date }.sorted())
+            assertEquals(Dates.addDays(today, 7), live.recurring.single().nextOccurrence)
+        }
+    }
+
     /** A phone whose date was set years ahead by mistake must not fill the ledger. */
     @Test
     fun whatIsLongOverdueWaitsForThePerson() {
@@ -202,6 +218,17 @@ class RepositoryTest : PhoneTest() {
         assertEquals(List(10) { "City Bank salary" }, before)
         assertEquals("The ten that came after it", List(10) { "City Bank savings" }, added())
         assertEquals(0, repository.waiting.value.size)
+    }
+
+    /** Reading the last 30 days for the first time: two numbers at one bank, and one account for it in Hisab. */
+    @Test
+    fun messagesReadTogetherLearnFromOneAnother() {
+        begin(small().let { it.copy(accounts = it.accounts + it.accounts.last().copy(id = "bank", name = "City Bank", type = AccountType.BANK)) })
+        val texts = listOf(paid(101), paid(102).replace("4567", "8899"), paid(103), paid(104).replace("4567", "8899"))
+        val outcomes = repository.receive(texts.mapIndexed { index, text -> IncomingSms("CityBank", text, System.currentTimeMillis() - 1_000L * (9 - index)) })
+        assertEquals(listOf(true, false, true, false), outcomes.map { it is Received.Added })
+        assertEquals("The other number waits for the person", texts.slice(listOf(3, 1)), repository.waiting.value.map { it.text })
+        assertEquals(listOf(101_00L, 103_00L), live.transactions.filter { it.accountId == "bank" }.map { it.amount })
     }
 
     @Test

@@ -3,14 +3,20 @@ package io.github.fr_ost.hisab.ui
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import io.github.fr_ost.hisab.core.Account
 import io.github.fr_ost.hisab.core.AccountType
 import io.github.fr_ost.hisab.core.CategoryKind
@@ -40,6 +46,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** Two taps on a phone that is busy: the second one counts before anything on the screen could follow the first. */
+internal fun ScreenTest.twiceAtOnce(text: String) {
+    val tap = find(text).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+    activity { tap(); tap() }
+}
+
 /** Recurring transactions: made, paused, skipped, ended, deleted and brought back, with the figures the ledger gives. */
 class RecurringTest : ScreenTest() {
     private val today = Dates.today()
@@ -64,6 +76,7 @@ class RecurringTest : ScreenTest() {
 
     private fun open(ledger: LedgerData, size: String = "w392dp-h850dp", dark: Boolean = false, letters: Float = 1f) {
         start(ledger, size, dark, letters)
+        soon("More", exact = true)
         tap("More")
         tap("Recurring")
     }
@@ -79,6 +92,21 @@ class RecurringTest : ScreenTest() {
     private fun type(field: String, text: String) {
         rule.onAllNodes(hasSetTextAction() and (hasText(field, substring = true) or hasContentDescription(field, substring = true))).onFirst().performTextInput(text)
         rule.waitForIdle()
+    }
+
+    /** Its switch shows what was changed, a moment later: only then does a person tap again. */
+    private fun turned(on: Boolean) = rule.waitUntil("the switch is ${if (on) "on" else "off"}", 5_000) {
+        rule.waitForIdle()
+        find("House rent, active").fetchSemanticsNode().config.getOrNull(SemanticsProperties.ToggleableState) == ToggleableState(on)
+    }
+
+    /** Two taps as quick as a finger makes them, while what was tapped is still going away. */
+    private fun twiceQuickly(text: String) {
+        find(text).performTouchInput {
+            click()
+            advanceEventTime(60)
+            click()
+        }
     }
 
     /** Categories and accounts are chips on some forms, and a list to open on others. */
@@ -253,11 +281,12 @@ class RecurringTest : ScreenTest() {
 
     /** One of its sheets by itself, as the app opens it. */
     private fun sheet(sheet: Sheet) = activity {
+        val book = app.repository.book.value!!
         it.setContent {
             val notices = remember { Notices() }
             HisabTheme(false) {
                 CompositionLocalProvider(
-                    LocalApp provides app, LocalBook provides app.repository.book.value!!, LocalNav provides rememberNavigator(), LocalNotices provides notices,
+                    LocalApp provides app, LocalBook provides book, LocalNav provides rememberNavigator(), LocalNotices provides notices,
                     LocalChanges provides remember { Changes(app, notices) },
                 ) { RecurringSheet(sheet) {} }
             }
@@ -298,11 +327,60 @@ class RecurringTest : ScreenTest() {
         shoot("recurring-paused")
         tap("Undo")
         assertTrue(rule("rent")!!.isActive)
+        turned(on = true)
         press("House rent, active")
+        turned(on = false)
         press("House rent, active")
         soon("House rent goes on")
+        turned(on = true)
         assertEquals(before.nextOccurrence, rule("rent")!!.nextOccurrence)
         assertEquals(3, live.transactions.size)
+    }
+
+    /** What is tapped twice happens once, and Undo takes back just that. */
+    @Test
+    fun aSecondTapChangesNothingMore() {
+        open(rent())
+        val before = rule("rent")!!
+        reach("House rent, active")
+        twiceAtOnce("House rent, active")
+        soon("House rent paused")
+        assertFalse(rule("rent")!!.isActive)
+        tap("Undo")
+        assertTrue(rule("rent")!!.isActive)
+        turned(on = true)
+
+        for (twice in listOf<(String) -> Unit>(::twiceAtOnce, ::twiceQuickly)) {
+            press("More for House rent")
+            twice("Skip the next one")
+            soon("Skipped the one")
+            assertEquals(Dates.addMonths(day(-65), 4), rule("rent")!!.nextOccurrence)
+            tap("Undo")
+            assertEquals(before.nextOccurrence, rule("rent")!!.nextOccurrence)
+            rule.waitUntil(5_000) { !shows("Skip the next one") }
+        }
+
+        press("More for House rent")
+        press("Delete")
+        twiceAtOnce("Delete")
+        soon("Recurring transaction deleted")
+        assertNull(rule("rent"))
+        tap("Undo")
+        assertEquals(before.nextOccurrence, rule("rent")!!.nextOccurrence)
+    }
+
+    @Test
+    fun aFormTappedTwiceSavesOnce() {
+        open(nothing)
+        press("New recurring transaction")
+        type("Amount", "300")
+        choose("Category", "Bills")
+        twiceAtOnce("Add ৳300 every month")
+        soon("repeats every month")
+        assertEquals(1, live.recurring.size)
+        tap("Undo")
+        assertTrue(live.recurring.isEmpty())
+        assertTrue(live.transactions.isEmpty())
     }
 
     @Test
@@ -426,10 +504,11 @@ class RecurringTest : ScreenTest() {
         // Taken back, it asks again.
         tap("Undo")
         soon("7 recurring transactions came due")
-        press("Add them")
-        soon("Added 7 transactions")
+        twiceAtOnce("Add them")
+        soon("Added 7 recurring transactions")
         assertEquals(7, live.transactions.size)
         rule.waitUntil(5_000) { !shows("came due since") }
+        assertTrue(shows("Added 7 recurring transactions"))
         // Taken back, they are gone, and the rent goes on from its next date.
         tap("Undo")
         rule.waitUntil(5_000) { rule.waitForIdle(); live.transactions.isEmpty() }

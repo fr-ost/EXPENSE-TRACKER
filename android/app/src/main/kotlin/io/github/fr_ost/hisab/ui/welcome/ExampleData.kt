@@ -26,7 +26,6 @@ import io.github.fr_ost.hisab.ui.kit.LocalNotices
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** Is this the example (core Demo) someone is looking around in? Known by its first account, so starting over or restoring a backup ends it by itself. */
 val Book.isExample: Boolean get() = account(EXAMPLE_ACCOUNT) != null
@@ -75,7 +74,7 @@ fun ExampleCard(modifier: Modifier = Modifier) {
 private fun HisabApplication.leaveExample(next: Step, onProblem: (String?) -> Unit) {
     scope.launch(Dispatchers.Main) {
         try {
-            withContext(Dispatchers.IO) { startOver { Welcoming.of(this@leaveExample).begin(next) } }
+            startOver { Welcoming.of(this@leaveExample).begin(next) }
         } catch (e: SQLiteException) {
             Welcoming.of(this@leaveExample).done()
             onProblem(e.message)

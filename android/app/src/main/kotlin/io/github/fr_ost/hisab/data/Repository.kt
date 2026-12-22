@@ -15,6 +15,7 @@ import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.Recurrings
 import io.github.fr_ost.hisab.core.SyncClock
 import io.github.fr_ost.hisab.core.Synced
+import io.github.fr_ost.hisab.core.Transaction
 import io.github.fr_ost.hisab.core.erased
 import io.github.fr_ost.hisab.core.sms.Received
 import io.github.fr_ost.hisab.core.sms.ReceivedAt
@@ -178,22 +179,21 @@ class Repository(context: Context, val preferences: Preferences, private val sto
     }
 
     /** Add every recurring entry that has come due. */
-    @Synchronized
-    fun addDue() {
-        held.value = null
+    fun addDue(): Outcome = answered(
         try {
-            commit(Recurrings.postAllDue(state.value ?: return, day.value))
+            edit { Recurrings.postAllDue(it, day.value) }
         } catch (e: RuntimeException) {
-            // A rule that can't post, or a full phone, must never keep the app from opening.
+            // A rule that can't post must never keep the app from opening.
             Log.e("Hisab", "Recurring entries weren't posted", e)
-        }
-    }
+            Outcome.Refused("They couldn't be added.")
+        },
+    )
 
     /** Leave the overdue ones out: each goes on from its next date. */
-    fun skipDue(): Outcome {
-        held.value = null
-        return edit { Recurrings.skipDue(it, day.value) }
-    }
+    fun skipDue(): Outcome = answered(edit { Recurrings.skipDue(it, day.value) })
+
+    /** `overdue` asks no longer; when its answer was refused (a phone without room) it still does. */
+    private fun answered(outcome: Outcome): Outcome = outcome.also { if (it is Outcome.Done) held.value = null }
 
     /** Once a minute while the app is open: midnight has passed, or the time zone changed. */
     fun followDay() {
@@ -286,12 +286,13 @@ class Repository(context: Context, val preferences: Preferences, private val sto
     fun backupText(appVersion: String, exportedAt: Long = System.currentTimeMillis(), data: LedgerData = current): String =
         Backup.write(data.copy(settings = data.settings.copy(timezone = ZoneId.systemDefault().id)), Dates.today(), exportedAt, appVersion)
 
-    /** Everything recorded on this phone, gone for good. */
+    /** Everything recorded on this phone, gone for good. `then` is done before anyone sees that it is; not at all when the phone's storage refuses. */
     @Synchronized
-    fun wipe() {
-        wipes++
+    fun wipe(then: () -> Unit = {}) {
         store.wipe()
+        wipes++
         store.deleteDamaged()
+        then()
         skipped = emptySet()
         missing.value = 0
         held.value = null
@@ -336,9 +337,14 @@ class Repository(context: Context, val preferences: Preferences, private val sto
                             Received.Review
                         } else {
                             // Worked out from every message added so far: once, unless the accounts are others now (a backup restored meanwhile).
-                            val known = remembered?.takeIf { accounts === current.accounts } ?: SmsImport.rememberedAccounts(current, Dates.today()).also { remembered = it }
+                            val known = remembered?.takeIf { accounts === current.accounts } ?: SmsImport.rememberedAccounts(current, Dates.today())
                             accounts = current.accounts
-                            SmsImport.receive(current, message.body, ReceivedAt(date, time), Clock.at(receivedAt), known, now, senderOf(message.sender)).also { commit(it.records) }
+                            SmsImport.receive(current, message.body, ReceivedAt(date, time), Clock.at(receivedAt), known, now, senderOf(message.sender)).also {
+                                commit(it.records)
+                                // What this one was recorded on counts for the ones after it.
+                                val entries = it.records.filterIsInstance<Transaction>()
+                                remembered = if (entries.isEmpty()) known else known + SmsImport.rememberedAccounts(LedgerData(transactions = entries), Dates.today())
+                            }
                         }
                     } catch (e: Throwable) {
                         // One message that can't be read or saved must not lose the others, nor itself,

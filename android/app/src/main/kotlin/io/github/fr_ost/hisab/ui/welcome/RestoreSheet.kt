@@ -41,7 +41,7 @@ internal fun RestoreSheet(read: Backup.Read, busy: Boolean, onRestore: (Backup.R
         is Backup.Read.Ok -> HSheet(
             "Restore this backup?",
             onClose,
-            subtitle = madeAt(read.exportedAt),
+            subtitle = whenMade(read.exportedAt)?.let { "Made $it" },
             footer = { HButton("Restore", { onRestore(read) }, Modifier.weight(1f), busy = busy) },
         ) {
             val format = read.data.settings.numberFormat
@@ -74,5 +74,8 @@ private fun differences(read: Backup.Read.Ok, format: NumberFormat): String = "T
     "${it.account}: now ${Money.format(it.restored, it.currency, format)}, was ${Money.format(it.inBackup, it.currency, format)}"
 }
 
-/** "Made 12 Nov 2026, 3:04 pm", where the person is. */
-private fun madeAt(exportedAt: String): String? = runCatching { Dates.local(Instant.parse(exportedAt).toEpochMilli()) }.getOrNull()?.let { (date, time) -> "Made ${Words.medium(date)}, ${Words.time(time)}" }
+/** When a backup was made, where the person is; null when it doesn't say. */
+internal fun whenMade(exportedAt: String): String? = runCatching { moment(Instant.parse(exportedAt).toEpochMilli()) }.getOrNull()
+
+/** "12 Nov 2026, 3:04 pm". */
+internal fun moment(at: Long): String = Dates.local(at).let { (date, time) -> "${Words.medium(date)}, ${Words.time(time)}" }

@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.dropUnlessResumed
 import io.github.fr_ost.hisab.ui.Page
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
@@ -57,7 +58,7 @@ fun PrivacyText() {
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            HButton("Open the policy on the web", {
+            HButton("Open the policy on the web", dropUnlessResumed {
                 try {
                     context.startActivity(Intent(Intent.ACTION_VIEW, Policy.ADDRESS.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 } catch (_: ActivityNotFoundException) {

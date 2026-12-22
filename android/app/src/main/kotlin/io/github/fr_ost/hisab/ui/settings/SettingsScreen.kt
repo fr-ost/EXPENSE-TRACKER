@@ -54,6 +54,7 @@ import io.github.fr_ost.hisab.ui.kit.ToggleRow
 import io.github.fr_ost.hisab.ui.rememberNotificationAccess
 import io.github.fr_ost.hisab.ui.theme.ThemeChoice
 import io.github.fr_ost.hisab.ui.welcome.ExampleCard
+import io.github.fr_ost.hisab.ui.welcome.LONGEST_NAME
 import io.github.fr_ost.hisab.ui.welcome.isExample
 
 /** The preferences. Each is saved as it is chosen. */
@@ -134,7 +135,7 @@ private fun NameInput() {
     LifecycleStartEffect(Unit) { onStopOrDispose { save() } }
     TextInput(
         name,
-        { name = it.take(60); typing = true },
+        { name = it.take(LONGEST_NAME); typing = true },
         Modifier.onFocusChanged { if (!it.isFocused) save() },
         label = "Your name",
         optional = true,

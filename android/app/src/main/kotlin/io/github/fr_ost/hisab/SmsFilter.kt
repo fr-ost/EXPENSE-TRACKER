@@ -16,7 +16,6 @@ data class IncomingSms(val sender: String, val body: String, val receivedAt: Lon
 object SmsFilter {
     /** The longest message Hisab reads. */
     const val MAX_TEXT = 2000
-    const val MAX_SENDER = 40
 
     /** A phone number: a person, not a bank. Banks and wallets send from names and short codes. */
     private val PERSON = Regex("""^\+?\d{8,15}$""")

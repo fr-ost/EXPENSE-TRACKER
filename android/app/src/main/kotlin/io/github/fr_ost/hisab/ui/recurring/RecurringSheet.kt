@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.EntryDraft
 import io.github.fr_ost.hisab.core.Frequency
@@ -69,7 +70,8 @@ fun RecurringSheet(sheet: Sheet, onClose: () -> Unit) {
     val app = LocalApp.current
     val book = LocalBook.current
     if (sheet is Sheet.EditRecurring) {
-        val now = book.live.recurring.firstOrNull { it.id == sheet.id }
+        val recorded by app.repository.data.collectAsStateWithLifecycle()
+        val now = recorded?.recurring?.firstOrNull { it.id == sheet.id && !it.deleted }
         // Deleted from its own form: what it was stays on the sheet while that slides away.
         val seen = remember { arrayOf(now) }
         if (now != null) seen[0] = now
@@ -141,7 +143,13 @@ fun RecurringForm(rule: Recurring?, start: EntryDraft, onClose: () -> Unit, afte
         )
     }
 
+    // Saved: the sheet takes a moment to slide away, with the button that did it.
+    var done by rememberSaveable { mutableStateOf(false) }
+    // Turned while it was closing.
+    LaunchedEffect(Unit) { if (done) onClose() }
+
     fun save(close: () -> Unit) {
+        if (done) return
         val found = LinkedHashMap(draft.problems(book.live, app.repository.clock(), rule?.entry()))
         // The usual words for a date far ahead advise to use a recurring transaction.
         if ("date" in found && Dates.isValid(draft.date)) found["date"] = "Choose a first date within a year from today."
@@ -186,7 +194,7 @@ fun RecurringForm(rule: Recurring?, start: EntryDraft, onClose: () -> Unit, afte
         val refused = changes.say(outcome, if (rule == null) "$name repeats ${frequency.every}" else "$name saved", detail)
         val field = refused?.field
         when {
-            refused == null -> close()
+            refused == null -> { done = true; close() }
             field == null -> notices.problem(refused.message)
             else -> problems = mapOf(field to refused.message)
         }
@@ -196,7 +204,7 @@ fun RecurringForm(rule: Recurring?, start: EntryDraft, onClose: () -> Unit, afte
     HSheet(
         if (rule == null) "New recurring transaction" else "Edit recurring transaction",
         onClose,
-        unsaved = typed && !gone,
+        unsaved = typed && !gone && !done,
         footer = if (book.activeAccounts.isEmpty() && rule == null) null else { close ->
             if (rule != null) HIconButton(Lucide.Trash2, "Delete recurring transaction", { deleting = true }, tint = Hisab.colors.negativeText)
             val amount = Money.parseInput(draft.amount)?.takeIf { it > 0 && !book.hidden }
@@ -242,7 +250,7 @@ fun RecurringForm(rule: Recurring?, start: EntryDraft, onClose: () -> Unit, afte
             Comes(rule, plan, active, after)
             if (rule != null) Added(rule) { history = true }
         }
-        if (deleting) DeleteRule(id) { deleting = false }
+        if (deleting && rule != null) DeleteRule(rule) { deleting = false }
         if (history && rule != null) AddedSheet(rule) { history = false }
     }
     OnMade(accountKey, { book.account(it) != null }) { draft = draft.withAccount(it) }

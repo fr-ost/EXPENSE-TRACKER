@@ -173,6 +173,17 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   sync is left for later (an earlier Google Drive sync is in git history,
   commit 21c1c92). The app lock and waiting SMS belong to one phone and are
   never in a backup.
+- Backups on the phone (`data/Backups.kt`) need neither the internet nor a
+  permission: the person picks a file or a folder once, with Android's own
+  picker (a memory card, or Google Drive through its app), and Hisab writes
+  there after every change: when it goes out of sight, else by `BackupJob`. A
+  folder keeps ten dated files; a few days' copies also stay on the phone. A
+  backup that holds what isn't here (`atStake`, by `createdAt`) and the ones
+  from before this phone lost records (`loss`) are never written over unasked:
+  `held` says so, and only `save(force = true)`, the person's own yes, does it.
+- Android 8 gives the focus to the first field of every window that opens:
+  `leaveFieldsAlone` (`ui/kit/Focus.kt`) keeps the keyboard down there, so a
+  field belongs on a page, in an `HSheet` or in a `ConfirmDialog`.
 - Traps of the phone: Android's regular expressions are ICU's, not the JVM's;
   `core` may only use what Android 8 has (`android/tools/check-core-apis.py`);
   formatting with the phone's language writes Bangla digits, so numbers and

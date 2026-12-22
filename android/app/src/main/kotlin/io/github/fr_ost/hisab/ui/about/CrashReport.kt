@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.dropUnlessResumed
 import io.github.fr_ost.hisab.phone.CrashLog
 import io.github.fr_ost.hisab.ui.LocalApp
 import io.github.fr_ost.hisab.ui.icons.Lucide
@@ -107,7 +108,7 @@ fun CrashReport() {
                     // Newer phones say so themselves.
                     if (Build.VERSION.SDK_INT < 33) notices.show("Copied")
                 }, kind = ButtonKind.SECONDARY, icon = Lucide.Copy, compact = true)
-                HButton("Share details", {
+                HButton("Share details", dropUnlessResumed {
                     app.lock.expectReturn()
                     val send = Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)
                     try {

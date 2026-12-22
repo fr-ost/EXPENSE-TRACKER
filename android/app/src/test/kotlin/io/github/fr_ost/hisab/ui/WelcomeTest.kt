@@ -2,6 +2,7 @@ package io.github.fr_ost.hisab.ui
 
 import android.Manifest
 import android.app.Activity
+import android.app.NotificationManager
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Intent
@@ -12,11 +13,15 @@ import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -25,18 +30,28 @@ import io.github.fr_ost.hisab.AppLock
 import io.github.fr_ost.hisab.core.AccountInput
 import io.github.fr_ost.hisab.core.AccountType
 import io.github.fr_ost.hisab.core.Backup
+import io.github.fr_ost.hisab.core.CategoryKind
 import io.github.fr_ost.hisab.core.Clock
 import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.Demo
 import io.github.fr_ost.hisab.core.Edits
+import io.github.fr_ost.hisab.core.EntryInput
 import io.github.fr_ost.hisab.core.EntryType
+import io.github.fr_ost.hisab.core.ExpenseScope
 import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.NumberFormat
+import io.github.fr_ost.hisab.core.Synced
+import io.github.fr_ost.hisab.phone.SmsReading
 import io.github.fr_ost.hisab.ui.welcome.EXAMPLE_SMS
+import io.github.fr_ost.hisab.ui.welcome.Welcoming
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -101,8 +116,8 @@ class WelcomeTest : ScreenTest() {
         shadowOf(it).receiveResult(asked.intent, Activity.RESULT_OK, Intent().setData(Uri.fromFile(file)))
     }
 
-    private fun toAccounts() {
-        start(null)
+    private fun toAccounts(size: String = "w392dp-h850dp") {
+        start(null, size)
         tap("Start")
         tap("Not now")
         tap("Continue")
@@ -176,6 +191,29 @@ class WelcomeTest : ScreenTest() {
         assertEquals(emptyList<Any>(), app.repository.waiting.value)
         val chaldal = book.live.transactions.first { it.description == "Chaldal" }
         assertEquals("What the example promises", Triple(EntryType.EXPENSE, 1_250_00L, "Food"), Triple(chaldal.type, chaldal.amount, book.category(chaldal.categoryId)?.name))
+    }
+
+    @Test
+    fun whatThePersonKnowsBetterThanTheMessagesCounts() {
+        aMonthOfMessages()
+        allowSms()
+        start(null)
+        tap("Start")
+        tap("Turn on automatic reading")
+        tap("Agree")
+        waitFor("Automatic reading is on")
+        tap("Read the last 30 days")
+        waitFor("Read 3 messages")
+        tap("Continue")
+        tap("Continue")
+        waitFor("Found in your messages")
+        rule.onAllNodes(hasText("What it holds now", substring = true) and hasSetTextAction()).onFirst().performTextReplacement("8000")
+        tap("Dutch-Bangla Bank 4567")
+        tap("Add 2 accounts")
+        waitFor("Keep it safe")
+        assertTrue(shows("2 accounts added. 2 transactions recorded from your messages. 1 message waits for you under Import SMS."))
+        assertEquals(mapOf("bKash" to 8_000_00L, "Cash" to 0L), book.summaries.associate { it.account.name to it.balance })
+        assertEquals("A bank the person didn't tick isn't added", 1, app.repository.waiting.value.size)
     }
 
     @Test
@@ -318,19 +356,25 @@ class WelcomeTest : ScreenTest() {
 
     @Test
     fun aProblemWithAnAccountShowsAtItAndNothingIsAdded() {
-        toAccounts()
-        tap("bKash")
-        tap("Bank account")
+        toAccounts("w360dp-h640dp")
+        find("bKash").performScrollTo().performClick()
+        find("Bank account").performScrollTo().performClick()
         field("Name").performScrollTo().performTextInput("bkash")
         tap("Add 3 accounts")
         waitFor("You already have an account")
         shoot("welcome-4-accounts-refused")
+        fun problem() = rule.onAllNodes(hasText("You already have an account", substring = true)).onLast()
+        problem().assertIsDisplayed()
+        find("In your pocket and at home", exact = false).performScrollTo()
+        problem().assertIsNotDisplayed()
+        tap("Add 3 accounts")
+        rule.waitUntil(20_000) { runCatching { problem().assertIsDisplayed() }.isSuccess }
         assertEquals("All of them or none", 0, book.accounts.size)
         assertTrue(shows("Where is your money?"))
         field("Name").performTextReplacement("City Bank 1234")
         assertFalse("The problem goes with the change", shows("You already have an account"))
-        tap("Another bank account")
-        assertTrue(shows("Bank account 2"))
+        find("Another bank account").performScrollTo().performClick()
+        waitFor("Bank account 2")
         tap("Add 3 accounts")
         waitFor("Keep it safe")
         assertEquals(setOf("Cash", "bKash", "City Bank 1234"), book.accounts.map { it.name }.toSet())
@@ -439,10 +483,81 @@ class WelcomeTest : ScreenTest() {
     }
 
     @Test
+    fun erasedWhileMessagesAreReadNothingComesBack() {
+        inbox(*(1..300).map { Triple("bKash", "Payment Tk $it.00 to Chaldal successful. Balance Tk 8,430.00. TrxID CLM4X9K$it", 1) }.toTypedArray())
+        rule.waitUntil(20_000) { app.repository.data.value != null }
+        app.repository.startFresh("", "BDT")
+        runBlocking(Dispatchers.Default) {
+            val reading = launch { SmsReading.readRecent(app) }
+            SmsReading.progress.first { it != null && it.done > 0 }
+            app.startOver()
+            reading.join()
+        }
+        assertTrue(app.repository.data.value!!.isEmpty())
+        assertEquals(0, app.repository.waiting.value.size)
+    }
+
+    @Test
+    fun erasedWhileHisabCatchesUpNothingComesBack() {
+        val asked = CountDownLatch(1)
+        // Reading takes its time, so that the erasing falls right into it.
+        ShadowContentResolver.registerProviderInternal("sms", object : Inbox(listOf(Triple("bKash", EXAMPLE_SMS, 1))) {
+            override fun query(uri: Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): Cursor {
+                asked.countDown()
+                val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(1)
+                while (System.nanoTime() < until && app.repository.data.value?.isEmpty() == false) Thread.sleep(10)
+                return super.query(uri, projection, selection, selectionArgs, sortOrder)
+            }
+        })
+        allowSms()
+        rule.waitUntil(20_000) { app.repository.data.value != null }
+        app.repository.startFresh("", "BDT")
+        app.preferences.readsSms.value = true
+        app.preferences.smsReadUntil = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(2)
+        runBlocking(Dispatchers.Default) {
+            val reading = launch { SmsReading.catchUp(app) }
+            assertTrue(asked.await(20, TimeUnit.SECONDS))
+            app.startOver()
+            reading.join()
+        }
+        assertTrue(app.repository.data.value!!.isEmpty())
+        assertEquals(0, app.repository.waiting.value.size)
+        assertFalse(app.preferences.readsSms.value)
+    }
+
+    @Test
+    fun aBudgetReachedLongBeforeTheRestoreIsNoNews() {
+        allowSms()
+        val today = Dates.today()
+        val clock = Clock(today, "10:00:00")
+        var data = LedgerData().withRecords(Edits.starterCategories(1))
+        data = data.withRecords(Edits.addAccount(data, AccountInput("Cash", AccountType.CASH, "BDT", 9_000_00, today, color = "green"), clock, holdsNow = false, id = "a1", createdAt = 1))
+        data = data.withRecords(Edits.setBudget(data, ExpenseScope.PERSONAL, Dates.monthOf(today), 1_000_00))
+        val food = data.categories.first { it.kind == CategoryKind.EXPENSE }.id
+        fun spend(amount: Long, id: String): (LedgerData) -> List<Synced> = { listOf(Edits.addTransaction(it, EntryInput(EntryType.EXPENSE, amount, today, accountId = "a1", categoryId = food, scope = ExpenseScope.PERSONAL), clock, id)) }
+        data = data.withRecords(spend(850_00, "t1")(data))
+        val file = File(app.cacheDir, "old-backup.json").apply { writeText(Backup.write(data, today, System.currentTimeMillis(), "3.0.1")) }
+        val notifications = app.getSystemService(NotificationManager::class.java)
+
+        start(null)
+        tap("I have a backup")
+        pick(file)
+        waitFor("Restore this backup?")
+        tap("Restore")
+        waitFor("Everything is back")
+        rule.waitUntil(20_000) { app.preferences.recall("budgetAlert.PERSONAL").orEmpty().endsWith(" 80") }
+        assertEquals(0, notifications.activeNotifications.size)
+        app.repository.edit(spend(200_00, "t2"))
+        rule.waitUntil(20_000) { notifications.activeNotifications.isNotEmpty() }
+    }
+
+    @Test
     fun aroundTheExampleAndOutOfIt() {
+        allowSms()
         start(null)
         tap("Look around with example data")
         waitFor("Overview")
+        assertEquals("An invented person's budgets aren't news", 0, app.getSystemService(NotificationManager::class.java).activeNotifications.size)
         assertTrue(book.accounts.size > 3)
         assertFalse(app.preferences.welcoming.value)
         waitFor("Total balance")
@@ -467,6 +582,22 @@ class WelcomeTest : ScreenTest() {
         waitFor("Overview")
         assertFalse("On its first page, not where the example was left", shows("Each choice is saved"))
         assertEquals(listOf("Cash"), book.accounts.map { it.name })
+    }
+
+    @Test
+    fun theSecondTapOnWhatLedHereBeginsNothing() {
+        rule.waitUntil(20_000) { app.repository.data.value != null }
+        rule.mainClock.autoAdvance = false
+        start(null)
+        repeat(100) { if (!shows("Look around with example data")) rule.mainClock.advanceTimeByFrame() }
+        // Where the button was that erased everything.
+        find("Look around with example data").performClick()
+        assertFalse(Welcoming.of(app).busy)
+        rule.mainClock.advanceTimeBy(400)
+        find("Look around with example data").performClick()
+        assertTrue("A moment later it counts", Welcoming.of(app).busy)
+        rule.mainClock.autoAdvance = true
+        waitFor("Overview")
     }
 
     @Test

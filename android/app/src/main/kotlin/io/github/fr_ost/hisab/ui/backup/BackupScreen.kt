@@ -34,6 +34,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.Words
@@ -70,13 +72,21 @@ fun BackupScreen() {
     val app = LocalApp.current
     val book = LocalBook.current
     val context = app.applicationContext
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val notices = LocalNotices.current
     val state by app.backups.state.collectAsStateWithLifecycle()
     val copies by app.backups.copies.collectAsStateWithLifecycle()
     val restoredAt by app.backups.restoredAt.collectAsStateWithLifecycle()
     val unreadable by app.repository.unreadable.collectAsStateWithLifecycle()
-    // A restore puts it right.
-    val damaged by produceState(false, unreadable, restoredAt) { value = withContext(Dispatchers.IO) { app.repository.wasDamaged() } }
+    // A restore puts it right, and what was said about it goes too. Null until it is known.
+    val damaged by produceState<Boolean?>(null, unreadable, restoredAt) { value = withContext(Dispatchers.IO) { app.repository.wasDamaged() } }
+    var settled by remember { mutableStateOf(app.preferences.recall(SETTLED) != null) }
+    LaunchedEffect(damaged) {
+        if (damaged == false && settled) {
+            settled = false
+            app.preferences.remember(SETTLED, null)
+        }
+    }
 
     var restoring by rememberSaveable { mutableStateOf<String?>(null) }
     var changing by rememberSaveable { mutableStateOf(false) }
@@ -91,8 +101,9 @@ fun BackupScreen() {
         checked = true
     }
 
-    /** Android's own pages for choosing a place; a phone without them says so. */
+    /** Android's own pages for choosing a place; a phone without them says so. A second tap, while one is opening, opens no other behind it. */
     fun ask(launch: () -> Unit) {
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         app.lock.expectReturn()
         try {
             launch()
@@ -150,9 +161,20 @@ fun BackupScreen() {
 
     Page("Backup and restore", list = list) {
         item(key = "state") { Standing(state, byHand, unreadable, checked, onSave = saveNow, onChange = { changing = true }, onPick = chooseBackup, onLook = ::look) }
-        if (damaged && unreadable == 0 && !state.held) {
+        if (damaged == true && !settled && unreadable == 0 && !state.held) {
             item(key = "damaged") {
-                Note("This phone's storage once damaged what Hisab had recorded, and it had to begin afresh. If something is missing, restore a backup or a copy from before that.", NoteTone.WARNING, Lucide.TriangleAlert)
+                Note(
+                    "This phone's storage once damaged what Hisab had recorded, and it had to begin afresh. If something is missing, restore a backup or a copy from before that.",
+                    NoteTone.WARNING, Lucide.TriangleAlert,
+                    action = {
+                        HButton("Nothing is missing", {
+                            settled = true
+                            app.preferences.remember(SETTLED, "1")
+                            // From here on what is recorded now is what is kept.
+                            app.scope.launch(Dispatchers.IO) { app.backups.save(force = true) }
+                        }, kind = ButtonKind.SECONDARY, compact = true)
+                    },
+                )
             }
         }
         item(key = "keep") {
@@ -218,6 +240,9 @@ fun BackupScreen() {
     }
 }
 
+/** Remembered once the person has said that nothing is missing after the phone's storage damaged the records. */
+private const val SETTLED = "backup.damageSettled"
+
 /** Buttons side by side, or below each other when they need the room. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -260,8 +285,7 @@ internal fun Standing(state: Backups.State, byHand: Made?, unreadable: Int, chec
             Lucide.CircleAlert, if (incomplete) NoteTone.NEGATIVE else NoteTone.WARNING, if (incomplete) "No backup is made at the moment" else "The backup there is left alone",
             listOfNotNull(
                 if (incomplete) "${Words.count(unreadable, "record")} on this phone can't be read any more, so Hisab leaves the backup from before as it is. Restore that one to have everything back."
-                // The button for that has a name of its own here.
-                else state.problem?.replace("; trying again writes over it", ""),
+                else state.problem,
                 last,
             ).joinToString(" "),
         ) {

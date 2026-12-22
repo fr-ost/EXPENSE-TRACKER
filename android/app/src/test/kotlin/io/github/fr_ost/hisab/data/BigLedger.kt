@@ -65,7 +65,7 @@ fun bigLedger(entries: Int = 20_000, today: String = Dates.today(), now: Long = 
             createdAt = createdAt,
         )
         if (index % 5 == 0) {
-            checkpoints += Checkpoint("balance-$index", account.id, date, time = time, balance = 12_345_00L, source = CheckpointSource.SMS, smsKey = if (fromSms) SmsImport.key(text, "b") else null, createdAt = createdAt)
+            checkpoints += Checkpoint("balance-$index", account.id, date, time = time, balance = 12_345_00L, source = CheckpointSource.SMS, messageDate = date, messageTime = time, smsKey = if (fromSms) SmsImport.key(text, "b") else null, createdAt = createdAt)
         }
     }
     return LedgerData(

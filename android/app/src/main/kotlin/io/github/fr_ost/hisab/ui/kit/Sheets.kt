@@ -141,6 +141,7 @@ fun HSheet(
         // While something is typed Back asks (below), without the sheet shrinking first.
         properties = remember(unsaved) { ModalBottomSheetProperties(shouldDismissOnBackPress = !unsaved) },
     ) {
+        FieldsLeftAlone()
         BackHandler(enabled = unsaved) { asking = true }
         val low = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < 480.dp
         Box(contentAlignment = Alignment.BottomCenter) {
@@ -263,6 +264,7 @@ fun ConfirmDialog(
         icon = if (icon != null) ({ Icon(icon, contentDescription = null, tint = if (danger) c.negativeText else c.textSecondary, modifier = Modifier.size(22.dp)) }) else null,
         title = { Text(title, style = Hisab.type.heading, color = c.text) },
         text = {
+            FieldsLeftAlone()
             // Long words at a large text size scroll; the buttons stay.
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(text, style = Hisab.type.body, color = c.textSecondary)

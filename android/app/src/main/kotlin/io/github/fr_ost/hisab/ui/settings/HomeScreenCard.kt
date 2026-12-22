@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.fr_ost.hisab.R
 import io.github.fr_ost.hisab.phone.HomeWidget
@@ -63,7 +64,7 @@ fun HomeScreenCard() {
                     HButton("Add the button", { addTile(context, notices) }, kind = ButtonKind.SECONDARY, compact = true)
                 }
             } else {
-                Place(Lucide.Zap, "amber", "Quick settings", "A button for a new transaction where the torch and Wi-Fi are. Pull down from the top twice, tap the pencil, and drag “${context.getString(R.string.new_entry)}” up to the others.")
+                Place(Lucide.Zap, "amber", "Quick settings", "A button for a new transaction where the torch and Wi-Fi are. Pull down from the top twice, tap the pencil, and drag “${stringResource(R.string.new_entry)}” up to the others.")
             }
         }
     }
