@@ -49,7 +49,7 @@ jobs:
         run: echo "HISAB_VERSION_CODE=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
 
       - name: Check, test and build
-        run: ./gradlew :core:check lintDebug testDebugUnitTest assembleDebug
+        run: ./gradlew :core:check lintDebug testDebugUnitTest assembleDebug assembleDebugAndroidTest
 
       - name: Check the ledger rules only use what Android 8 has
         run: python3 -I tools/check-core-apis.py "$ANDROID_HOME" core/build/classes/kotlin/main
@@ -115,6 +115,20 @@ jobs:
             exit 1
           fi
 
+      - name: What the phones need
+        run: |
+          mkdir -p "$RUNNER_TEMP/for-phones"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/for-phones/hisab.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/for-phones/debug.apk"
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/for-phones/tests.apk"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: for-phones
+          path: ${{ runner.temp }}/for-phones/
+          if-no-files-found: error
+          retention-days: 3
+
       - name: Result
         id: result
         run: |
@@ -153,9 +167,78 @@ jobs:
         if: failure()
         run: cat app/build/reports/lint-results-debug.txt 2>/dev/null || true
 
+  # The app people install, used on emulated phones as a person would use it:
+  # the oldest Android it runs on, one in Bangla, and a new one.
+  phones:
+    name: On a phone (${{ matrix.phone }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - phone: Android 8, small
+            image: system-images;android-26;google_apis;x86_64
+            screen: 720x1280
+            density: 320
+            language: en-US
+          - phone: Android 12, Bangla
+            image: system-images;android-31;google_apis;x86_64
+            screen: 1080x2160
+            density: 440
+            language: bn-BD
+          - phone: Android 16
+            image: system-images;android-36;google_apis;x86_64
+            screen: 1080x2400
+            density: 420
+            language: en-US
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v5
+        with:
+          name: for-phones
+          path: for-phones
+
+      - name: Prepare the machine
+        run: |
+          # The emulator needs the machine's virtualisation, which only root may use at first.
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo apt-get install -y -qq --no-install-recommends imagemagick ffmpeg > /dev/null
+
+      - name: Start the phone
+        run: android/tools/start-phone.sh "${{ matrix.image }}" ${{ matrix.screen }} ${{ matrix.density }} ${{ matrix.language }}
+
+      - name: The ledger's own tests, on Android
+        run: |
+          adb install -r -t for-phones/debug.apk
+          adb install -r -t for-phones/tests.apk
+          adb shell am instrument -w io.github.fr_ost.hisab.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/tests.txt"
+          adb uninstall io.github.fr_ost.hisab.debug.test
+          adb uninstall io.github.fr_ost.hisab.debug
+          grep -q '^OK (' "$RUNNER_TEMP/tests.txt"
+
+      - name: Use the app
+        if: always()
+        run: python3 -I android/tools/phone.py for-phones/hisab.apk "$RUNNER_TEMP/pictures"
+
+      - name: Pictures
+        if: always()
+        run: python3 -I android/tools/phone.py --pictures "$RUNNER_TEMP/pictures"
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: pictures (${{ matrix.phone }})
+          path: ${{ runner.temp }}/pictures/
+
   publish:
     name: Publish
-    needs: build
+    needs: [build, phones]
     if: github.ref == 'refs/heads/main' && needs.build.outputs.ready == 'yes'
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -30,6 +30,7 @@ android {
         // CI numbers its builds, so every one is newer than the one before.
         versionCode = setting("HISAB_VERSION_CODE", "hisabVersionCode")?.toInt() ?: 1
         versionName = "3.0.$versionCode"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -97,4 +98,10 @@ dependencies {
     debugImplementation(platform(libs.compose.bom))
     debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(libs.json)
+
+    // On a phone: the ledger's own tests, and what only exists there (CI, tools/phone.py).
+    androidTestImplementation(project(mapOf("path" to ":core", "configuration" to "tests")))
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.kotlin.test)
+    androidTestImplementation(libs.junit)
 }

@@ -45,3 +45,12 @@ val testInBangla by tasks.registering(Test::class) {
 }
 
 tasks.check { dependsOn(testInBangla) }
+
+// And the same tests on a phone (app/src/androidTest, run by CI): Android's
+// text patterns, dates and digits are its own, not a computer's.
+val testsJar by tasks.registering(Jar::class) {
+    archiveClassifier = "tests"
+    from(sourceSets.test.get().output)
+}
+val tests: Configuration by configurations.creating { isCanBeResolved = false }
+artifacts { add(tests.name, testsJar) }

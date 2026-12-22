@@ -13,6 +13,7 @@ androidxBiometric = "1.4.0"
 androidxFragment = "1.9.2"
 junit = "4.13.2"
 robolectric = "4.18.1"
+androidxTestRunner = "1.7.0"
 json = "20260814"
 
 [libraries]
@@ -32,6 +33,7 @@ kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-c
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 junit = { module = "junit:junit", version.ref = "junit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
 compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
 # The JVM's own org.json for unit tests: Android's copy only exists on a phone.

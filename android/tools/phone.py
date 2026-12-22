@@ -1,0 +1,334 @@
+"""Uses the installed app on a phone as a person would — taps, typing, real SMS,
+Android's own questions — and takes pictures on the way (CI, on emulated
+phones; start-phone.sh). What goes wrong ends it with the reason and a picture.
+
+    python3 -I tools/phone.py <hisab.apk> <pictures folder> [story ...]
+
+It needs a phone whose data may be thrown away: it installs Hisab afresh.
+"""
+
+import base64
+import datetime
+import os
+import re
+import subprocess
+import sys
+import time
+import traceback
+import xml.etree.ElementTree as ElementTree
+from dataclasses import dataclass
+from pathlib import Path
+
+PACKAGE = "io.github.fr_ost.hisab"
+
+
+# ---- SMS ---------------------------------------------------------------------
+
+GSM = "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞ\x1bÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà"
+
+
+def packed(septets: list[int]) -> bytes:
+    """Seven-bit letters pressed into bytes, as SMS carries them."""
+    out, held, bits = bytearray(), 0, 0
+    for septet in septets:
+        held |= septet << bits
+        bits += 7
+        while bits >= 8:
+            out.append(held & 0xFF)
+            held >>= 8
+            bits -= 8
+    if bits:
+        out.append(held & 0xFF)
+    return bytes(out)
+
+
+def pdus(sender: str, text: str, when: datetime.datetime) -> list[str]:
+    """A message as a phone receives it from the network, in as many parts as it takes. The sender may be a name ("bKash")."""
+    if re.fullmatch(r"\+?\d+", sender):
+        digits = sender.lstrip("+")
+        padded = digits + "F" * (len(digits) % 2)
+        address = bytes([len(digits), 0x91 if sender.startswith("+") else 0x81]) + bytes(int(padded[i + 1] + padded[i], 16) for i in range(0, len(padded), 2))
+    else:
+        address = bytes([(len(sender) * 7 + 3) // 4, 0xD0]) + packed([GSM.index(letter) for letter in sender])
+    offset = int(when.utcoffset().total_seconds() // 900) if when.utcoffset() else 0
+    stamp = bytes(int(f"{value:02d}"[::-1], 16) for value in (when.year % 100, when.month, when.day, when.hour, when.minute, when.second, abs(offset)))
+    if offset < 0:
+        stamp = stamp[:-1] + bytes([stamp[-1] | 0x08])
+    encoded = text.encode("utf-16-be")
+    parts = [encoded] if len(encoded) <= 140 else [encoded[i : i + 134] for i in range(0, len(encoded), 134)]
+    reference = sum(encoded) & 0xFF
+    messages = []
+    for number, part in enumerate(parts, 1):
+        header = bytes([5, 0, 3, reference, len(parts), number]) if len(parts) > 1 else b""
+        body = header + part
+        messages.append((bytes([0, 0x44 if header else 0x04]) + address + bytes([0, 8]) + stamp + bytes([len(body)]) + body).hex().upper())
+    return messages
+
+
+# ---- The phone ---------------------------------------------------------------
+
+
+@dataclass
+class Node:
+    text: str
+    says: str
+    id: str
+    kind: str
+    app: str
+    box: tuple[int, int, int, int]
+    enabled: bool
+    checked: bool
+
+    @property
+    def middle(self) -> tuple[int, int]:
+        return (self.box[0] + self.box[2]) // 2, (self.box[1] + self.box[3]) // 2
+
+    def has(self, wanted: str, exact: bool) -> bool:
+        return any(wanted == own if exact else wanted.lower() in own.lower() for own in (self.text, self.says) if own)
+
+
+class Problem(Exception):
+    pass
+
+
+class Phone:
+    def __init__(self, shots: Path):
+        self.shots = shots
+        shots.mkdir(parents=True, exist_ok=True)
+        size = re.search(r"(\d+)x(\d+)", self.shell("wm size").splitlines()[-1])
+        self.width, self.height = int(size[1]), int(size[2])
+        self.api = int(self.shell("getprop ro.build.version.sdk"))
+
+    def adb(self, *args: str, check: bool = True, timeout: int = 120) -> bytes:
+        result = subprocess.run(["adb", *args], capture_output=True, timeout=timeout)
+        if check and result.returncode != 0:
+            raise Problem(f"adb {' '.join(args)[:200]}: {(result.stderr or result.stdout).decode(errors='replace').strip()[:600]}")
+        return result.stdout
+
+    def shell(self, command: str, check: bool = True, timeout: int = 120) -> str:
+        return self.adb("shell", command, check=check, timeout=timeout).decode(errors="replace").replace("\r", "").strip()
+
+    # -- Looking ---------------------------------------------------------------
+
+    def nodes(self) -> list[Node]:
+        for _ in range(8):
+            raw = self.adb("exec-out", "uiautomator dump /dev/tty 2>/dev/null", check=False).decode(errors="replace")
+            end = raw.find("</hierarchy>")
+            if end > 0:
+                root = ElementTree.fromstring(raw[raw.index("<hierarchy") : end + len("</hierarchy>")])
+                return [
+                    Node(
+                        n.get("text", ""), n.get("content-desc", ""), n.get("resource-id", ""), n.get("class", "").rsplit(".", 1)[-1], n.get("package", ""),
+                        tuple(int(x) for x in re.findall(r"-?\d+", n.get("bounds", "[0,0][0,0]")))[:4], n.get("enabled") == "true", n.get("checked") == "true",
+                    )
+                    for n in root.iter("node")
+                ]
+            time.sleep(0.7)
+        raise Problem("The screen can't be read.")
+
+    def seen(self, wanted: str, exact: bool = False) -> list[Node]:
+        return [n for n in self.nodes() if (n.id.endswith(wanted[3:]) if wanted.startswith("id:") else n.has(wanted, exact)) and n.box[2] > n.box[0] and n.box[3] > n.box[1]]
+
+    def wait(self, *wanted: str, exact: bool = False, seconds: float = 20) -> Node:
+        """The last thing on the screen that says one of these (what lies on top comes last)."""
+        until = time.time() + seconds
+        while True:
+            for one in wanted:
+                found = self.seen(one, exact)
+                if found:
+                    return found[-1]
+            if time.time() > until:
+                raise Problem(f"Not on the screen after {seconds:g} s: {' / '.join(wanted)}. There is: {self.words()}")
+            time.sleep(0.4)
+
+    def gone(self, wanted: str, exact: bool = False, seconds: float = 15) -> None:
+        until = time.time() + seconds
+        while self.seen(wanted, exact):
+            if time.time() > until:
+                raise Problem(f"Still on the screen: {wanted}")
+            time.sleep(0.4)
+
+    def shows(self, wanted: str, exact: bool = False) -> bool:
+        return bool(self.seen(wanted, exact))
+
+    def words(self) -> str:
+        return " | ".join(dict.fromkeys(n.text or n.says for n in self.nodes() if n.text or n.says))[:900]
+
+    def shoot(self, name: str) -> None:
+        time.sleep(0.5)
+        (self.shots / f"{name}.png").write_bytes(self.adb("exec-out", "screencap", "-p"))
+        print(f"    picture: {name}", flush=True)
+
+    # -- Doing -----------------------------------------------------------------
+
+    def tap(self, *wanted: str, exact: bool = False, seconds: float = 20) -> None:
+        self.tap_at(*self.wait(*wanted, exact=exact, seconds=seconds).middle)
+
+    def tap_at(self, x: int, y: int) -> None:
+        self.shell(f"input tap {x} {y}")
+        time.sleep(0.6)
+
+    def reach(self, *wanted: str, exact: bool = False, down: bool = True, swipes: int = 14) -> Node:
+        """Scroll until it is on the screen, clear of the bars at the top and the bottom."""
+        for _ in range(swipes):
+            for one in wanted:
+                for node in reversed(self.seen(one, exact)):
+                    if self.height * 0.1 < node.middle[1] < self.height * 0.84:
+                        return node
+            self.swipe(0.36 if down else -0.36)
+        raise Problem(f"Not found by scrolling: {' / '.join(wanted)}. There is: {self.words()}")
+
+    def swipe(self, part: float) -> None:
+        x, middle, half = self.width // 2, self.height // 2, int(self.height * part / 2)
+        self.shell(f"input swipe {x} {middle + half} {x} {middle - half} 350")
+        time.sleep(0.7)
+
+    def type(self, text: str) -> None:
+        self.shell("input text '" + text.replace("'", "'\\''").replace(" ", "%s") + "'")
+        time.sleep(0.4)
+
+    def key(self, name: str) -> None:
+        self.shell(f"input keyevent KEYCODE_{name}")
+        time.sleep(0.5)
+
+    def back(self) -> None:
+        self.key("BACK")
+
+    def home(self) -> None:
+        self.key("HOME")
+        time.sleep(0.8)
+
+    def sms(self, sender: str, text: str) -> None:
+        zone = datetime.timezone(datetime.timedelta(hours=6))
+        for pdu in pdus(sender, text, datetime.datetime.now(zone)):
+            answer = self.adb("emu", "sms", "pdu", pdu).decode(errors="replace")
+            if "OK" not in answer:
+                raise Problem(f"The emulator didn't take the SMS: {answer.strip()}")
+            time.sleep(0.3)
+
+    def inbox(self) -> str:
+        """The SMS Android has kept."""
+        return self.shell("content query --uri content://sms/inbox --projection address:body:date", check=False)
+
+    def notifications(self) -> str:
+        """What the notifications of Hisab say."""
+        dump = self.shell("dumpsys notification --noredact", check=False)
+        ours = [block for block in dump.split("NotificationRecord(") if f"pkg={PACKAGE}" in block[:400]]
+        return "\n".join(line.strip() for block in ours for line in block.splitlines() if re.search(r"android\.(title|text|bigText|subText)=", line))
+
+    def wait_for_notification(self, wanted: str, seconds: float = 40) -> str:
+        until = time.time() + seconds
+        while True:
+            said = self.notifications()
+            if wanted.lower() in said.lower():
+                return said
+            if time.time() > until:
+                raise Problem(f"No notification says “{wanted}” after {seconds:g} s. They say: {said or 'nothing'}")
+            time.sleep(1)
+
+    # -- Hisab -----------------------------------------------------------------
+
+    def install(self, apk: str, fresh: bool = True) -> None:
+        if fresh:
+            self.adb("uninstall", PACKAGE, check=False)
+        self.adb("install", "-r", apk, timeout=240)
+
+    def open(self) -> None:
+        self.shell(f"am start -W -n {PACKAGE}/.MainActivity", timeout=90)
+        time.sleep(1)
+
+    def close(self) -> None:
+        """Android takes the app's process away, as it does with one nobody has used for a while."""
+        self.home()
+        self.shell(f"am kill {PACKAGE}")
+        time.sleep(1)
+
+    def running(self) -> bool:
+        return bool(self.shell(f"pidof {PACKAGE}", check=False))
+
+    def crashes(self) -> str:
+        log = self.adb("logcat", "-d", "-b", "crash", check=False).decode(errors="replace")
+        told = self.adb("logcat", "-d", "-s", "ActivityManager:E", check=False).decode(errors="replace")
+        ours = [log[at : at + 3500] for at in (m.start() for m in re.finditer(rf"FATAL EXCEPTION.*\n.*Process: {re.escape(PACKAGE)}\b", log))]
+        return "\n".join(ours + [line for line in told.splitlines() if f"ANR in {PACKAGE}" in line])
+
+
+# ---- Stories -----------------------------------------------------------------
+
+STORIES = {}
+
+
+def story(told):
+    STORIES[told.__name__] = told
+    return told
+
+
+@story
+def starts(phone: Phone, apk: str) -> None:
+    """A new installation opens."""
+    phone.install(apk)
+    phone.open()
+    phone.shoot("start")
+
+
+@story
+def message(phone: Phone, apk: str) -> None:
+    """An SMS from a sender with a name reaches the phone (a check of the test itself)."""
+    phone.sms("bKash", "You have received Tk 500.00 from 01712345678. Fee Tk 0.00. Balance Tk 1,500.00. TrxID CIR7K2M9QX at 22/12/2026 14:05")
+    until = time.time() + 30
+    while "CIR7K2M9QX" not in phone.inbox():
+        if time.time() > until:
+            raise Problem(f"The SMS didn't arrive. The inbox: {phone.inbox()}")
+        time.sleep(1)
+    print("    " + phone.inbox().replace("\n", "\n    "))
+
+
+@story
+def monkey(phone: Phone, apk: str) -> None:
+    """Thousands of random taps, swipes and keys: nothing may stop Hisab."""
+    phone.open()
+    said = phone.shell(f"monkey -p {PACKAGE} --throttle 40 --pct-syskeys 0 --pct-appswitch 4 --pct-rotation 2 -s 7 -v 4000", check=False, timeout=600)
+    if "Monkey finished" not in said:
+        raise Problem(f"The random taps stopped Hisab: {said[-1500:]}")
+
+
+def show(shots: Path, widest: int = 540) -> None:
+    """The pictures in the log itself: a log can be read where files can't be fetched."""
+    for picture in sorted(shots.glob("*.png")):
+        small = subprocess.run(["convert", str(picture), "-resize", f"{widest}x", "-quality", "62", "jpg:-"], capture_output=True).stdout
+        print(f"@@picture {picture.stem} {len(small)}")
+        print("\n".join(re.findall(".{1,960}", base64.b64encode(small).decode())))
+        print("@@end", flush=True)
+
+
+def main(apk: str, folder: str, *wanted: str) -> int:
+    phone = Phone(Path(folder))
+    phone.adb("logcat", "-c", check=False)
+    failed = []
+    for name in wanted or [name for name in STORIES if name != "monkey"] + ["monkey"]:
+        began = time.time()
+        print(f"* {name}: {(STORIES[name].__doc__ or '').strip()}", flush=True)
+        try:
+            STORIES[name](phone, apk)
+            crash = phone.crashes()
+            if crash:
+                raise Problem(f"Hisab stopped:\n{crash}")
+            print(f"  fine ({time.time() - began:.0f} s)", flush=True)
+        except (Problem, subprocess.TimeoutExpired) as problem:
+            failed.append(name)
+            print(f"  FAILED after {time.time() - began:.0f} s: {problem}", flush=True)
+            print(phone.crashes())
+            try:
+                phone.shoot(f"failed-{name}")
+            except Exception:
+                traceback.print_exc()
+        phone.adb("logcat", "-c", check=False)
+    print(f"{len(failed)} failed: {', '.join(failed)}" if failed else "All fine.")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "--pictures":
+        show(Path(sys.argv[2]), int(os.environ.get("WIDEST", "540")))
+        sys.exit(0)
+    sys.exit(main(*sys.argv[1:]))
