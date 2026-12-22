@@ -26,7 +26,7 @@ set_to hw.gsmModem yes
 set_to disk.dataPartition.size 4G
 
 nohup "$sdk/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot \
-  -gpu swiftshader_indirect -camera-back none -camera-front none > "$log.log" 2>&1 &
+  -gpu swiftshader_indirect -camera-back none -camera-front none -timezone Asia/Dhaka > "$log.log" 2>&1 &
 
 started() {
   timeout 60 adb wait-for-device || return 1
@@ -34,9 +34,8 @@ started() {
 }
 started || { tail -40 "$log.log"; echo "The phone didn't start."; exit 1; }
 
-# Bangladesh's time, and the language asked for (both need the phone's root, which these images give).
+# The language asked for (it needs the phone's root, which these images give), and what hands in SMS (SmsIn.java).
 adb root > /dev/null; sleep 2; adb wait-for-device
-adb shell "setprop persist.sys.timezone Asia/Dhaka; service call alarm 3 s16 Asia/Dhaka" > /dev/null
 if [ "$language" != en-US ]; then
   adb shell "setprop persist.sys.locale $language; setprop sys.boot_completed 0; stop; sleep 2; start"
   started
@@ -46,4 +45,8 @@ adb shell svc power stayon true
 adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard || true
 # The first launcher and its welcome can take a while on a slow machine.
 sleep 5
+tool="$(mktemp -d)"
+javac --release 8 -Xlint:-options -d "$tool" "$(dirname "$0")/SmsIn.java"
+"$(ls -d "$sdk"/build-tools/* | sort -V | tail -1)/d8" --min-api 26 --output "$tool" "$tool/SmsIn.class"
+adb push "$tool/classes.dex" /data/local/tmp/smsin.dex > /dev/null
 echo "Android $(adb shell getprop ro.build.version.release | tr -d '\r') is up: $screen, $density dpi, $language."

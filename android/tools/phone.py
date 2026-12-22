@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 PACKAGE = "io.github.fr_ost.hisab"
+DHAKA = datetime.timezone(datetime.timedelta(hours=6))
 
 
 # ---- SMS ---------------------------------------------------------------------
@@ -43,7 +44,8 @@ def packed(septets: list[int]) -> bytes:
 
 
 def pdus(sender: str, text: str, when: datetime.datetime) -> list[str]:
-    """A message as a phone receives it from the network, in as many parts as it takes. The sender may be a name ("bKash")."""
+    """A message as a phone receives it from the network, in as many parts as it takes. The sender may be a name ("bKash").
+    Its class is 1, the only one Android takes from SmsIn.java."""
     if re.fullmatch(r"\+?\d+", sender):
         digits = sender.lstrip("+")
         padded = digits + "F" * (len(digits) % 2)
@@ -61,7 +63,7 @@ def pdus(sender: str, text: str, when: datetime.datetime) -> list[str]:
     for number, part in enumerate(parts, 1):
         header = bytes([5, 0, 3, reference, len(parts), number]) if len(parts) > 1 else b""
         body = header + part
-        messages.append((bytes([0, 0x44 if header else 0x04]) + address + bytes([0, 8]) + stamp + bytes([len(body)]) + body).hex().upper())
+        messages.append((bytes([0, 0x44 if header else 0x04]) + address + bytes([0, 0x19]) + stamp + bytes([len(body)]) + body).hex().upper())
     return messages
 
 
@@ -215,12 +217,16 @@ class Phone:
         time.sleep(0.8)
 
     def sms(self, sender: str, text: str) -> None:
-        zone = datetime.timezone(datetime.timedelta(hours=6))
-        for pdu in pdus(sender, text, datetime.datetime.now(zone)):
-            answer = self.adb("emu", "sms", "pdu", pdu).decode(errors="replace")
-            if "OK" not in answer:
-                raise Problem(f"The emulator didn't take the SMS: {answer.strip()}")
-            time.sleep(0.3)
+        """An SMS arrives, from a number or a name, the way one from the network does (SmsIn.java)."""
+        parts = pdus(sender, text, datetime.datetime.now(DHAKA))
+        said = self.shell(f"CLASSPATH=/data/local/tmp/smsin.dex app_process / SmsIn {' '.join(parts)} 2>&1", check=False)
+        if said.count("handed in") != len(parts):
+            raise Problem(f"The phone didn't take the SMS: {said[-600:]}")
+        until = time.time() + 30
+        while text not in self.inbox():
+            if time.time() > until:
+                raise Problem(f"The SMS didn't arrive. The inbox: {self.inbox()}")
+            time.sleep(0.5)
 
     def inbox(self) -> str:
         """The SMS Android has kept."""
@@ -246,34 +252,51 @@ class Phone:
         """The status bar as in a picture for a shop: a round time, full signal, nothing waiting."""
         self.shell("settings put global sysui_demo_allowed 1")
         show = "am broadcast -a com.android.systemui.demo -e command"
-        for command in ("enter", f"clock -e hhmm {clock}", "network -e wifi show -e level 4 -e fully true", "network -e mobile show -e datatype none -e level 4",
+        for command in ("enter", f"clock -e hhmm {clock}", "network -e wifi show -e level 4 -e fully true", "network -e mobile hide",
                         "battery -e level 100 -e plugged false", "notifications -e visible false"):
             self.shell(f"{show} {command}", check=False)
         time.sleep(1)
 
-    # -- Android's own screens -------------------------------------------------
+    # -- Android's own screens (in any language: by their ids, not their words) --
 
     def allow(self, seconds: float = 20) -> None:
         """Android asks for a permission: allow it."""
         self.wait("id:permission_allow_button", "id:permission_allow_foreground_only_button", seconds=seconds)
         self.tap("id:permission_allow_button", "id:permission_allow_foreground_only_button")
 
-    def save_file(self) -> None:
-        """Android asks where to keep a file: where it opens (Downloads), under the name offered."""
-        button = self.wait("id:button1", seconds=30)
+    def files_open(self, seconds: float = 30) -> None:
+        """Until Android's app for files is on the screen."""
+        until = time.time() + seconds
+        while not any("documentsui" in node.app for node in self.nodes()):
+            if time.time() > until:
+                raise Problem(f"Android's files didn't open. There is: {self.words()}")
+            time.sleep(0.5)
+        time.sleep(1.5)
+
+    def downloads(self) -> None:
+        """In Android's app for files: from wherever it opened to Downloads."""
+        self.tap("Show roots", "রুটগুলি দেখান")
+        time.sleep(1)
+        self.tap("Downloads", "ডাউনলোড")
+        time.sleep(1)
+
+    def save_file(self) -> str:
+        """Android asks where to keep a file: in Downloads, under the name offered. Gives that name."""
+        self.files_open()
+        button = self.wait("id:button1")
         if not button.enabled:
-            # Opened on "Recent", where nothing can be saved: go to Downloads.
-            self.tap("Show roots")
-            self.tap("Downloads", "ডাউনলোড")
+            # Opened on "Recent", where nothing can be saved.
+            self.downloads()
+        name = next((node.text for node in self.nodes() if node.id == "android:id/title" and node.kind == "EditText"), "")
         self.tap("id:button1")
+        return name
 
     def pick_file(self, name: str) -> None:
-        """Android asks which file: the one with this name."""
-        self.wait("Search", "Show roots", "Open from", "Recent", seconds=30)
+        """Android asks which file: the one with this name, in Downloads."""
+        self.files_open()
         if not self.shows(name):
-            self.tap("Show roots")
-            self.tap("Downloads", "ডাউনলোড")
-        self.tap(name, seconds=30)
+            self.downloads()
+        self.tap(name)
 
     def files(self, pattern: str) -> list[str]:
         """Files in Downloads, the newest first."""
@@ -301,6 +324,22 @@ class Phone:
 
     def running(self) -> bool:
         return bool(self.shell(f"pidof {PACKAGE}", check=False))
+
+    def restart(self) -> None:
+        """The phone is switched off and on, and unlocked."""
+        self.adb("reboot")
+        time.sleep(6)
+        self.adb("wait-for-device", timeout=240)
+        until = time.time() + 300
+        while self.shell("getprop sys.boot_completed", check=False) != "1":
+            if time.time() > until:
+                raise Problem("The phone didn't come back.")
+            time.sleep(1)
+        self.adb("root")
+        time.sleep(2)
+        self.adb("wait-for-device")
+        self.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard", check=False)
+        time.sleep(6)
 
     def crashes(self) -> str:
         log = self.adb("logcat", "-d", "-b", "crash", check=False).decode(errors="replace")
@@ -342,7 +381,9 @@ class Film:
         # (sizes are in 288ths of the height, as in subtitle files).
         style = "FontName=DejaVu Sans,FontSize=5.4,PrimaryColour=&H00FFFFFF,BorderStyle=1,Outline=0,Shadow=0,Alignment=2,MarginV=5,MarginL=14,MarginR=14"
         subprocess.run(
-            ["ffmpeg", "-y", "-loglevel", "error", "-i", raw.name, "-vf", f"scale=720:-2,pad=720:ih+150:0:0:0x0e0e12,subtitles={self.name}.srt:force_style='{style}',fps=20",
+            # The recorder only writes when the screen changes: its last picture stands until the end.
+            ["ffmpeg", "-y", "-loglevel", "error", "-i", raw.name, "-t", f"{ended:.2f}",
+             "-vf", f"tpad=stop=-1:stop_mode=clone,fps=20,scale=720:-2,pad=720:ih+150:0:0:0x0e0e12,subtitles={self.name}.srt:force_style='{style}'",
              "-c:v", "libx264", "-preset", "slow", "-crf", "28", "-pix_fmt", "yuv420p", "-movflags", "+faststart", f"{self.name}.mp4"],
             cwd=self.phone.shots, check=True,
         )
@@ -401,11 +442,6 @@ def upgrade(phone: Phone, apk: str) -> None:
 def message(phone: Phone, apk: str) -> None:
     """An SMS from a sender with a name reaches the phone (a check of the test itself)."""
     phone.sms("bKash", "You have received Tk 500.00 from 01712345678. Fee Tk 0.00. Balance Tk 1,500.00. TrxID CIR7K2M9QX at 22/12/2026 14:05")
-    until = time.time() + 30
-    while "CIR7K2M9QX" not in phone.inbox():
-        if time.time() > until:
-            raise Problem(f"The SMS didn't arrive. The inbox: {phone.inbox()}")
-        time.sleep(1)
     print("    " + phone.inbox().replace("\n", "\n    "))
 
 
