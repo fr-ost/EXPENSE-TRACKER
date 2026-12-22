@@ -116,15 +116,31 @@ abstract class ScreenTest {
     fun find(text: String, exact: Boolean = true): SemanticsNodeInteraction =
         rule.onAllNodes(hasText(text, substring = !exact) or hasContentDescription(text, substring = !exact)).onLast()
 
+    /** Tap it. What is worked out in the background comes a moment later on a busy computer: it is waited for. */
     fun tap(text: String, exact: Boolean = true) {
+        patiently { find(text, exact).assertExists() }
         find(text, exact).performClick()
         rule.waitForIdle()
     }
 
     /** Scroll the page until this text shows. */
     fun reach(text: String, exact: Boolean = false) {
-        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text, substring = !exact) or hasContentDescription(text, substring = !exact))
+        patiently { rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text, substring = !exact) or hasContentDescription(text, substring = !exact)) }
         rule.waitForIdle()
+    }
+
+    /** Again and again for a few seconds, until it no longer fails. */
+    private fun patiently(act: () -> Unit) {
+        val until = System.currentTimeMillis() + 5_000
+        while (true) {
+            try {
+                return act()
+            } catch (e: AssertionError) {
+                if (System.currentTimeMillis() > until) throw e
+            }
+            Thread.sleep(20)
+            rule.waitForIdle()
+        }
     }
 
     fun shows(text: String, exact: Boolean = false): Boolean =

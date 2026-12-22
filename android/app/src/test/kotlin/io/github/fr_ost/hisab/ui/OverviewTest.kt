@@ -309,6 +309,10 @@ class OverviewTest : ScreenTest() {
         recreate()
         rule.waitUntil(10_000) { shows("Total balance") }
         assertFalse(shows("Some of your records may be missing"))
+        // Said once, it is known on the page for backups too.
+        go("backup")
+        rule.waitUntil(10_000) { shows("Not backed up yet") }
+        assertFalse(shows("once damaged"))
     }
 
     @Test

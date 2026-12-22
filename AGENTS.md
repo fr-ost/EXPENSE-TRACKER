@@ -177,10 +177,12 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   permission: the person picks a file or a folder once, with Android's own
   picker (a memory card, or Google Drive through its app), and Hisab writes
   there after every change: when it goes out of sight, else by `BackupJob`. A
-  folder keeps ten dated files; a few days' copies also stay on the phone. A
-  backup that holds what isn't here (`atStake`, by `createdAt`) and the ones
+  folder keeps ten dated files; the copies of ten days also stay on the phone.
+  A backup that holds what isn't here (`atStake`, by `createdAt`) and the one
   from before this phone lost records (`loss`) are never written over unasked:
-  `held` says so, and only `save(force = true)`, the person's own yes, does it.
+  `held` says so, and only `save(over = true)`, the person's own yes, does it,
+  for that place alone. The copies on the phone wait for the person's word that
+  nothing is missing (`nothingIsMissing`, on the overview and the backup page).
 - Android 8 gives the focus to the first field of every window that opens:
   `leaveFieldsAlone` (`ui/kit/Focus.kt`) keeps the keyboard down there, so a
   field belongs on a page, in an `HSheet` or in a `ConfirmDialog`.

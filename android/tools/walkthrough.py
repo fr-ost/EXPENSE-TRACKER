@@ -153,7 +153,7 @@ def set_pin(phone: Phone, digits: str) -> None:
 def starts(phone: Phone, apk: str) -> None:
     """A new installation opens."""
     phone.install(apk)
-    phone.open()
+    print(f"    open after {phone.open()} ms")
     phone.wait("Your money, on this phone.")
     phone.shoot("start")
 
@@ -309,7 +309,7 @@ def by_hand(phone: Phone, apk: str) -> None:
     phone.open()
     before = total(phone)
     phone.tap("New transaction")
-    phone.wait("Paid from")
+    phone.wait("Add expense")
     amount = next(n for n in phone.nodes() if n.kind == "EditText")
     phone.tap_at(*amount.middle)
     phone.type("120.50")
@@ -319,7 +319,7 @@ def by_hand(phone: Phone, apk: str) -> None:
     phone.type("Tea and samosa")
     phone.shoot("typing-description")
     phone.tap("Add expense")
-    phone.gone("Paid from")
+    phone.gone("Add expense")
     tab(phone, "Activity")
     phone.reach("Tea and samosa")
     phone.shoot("activity")
@@ -331,7 +331,7 @@ def turned(phone: Phone, apk: str) -> None:
     """The phone is turned on its side with a half-filled form open: nothing typed is lost."""
     phone.open()
     phone.tap("New transaction")
-    phone.wait("Paid from")
+    phone.wait("Add expense")
     phone.tap_at(*next(n for n in phone.nodes() if n.kind == "EditText").middle)
     phone.type("77.25")
     phone.turn(True)
@@ -366,6 +366,7 @@ def several(phone: Phone, apk: str) -> None:
 def exports(phone: Phone, apk: str) -> None:
     """A month's report as PDF and Excel, saved with Android's picker, and opened here."""
     phone.open()
+    held = total(phone).strip("৳")
     more(phone, "Reports")
     phone.wait("Export")
     phone.shoot("report")
@@ -387,7 +388,7 @@ def exports(phone: Phone, apk: str) -> None:
     made.write_bytes(phone.fetch(pdf[0]))
     text = subprocess.run(["pdftotext", "-layout", str(made), "-"], capture_output=True, text=True, check=True).stdout
     print("    " + "\n    ".join([line for line in text.splitlines() if line.strip()][:40]))
-    missing = [words for words in (f"{day():%B %Y}", "Statement", "Spending by category", "Food") if words not in text]
+    missing = [words for words in (f"{day():%B %Y}", "Statement", "Closing balance", held, "Spending by category", "Food") if words not in text]
     if missing:
         raise Problem(f"The PDF doesn't say {missing}.")
     subprocess.run(["pdftoppm", "-r", "70", "-png", str(made), str(phone.shots / "pdf-page")], check=True)
@@ -572,6 +573,8 @@ def looks(phone: Phone, apk: str) -> None:
     phone.open()
     phone.tap("Look around with example data")
     phone.wait("This is example data", seconds=40)
+    phone.close()
+    print(f"    open with a year in it after {phone.open()} ms")
     for name in ("light", "dark"):
         if name == "dark":
             phone.shell("cmd uimode night yes; settings put system font_scale 1.3", check=False)
@@ -590,7 +593,7 @@ def looks(phone: Phone, apk: str) -> None:
             phone.shoot(f"{name}-{page.lower().replace(' ', '-')}")
             leave(phone)
         phone.tap("New transaction")
-        phone.wait("Paid from")
+        phone.wait("Add expense")
         phone.shoot(f"{name}-new")
         leave(phone)
     phone.shell("cmd uimode night no; settings put system font_scale 1.0", check=False)
@@ -617,14 +620,17 @@ def store(phone: Phone, apk: str) -> None:
         if phone.shows("Not now", exact=True):
             # It asks for a backup.
             phone.tap("Not now", exact=True)
+        # Past the card that says this is example data.
+        phone.lift("Total balance", 0.12)
         phone.shoot("store-overview")
         share(phone, "\n\n".join([
             payment("Chaldal", "1,250.00", "14,160.00", "CLM4X9K2PT"),
             f"Cash Out Tk 2,000.00 to 01912345678 successful. Fee Tk 37.00. Balance Tk 12,123.00. TrxID CLK5R1T7WC at {on(0, '08:41')}",
             f"BDT 3,200.00 debited from your A/C **4567 at DARAZ on {day(0):%d-%m-%Y}. Available Balance BDT 2,75,090.00.",
         ]))
-        phone.wait("Chaldal", seconds=40)
-        time.sleep(4)
+        phone.wait("All done", seconds=40)
+        phone.gone("3 transactions added", seconds=40)
+        time.sleep(1)
         phone.shoot("store-sms")
         leave(phone)
         tab(phone, "Activity")

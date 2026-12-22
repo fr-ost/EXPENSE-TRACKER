@@ -43,7 +43,7 @@ object Policy {
             "**What is kept:**",
             "- A message about money that has just come is kept until Hisab has read it, usually for less than a second.",
             "- A clear message becomes a transaction: the amount, the date, who it was with, a fee, and the balance the bank reports. The text of the message is kept as the transaction's note.",
-            "- A message Hisab isn't sure about waits on Import SMS, with its text, sender and time, until you add or skip it. At most the newest 500 wait.",
+            "- A message Hisab isn't sure about waits on Import SMS, with its text, sender and time, until you add or skip it. At most the newest 2,000 wait.",
             "- Of a message you skip, only a fingerprint is kept (a number worked out from its text), so that it isn't offered again.",
             "- Nothing is kept of a message that turns out to be about no transaction and no balance.",
             "- The senders you tell Hisab to ignore are remembered, and so is which bank or wallet a sender is, once you have added a message from it.",

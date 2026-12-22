@@ -626,6 +626,8 @@ class WelcomeTest : ScreenTest() {
         start(null)
         waitFor("This phone's storage damaged what Hisab had recorded. It kept a copy by itself yesterday at")
         shoot("welcome-1-damaged")
+        // The example would take the copies with it when it goes.
+        assertFalse(shows("Look around with example data"))
         tap("Restore that copy")
         waitFor("Restore this backup?")
         tap("Restore")

@@ -14,10 +14,11 @@ object CrashLog {
     private fun file(context: Context) = File(context.filesDir, "last-problem.txt")
 
     fun install(context: Context) {
-        val app = context.applicationContext
+        // Only the file is held on to: every test has an application of its own, and none of them would ever go.
+        val file = file(context)
         val before = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            runCatching { file(app).writeText(describe(error)) }
+            runCatching { file.writeText(describe(error)) }
             before?.uncaughtException(thread, error)
         }
     }

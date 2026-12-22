@@ -1,5 +1,8 @@
 package io.github.fr_ost.hisab.phone
 
+import android.content.Context
+import android.content.ContextWrapper
+import java.lang.ref.WeakReference
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -32,6 +35,24 @@ class CrashLogTest : PhoneTest() {
         assertSame("Android ends the app, as it does with any other", error, passedOn)
         CrashLog.clear(app)
         assertNull(CrashLog.last(app))
+    }
+
+    /** Hundreds of tests run in one process, each with its own Hisab: with all of them kept, it runs out of memory. */
+    @Test
+    fun theHandlerHoldsNothingButTheFile() {
+        val hisab = installed()
+        until("it to go") {
+            System.gc()
+            hisab.get() == null
+        }
+    }
+
+    private fun installed(): WeakReference<Context> {
+        val hisab = object : ContextWrapper(app) {
+            override fun getApplicationContext(): Context = this
+        }
+        CrashLog.install(hisab)
+        return WeakReference(hisab)
     }
 
     @Test

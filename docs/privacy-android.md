@@ -61,7 +61,7 @@ read at once only when you ask for that.
   with, a fee, and the balance the bank reports. The text of the message is
   kept as the transaction's note.
 - A message Hisab isn't sure about waits on Import SMS, with its text,
-  sender and time, until you add or skip it. At most the newest 500 wait.
+  sender and time, until you add or skip it. At most the newest 2,000 wait.
 - Of a message you skip, only a fingerprint is kept (a number worked out
   from its text), so that it isn't offered again.
 - Nothing is kept of a message that turns out to be about no transaction and

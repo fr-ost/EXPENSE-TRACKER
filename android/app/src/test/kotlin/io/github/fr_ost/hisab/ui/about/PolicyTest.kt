@@ -1,5 +1,7 @@
 package io.github.fr_ost.hisab.ui.about
 
+import io.github.fr_ost.hisab.data.Backups
+import io.github.fr_ost.hisab.data.Store
 import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -27,6 +29,14 @@ class PolicyTest {
     fun theDocumentSaysWhomToAsk() {
         val contact = document.readText().substringAfter("## Contact", "").substringBefore("*Last updated")
         assertTrue("Nobody to ask", contact.isNotBlank() && "Hisab is published by" in contact)
+    }
+
+    @Test
+    fun itsNumbersAreThoseOfTheApp() {
+        val text = Policy.SECTIONS.flatMap { it.lines }.joinToString(" ")
+        val waiting = Store.MAX_WAITING.toString().reversed().chunked(3).joinToString(",").reversed()
+        assertTrue("How many messages wait", "At most the newest $waiting wait." in text)
+        assertTrue("How many days' copies there are", "one for each of the last ${Backups.KEEP} days" in text && "The copies of the last ${Backups.KEEP} days" in text)
     }
 
     /** The words without their line breaks, and without the contact. */

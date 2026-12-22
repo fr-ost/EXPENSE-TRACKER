@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +37,7 @@ import io.github.fr_ost.hisab.ui.LocalNav
 import io.github.fr_ost.hisab.ui.Screen
 import io.github.fr_ost.hisab.ui.backup.BY_HAND
 import io.github.fr_ost.hisab.ui.backup.Made
+import io.github.fr_ost.hisab.ui.backup.asksAboutDamage
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.HButton
@@ -51,8 +51,6 @@ import io.github.fr_ost.hisab.ui.sms.SmsAccess
 import io.github.fr_ost.hisab.ui.sms.rememberSmsAccess
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import io.github.fr_ost.hisab.ui.welcome.isExample
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /** Something the person should know or decide, which is said at the top of the overview. */
 internal sealed interface Attention {
@@ -113,15 +111,10 @@ internal fun rememberAttention(changedAt: Long): AttentionState {
     val overdue by app.repository.overdue.collectAsStateWithLifecycle()
     val waiting by app.repository.waiting.collectAsStateWithLifecycle()
     val backup by app.backups.state.collectAsStateWithLifecycle()
-    val restoredAt by app.backups.restoredAt.collectAsStateWithLifecycle()
     val sms = rememberSmsAccess()
     val late by app.preferences.lateSms.flow.collectAsStateWithLifecycle()
 
-    var damaged by remember { mutableStateOf(false) }
-    // Looked up on the phone's disk; a restore puts it right.
-    LaunchedEffect(unreadable, restoredAt) {
-        damaged = withContext(Dispatchers.IO) { app.preferences.recall(DAMAGE_SEEN) == null && app.repository.wasDamaged() }
-    }
+    val damaged = asksAboutDamage()
     /** Something can be put off for two weeks: whether it is, and how. */
     @Composable
     fun putOff(key: String): Pair<Boolean, () -> Unit> {
@@ -143,10 +136,7 @@ internal fun rememberAttention(changedAt: Long): AttentionState {
             backup = if (backupPutOff || book.isExample) null else Attention.ofBackup(backup, Made.from(app.preferences.recall(BY_HAND))?.at, book.today, changedAt, book.live.transactions.size),
         ),
         sms,
-        dismissDamage = {
-            app.preferences.remember(DAMAGE_SEEN, "1")
-            damaged = false
-        },
+        dismissDamage = { app.backups.nothingIsMissing() },
         smsHelp = { helping = true },
         smsLater = {
             smsLater()
@@ -156,7 +146,6 @@ internal fun rememberAttention(changedAt: Long): AttentionState {
     )
 }
 
-private const val DAMAGE_SEEN = "overview.damageSeen"
 private const val SMS_LATER = "overview.smsLater"
 private const val BACKUP_LATER = "overview.backupLater"
 

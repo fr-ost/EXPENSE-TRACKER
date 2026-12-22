@@ -230,6 +230,19 @@ class Phone:
         self.shell(f"input swipe {x} {middle + half} {x} {middle - half} 350")
         time.sleep(0.7)
 
+    def lift(self, wanted: str, to: float) -> None:
+        """Scroll slowly, so that nothing flies on, until this is that part of the screen from the top."""
+        for _ in range(5):
+            apart = self.wait(wanted).box[1] - int(self.height * to)
+            if abs(apart) < self.height * 0.03:
+                return
+            # Android takes the first bit of a stroke for a tap that slipped.
+            step = max(-self.height // 2, min(self.height // 2, apart + (22 if apart > 0 else -22)))
+            x, y = self.width // 2, self.height * 3 // 4 if step > 0 else self.height // 4
+            self.shell(f"input swipe {x} {y} {x} {y - step} 1500")
+            time.sleep(0.8)
+        raise Problem(f"“{wanted}” doesn't come to its place")
+
     def drag(self, node: Node, part: float) -> None:
         """Pull something down (or up) by a part of the screen's height."""
         x, y = node.middle
@@ -398,15 +411,21 @@ class Phone:
             self.adb("uninstall", PACKAGE, check=False)
         self.adb("install", "-r", apk, timeout=240)
 
-    def open(self) -> None:
-        self.shell(f"am start -W -n {PACKAGE}/.MainActivity", timeout=90)
+    def open(self) -> int:
+        """Open Hisab. How long that took until it showed something, in milliseconds."""
+        said = self.shell(f"am start -W -n {PACKAGE}/.MainActivity", timeout=90)
         time.sleep(1)
+        took = re.search(r"TotalTime: (\d+)", said)
+        return int(took.group(1)) if took else 0
 
     def close(self) -> None:
         """Android takes the app's process away, as it does with one nobody has used for a while."""
         self.home()
-        self.shell(f"am kill {PACKAGE}")
-        time.sleep(1)
+        # Not while it is still on its way out of sight, or finishing something.
+        until = time.time() + 20
+        while self.running() and time.time() < until:
+            self.shell(f"am kill {PACKAGE}")
+            time.sleep(1)
 
     def running(self) -> bool:
         return bool(self.shell(f"pidof {PACKAGE}", check=False))

@@ -170,7 +170,7 @@ val DarkColors = HisabColors(
     chartMuted = Color(0xFF4A4A55),
 )
 
-/** The website's typeface. Bengali text falls back to the phone's own. */
+/** The website's typeface, its digits all of one width (tools/even-digits.py). Bengali text falls back to the phone's own. */
 val Geist = FontFamily(
     Font(R.font.geist_regular, FontWeight.Normal),
     Font(R.font.geist_medium, FontWeight.Medium),
@@ -184,7 +184,8 @@ private fun style(size: Int, line: Int, weight: FontWeight = FontWeight.Normal, 
     lineHeight = line.sp,
     fontWeight = weight,
     letterSpacing = spacing,
-    fontFeatureSettings = if (tabular) "tnum" else null,
+    // Between words the digits have widths of their own.
+    fontFeatureSettings = if (tabular) null else "pnum",
     platformStyle = PlatformTextStyle(includeFontPadding = false),
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
 )

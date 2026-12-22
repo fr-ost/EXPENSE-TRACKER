@@ -328,15 +328,17 @@ class BackupPageTest : ScreenTest() {
         soon("Not backed up yet")
         assertFalse(shows("once damaged"))
 
-        // After a restore it would be said again, should it happen again.
-        assertTrue(app.repository.wasDamaged())
+        // Should it happen again, it is said again.
+        File(app.getDatabasePath("hisab.db").path.replace("hisab.db", "hisab-damaged.db")).run { setLastModified(lastModified() + 60_000) }
+        recreate()
+        soon("once damaged")
         look(website)
         press("Replace everything")
         press("Replace everything")
         soon("Backup restored")
         press("Done")
         assertFalse(app.repository.wasDamaged())
-        rule.waitUntil(5_000) { rule.waitForIdle(); app.preferences.recall("backup.damageSettled") == null }
+        assertFalse(shows("once damaged"))
     }
 
     /** No room there: nothing that only looks like a backup stays behind, and a file from before is never deleted. */

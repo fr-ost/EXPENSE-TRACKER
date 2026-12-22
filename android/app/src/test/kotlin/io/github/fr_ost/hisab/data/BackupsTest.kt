@@ -44,7 +44,15 @@ class BackupsTest : PhoneTest() {
 
     private fun add(id: String) = app.repository.commit(listOf(entry(id)))
 
-    private fun save(force: Boolean = false): String? = runBlocking { backups.save(force) }
+    private fun save(again: Boolean = false, over: Boolean = false): String? = runBlocking { backups.save(again, over) }
+
+    private fun copy() = entries(copyText(backups.copies.value.single()))
+
+    /** The phone's storage damages the records, some days ago or just now. */
+    private fun damage(daysAgo: Int = 0) = app.getDatabasePath("hisab-damaged.db").run {
+        writeText("what is left")
+        setLastModified(System.currentTimeMillis() - daysAgo * DAY)
+    }
 
     /** The transactions in a backup, after checking that it is one, whole and right. */
     private fun entries(text: String): Set<String> {
@@ -78,7 +86,7 @@ class BackupsTest : PhoneTest() {
         val writes = documents.writes
         assertNull(save())
         assertEquals(writes, documents.writes)
-        save(force = true)
+        save(again = true)
         assertTrue(documents.writes > writes)
     }
 
@@ -269,7 +277,7 @@ class BackupsTest : PhoneTest() {
         assertEquals(another, documents.text(Backups.FILE_NAME))
 
         // "Try again" is the person's word for it.
-        assertNull(save(force = true))
+        assertNull(save(over = true))
         assertFalse(backups.state.value.held)
         assertEquals(first + "Tea", entries(documents.text(Backups.FILE_NAME)))
         add("Coffee")
@@ -332,7 +340,7 @@ class BackupsTest : PhoneTest() {
         assertTrue(backups.state.value.held)
         assertEquals(listOf(dated), documents.names())
         assertEquals(another, documents.text(dated))
-        assertNull(save(force = true))
+        assertNull(save(over = true))
         assertEquals(first, entries(documents.text(dated)))
     }
 
@@ -404,47 +412,89 @@ class BackupsTest : PhoneTest() {
         assertTrue(documents.names().any { name -> "Coffee" in entries(documents.text(name)) })
     }
 
+    // ---- After the phone's storage damaged the records ---------------------------------
+
     @Test
     fun theDamagedLedgerIsBackedUpOnceThePersonSaysSo() {
         begin()
         chooseFile()
-        app.getDatabasePath("hisab-damaged.db").writeText("what is left")
+        damage()
         add("Tea")
         assertNotNull(save())
-        assertNull(save(force = true))
-        // From then on by itself again.
+        // Asking for a new one is no yes to losing that one.
+        assertNotNull(save(again = true))
+        assertEquals(first, entries(documents.text(Backups.FILE_NAME)))
+        assertTrue(backups.state.value.held)
+
+        assertNull(save(over = true))
+        assertFalse(backups.state.value.held)
+        // From then on by itself again, but the copy here from before the damage is still there.
         add("Coffee")
         assertNull(save())
         assertEquals(first + "Tea" + "Coffee", entries(documents.text(Backups.FILE_NAME)))
+        assertEquals(first, copy())
+        assertTrue(backups.asksAboutDamage())
     }
 
     @Test
-    fun whatThePersonSaysIsWholeIsKeptAlsoBeforeThereIsAPlace() {
+    fun nothingIsMissingSettlesItForTheCopiesAndTheBackup() {
         begin()
-        assertNull(save())
-        app.getDatabasePath("hisab-damaged.db").writeText("what is left")
-        add("Tea")
-        assertNull(save())
-        assertEquals("The copy from before the damage stays", first, entries(copyText(backups.copies.value.single())))
-        assertNull(save(force = true))
-        add("Coffee")
-        assertNull(save())
-        assertEquals(first + "Tea" + "Coffee", entries(copyText(backups.copies.value.single())))
-        // A new place has no backup from before the damage: nothing is asked about it.
         chooseFile()
-        assertNull(backups.state.value.problem)
-        assertEquals(first + "Tea" + "Coffee", entries(documents.text(Backups.FILE_NAME)))
-    }
-
-    @Test
-    fun aPlaceChosenAfterTheDamageIsWrittenAtOnce() {
-        begin()
-        app.getDatabasePath("hisab-damaged.db").writeText("what is left")
+        damage(daysAgo = 3)
         add("Tea")
-        chooseFile()
+        assertNotNull(save())
+        assertTrue(backups.asksAboutDamage())
+        runBlocking { backups.nothingIsMissing().join() }
+        assertFalse(backups.asksAboutDamage())
         assertNull(backups.state.value.problem)
         assertEquals(first + "Tea", entries(documents.text(Backups.FILE_NAME)))
-        // But not over what was lost here.
+        assertEquals(first + "Tea", copy())
+
+        // Also after Hisab was closed; until it happens again.
+        add("Coffee")
+        val later = Backups(app, app.repository)
+        assertFalse(later.asksAboutDamage())
+        assertNull(runBlocking { later.save() })
+        assertEquals(first + "Tea" + "Coffee", entries(documents.text(Backups.FILE_NAME)))
+        damage()
+        assertTrue(later.asksAboutDamage())
+        app.repository.commit(listOf(entry("Bread")))
+        assertNotNull(runBlocking { later.save() })
+        assertEquals(first + "Tea" + "Coffee", entries(documents.text(Backups.FILE_NAME)))
+        assertEquals(first + "Tea" + "Coffee", entries(copyText(later.copies.value.single())))
+    }
+
+    @Test
+    fun withoutAPlaceTheCopyFromBeforeTheDamageStays() {
+        begin()
+        assertNull(save())
+        damage()
+        add("Tea")
+        assertNull(save(again = true))
+        assertEquals(first, copy())
+        runBlocking { backups.nothingIsMissing().join() }
+        add("Coffee")
+        assertNull(save())
+        assertEquals(first + "Tea" + "Coffee", copy())
+    }
+
+    @Test
+    fun aPlaceChosenAfterTheDamageFollowsWhatIsHereNow() {
+        begin()
+        assertNull(save())
+        damage()
+        add("Tea")
+        chooseFile()
+        assertNull(backups.state.value.problem)
+        add("Coffee")
+        assertNull(save())
+        assertNull(save(again = true))
+        assertEquals(first + "Tea" + "Coffee", entries(documents.text(Backups.FILE_NAME)))
+        // Nobody has said that nothing is missing, so the copy from before it stays.
+        assertEquals(first, copy())
+        assertTrue(backups.asksAboutDamage())
+
+        // What was lost here is not lost there.
         documents.put("old.json", anotherBackup())
         chooseFile("old.json")
         assertTrue(backups.state.value.held)

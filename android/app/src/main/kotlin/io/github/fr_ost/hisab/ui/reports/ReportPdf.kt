@@ -28,7 +28,9 @@ import java.io.File
  * A report on paper: the page's figures in the page's order, on A4 (in
  * points). Everything is placed first and drawn afterwards, on whatever
  * canvas is handed in, a PDF's or in a test a picture's. Letters Geist
- * doesn't have (৳ and Bengali names) come from the phone's own fonts.
+ * doesn't have (৳ and Bengali names) come from the phone's own fonts. No font
+ * features here: what they put in a digit's place has no character of its own,
+ * and Android would leave it out of the PDF's text.
  */
 class ReportPdf(context: Context, private val book: Book, private val view: ReportView) {
     private val report = view.report
@@ -82,8 +84,6 @@ class ReportPdf(context: Context, private val book: Book, private val view: Repo
         this.color = color
         textAlign = if (end) Paint.Align.RIGHT else Paint.Align.LEFT
         letterSpacing = spacing
-        // Digits of one width, so the columns line up.
-        fontFeatureSettings = "tnum"
     }
 
     private fun line(color: Int, width: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; strokeWidth = width; style = Paint.Style.STROKE }

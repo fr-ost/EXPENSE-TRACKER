@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.PointF
 import android.graphics.RectF
 import androidx.test.core.app.ApplicationProvider
+import io.github.fr_ost.hisab.R
 import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.Demo
 import io.github.fr_ost.hisab.core.LedgerData
@@ -16,6 +17,7 @@ import io.github.fr_ost.hisab.data.Book
 import java.io.File
 import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -64,6 +66,7 @@ class ReportPdfTest {
         }
 
         private fun remember(text: String, x: Float, y: Float, paint: Paint) {
+            assertNull("What a font feature puts in a letter's place is missing from the PDF's text", paint.fontFeatureSettings)
             val width = paint.measureText(text)
             val left = when (paint.textAlign) {
                 Paint.Align.RIGHT -> x - width
@@ -97,6 +100,17 @@ class ReportPdfTest {
                 val b = page.words[j]
                 assertTrue("\"${a.text}\" and \"${b.text}\" overlap on page ${index + 1}", !RectF.intersects(a.box, b.box))
             }
+        }
+    }
+
+    /** An amount's digits line up without a font feature (tools/even-digits.py made the fonts so), and between words "1" stays narrow. */
+    @Test
+    fun theDigitsAreOfOneWidth() {
+        for (font in listOf(R.font.geist_regular, R.font.geist_medium, R.font.geist_semibold, R.font.geist_bold)) {
+            val pen = Paint().apply { typeface = ApplicationProvider.getApplicationContext<Context>().resources.getFont(font); textSize = 100f }
+            assertEquals("0123456789".map { pen.measureText("$it") }.toString(), 1, "0123456789".map { pen.measureText("$it") }.distinct().size)
+            pen.fontFeatureSettings = "pnum"
+            assertTrue(pen.measureText("1") < pen.measureText("8") * 0.8f)
         }
     }
 

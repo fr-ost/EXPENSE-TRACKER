@@ -68,7 +68,7 @@ class Backups(context: Context, private val repository: Repository) {
         /** Why the last one couldn't be written. */
         val problem: String? = null,
         val saving: Boolean = false,
-        /** Hisab doesn't write over the backup that is there by itself (`problem` says why): only `save(force = true)` does. */
+        /** Hisab doesn't write over the backup that is there by itself (`problem` says why): only `save(over = true)` does. */
         val held: Boolean = false,
     )
 
@@ -102,7 +102,7 @@ class Backups(context: Context, private val repository: Repository) {
             before
         }
         if (before != null && before.uri != uri.toString()) release(before.uri)
-        save(force = over)
+        save(over = over)
     }
 
     /** Stop keeping a backup there. The files already written stay. */
@@ -157,34 +157,35 @@ class Backups(context: Context, private val repository: Repository) {
     }
 
     /**
-     * Write the backup now if anything changed since the last one (always
-     * with `force`), and the day's copy on this phone; returns what went wrong.
+     * Write the backup now if anything changed since the last one (with
+     * `again` also if nothing has), and the day's copy on this phone; returns
+     * what went wrong. A backup that must not be lost (`State.held`) is
+     * written over only with `over`: the person's own yes.
      */
-    suspend fun save(force: Boolean = false): String? {
+    suspend fun save(again: Boolean = false, over: Boolean = false): String? {
         if (!repository.ready()) return NO_RECORDS
-        return writing.withLock { write(repository.loaded(), force) }
+        return writing.withLock { write(repository.loaded(), again || over, over) }
     }
 
-    private fun write(data: LedgerData, force: Boolean): String? {
+    private fun write(data: LedgerData, again: Boolean, over: Boolean): String? {
         // A name and the starter categories are nothing to keep yet, and never replace a file that holds more.
         if (!hasAnything(data)) return null
         val place = status.value.place
         val digest = digestOf(data)
-        val loss = loss()
-        // Records are missing here that the copies and the backup of before still have. (In a place just chosen `other` looks for those.)
-        val spare = loss != null && !force && loss != prefs.getString("accepted", null)
-        if (spare && place != null && prefs.getBoolean("ours", false)) return fail(place, lossSaid(), held = true)
-        if (!spare) keepCopy(data, digest)
-        if (place == null) {
-            if (force && loss != null) prefs.edit { putString("accepted", loss) }
-            return null
-        }
+        // Records are missing here that the copies from before still have: those stay as they are until the person says that nothing is.
+        val loss = loss()?.takeIf { it != accepted.value }
+        if (loss == null) keepCopy(data, digest)
+        if (place == null) return null
         return try {
-            if (!force && status.value.problem == null && digest == prefs.getString("digest", null) && isStillThere(place)) {
+            if (!again && status.value.problem == null && digest == prefs.getString("digest", null) && isStillThere(place)) {
                 cancelIfSaved(data)
                 return null
             }
-            if (!force && !prefs.getBoolean("ours", false)) other(place, data)?.let { return fail(place, it, held = true) }
+            if (!over) {
+                // The backup there is from before the loss, unless it was written since. In a place just chosen there may be another one.
+                if (!prefs.getBoolean("ours", false)) other(place, data)?.let { return fail(place, it, held = true) }
+                else if (loss != null && loss != prefs.getString("without", null)) return fail(place, lossSaid(), held = true)
+            }
             synchronized(lock) {
                 if (!isStill(place)) return null
                 // Taken back once it is whole: should Hisab be stopped half way, it is written again.
@@ -200,7 +201,7 @@ class Backups(context: Context, private val repository: Repository) {
                     putLong("savedAt", System.currentTimeMillis())
                     putString("digest", digest)
                     putBoolean("ours", true)
-                    if (loss == null) remove("accepted") else putString("accepted", loss)
+                    if (loss == null) remove("without") else putString("without", loss)
                     listOf("problem", "held", "tries").forEach(::remove)
                 }
                 status.value = read()
@@ -242,6 +243,23 @@ class Backups(context: Context, private val repository: Repository) {
         val damaged = repository.damagedAt()
         val unreadable = repository.unreadable.value
         return if (damaged == null && unreadable == 0) null else "$damaged/$unreadable"
+    }
+
+    private val settled = MutableStateFlow(prefs.getString("accepted", null))
+
+    /** The loss the person has said is none (`nothingIsMissing`). */
+    val accepted: StateFlow<String?> = settled.asStateFlow()
+
+    /** The phone's storage damaged the records once, and nobody has said yet whether anything is missing. */
+    fun asksAboutDamage(): Boolean = repository.damagedAt().let { it != null && accepted.value?.substringBefore('/') != "$it" }
+
+    /** The person's word after a damage: from here on the copies and the backup follow what is here now. */
+    fun nothingIsMissing(): Job = scope.launch {
+        loss()?.let {
+            prefs.edit { putString("accepted", it) }
+            settled.value = it
+        }
+        save()
     }
 
     private fun lossSaid(): String = repository.unreadable.value.let { count ->
@@ -468,7 +486,8 @@ class Backups(context: Context, private val repository: Repository) {
 
     companion object {
         private const val JOB = 7
-        private const val KEEP = 10
+        /** The days whose copies stay on the phone, and whose files stay in a folder. The privacy policy names the number. */
+        internal const val KEEP = 10
         private const val LOOK_AFTER = 12 * 3_600_000L
         /** How often the job comes back after a failure (it waits longer each time); after that Hisab tries when it is opened. */
         private const val MAX_TRIES = 5
@@ -478,7 +497,7 @@ class Backups(context: Context, private val repository: Repository) {
         private const val NO_FOLDER = "The folder can't be found. If it is on a memory card, put that back in the phone, or choose another place."
         private const val NO_ROOM = "There is no room on this phone to keep a copy of what is here now."
         /** Everything remembered about the place, apart from the copies. */
-        private val PLACE = listOf("uri", "name", "folder", "savedAt", "problem", "held", "digest", "ours", "accepted", "tries")
+        private val PLACE = listOf("uri", "name", "folder", "savedAt", "problem", "held", "digest", "ours", "without", "tries")
         /** Hisab's own files, also as a storage app names a second one ("… (1).json", ".json (1)"). */
         private val DATED = Regex("""hisab-backup-(\d{4}-\d{2}-\d{2})(?:\.new)?(?: ?\(\d+\))?\.json(?: ?\(\d+\))?""")
         private val COPY = Regex("""copy-(\d{4}-\d{2}-\d{2})\.json\.gz""")

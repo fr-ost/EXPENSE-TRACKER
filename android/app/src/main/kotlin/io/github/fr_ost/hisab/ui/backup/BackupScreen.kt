@@ -78,15 +78,7 @@ fun BackupScreen() {
     val copies by app.backups.copies.collectAsStateWithLifecycle()
     val restoredAt by app.backups.restoredAt.collectAsStateWithLifecycle()
     val unreadable by app.repository.unreadable.collectAsStateWithLifecycle()
-    // A restore puts it right, and what was said about it goes too. Null until it is known.
-    val damaged by produceState<Boolean?>(null, unreadable, restoredAt) { value = withContext(Dispatchers.IO) { app.repository.wasDamaged() } }
-    var settled by remember { mutableStateOf(app.preferences.recall(SETTLED) != null) }
-    LaunchedEffect(damaged) {
-        if (damaged == false && settled) {
-            settled = false
-            app.preferences.remember(SETTLED, null)
-        }
-    }
+    val damaged = asksAboutDamage()
 
     var restoring by rememberSaveable { mutableStateOf<String?>(null) }
     var changing by rememberSaveable { mutableStateOf(false) }
@@ -135,10 +127,10 @@ fun BackupScreen() {
         scope.launch { backupIn(app, there).let { if (it != null) restoring = sourceOf(it) else chooseBackup() } }
     }
 
-    fun write() {
+    fun write(over: Boolean) {
         app.scope.launch(Dispatchers.Main) {
             val began = System.currentTimeMillis()
-            val problem = withContext(Dispatchers.IO) { app.backups.save(force = true) }
+            val problem = withContext(Dispatchers.IO) { app.backups.save(again = true, over = over) }
             when {
                 problem != null -> notices.problem("The backup couldn't be saved.", problem)
                 (app.backups.state.value.savedAt ?: 0) >= began -> notices.show("Backup saved")
@@ -149,7 +141,7 @@ fun BackupScreen() {
     }
 
     /** What must not be written over by itself is written over only after a yes. */
-    val saveNow = { if (state.held) over = true else write() }
+    val saveNow = { if (state.held) over = true else write(over = false) }
 
     // A place just chosen, or none any more: how things stand now is said at the top.
     val list = rememberLazyListState()
@@ -161,18 +153,13 @@ fun BackupScreen() {
 
     Page("Backup and restore", list = list) {
         item(key = "state") { Standing(state, byHand, unreadable, checked, onSave = saveNow, onChange = { changing = true }, onPick = chooseBackup, onLook = ::look) }
-        if (damaged == true && !settled && unreadable == 0 && !state.held) {
+        if (damaged && unreadable == 0 && !state.held) {
             item(key = "damaged") {
                 Note(
                     "This phone's storage once damaged what Hisab had recorded, and it had to begin afresh. If something is missing, restore a backup or a copy from before that.",
                     NoteTone.WARNING, Lucide.TriangleAlert,
                     action = {
-                        HButton("Nothing is missing", {
-                            settled = true
-                            app.preferences.remember(SETTLED, "1")
-                            // From here on what is recorded now is what is kept.
-                            app.scope.launch(Dispatchers.IO) { app.backups.save(force = true) }
-                        }, kind = ButtonKind.SECONDARY, compact = true)
+                        HButton("Nothing is missing", app.backups::nothingIsMissing, kind = ButtonKind.SECONDARY, compact = true)
                     },
                 )
             }
@@ -225,7 +212,7 @@ fun BackupScreen() {
             text = "What is here now is saved: ${Words.count(book.live.transactions.size, "transaction")} in ${Words.count(book.live.accounts.size, "account")}. " +
                 if (place.isFolder) "The files that are in ${place.called} go one by one, as those of newer days take their place." else "What is in ${place.called} now is gone.",
             confirm = "Write over it",
-            onConfirm = { over = false; write() },
+            onConfirm = { over = false; write(over = true) },
             onDismiss = { over = false },
         )
     }
@@ -240,8 +227,17 @@ fun BackupScreen() {
     }
 }
 
-/** Remembered once the person has said that nothing is missing after the phone's storage damaged the records. */
-private const val SETTLED = "backup.damageSettled"
+/** Whether to ask what is missing, after the phone's storage damaged the records: until the person says that nothing is, or restores a backup. */
+@Composable
+internal fun asksAboutDamage(): Boolean {
+    val app = LocalApp.current
+    val unreadable by app.repository.unreadable.collectAsStateWithLifecycle()
+    val restoredAt by app.backups.restoredAt.collectAsStateWithLifecycle()
+    val accepted by app.backups.accepted.collectAsStateWithLifecycle()
+    // Looked up on the phone's disk.
+    val asks by produceState(false, unreadable, restoredAt, accepted) { value = withContext(Dispatchers.IO) { app.backups.asksAboutDamage() } }
+    return asks
+}
 
 /** Buttons side by side, or below each other when they need the room. */
 @OptIn(ExperimentalLayoutApi::class)
