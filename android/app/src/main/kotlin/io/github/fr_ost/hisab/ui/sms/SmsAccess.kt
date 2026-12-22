@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -21,6 +22,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.fr_ost.hisab.HisabApplication
@@ -42,7 +45,6 @@ import io.github.fr_ost.hisab.ui.kit.TextLink
 import io.github.fr_ost.hisab.ui.openAppSettings
 import io.github.fr_ost.hisab.ui.rememberAccess
 import io.github.fr_ost.hisab.ui.theme.Hisab
-import kotlinx.coroutines.launch
 
 /** Reading the phone's bank and wallet SMS: whether it is on, and turning it on, which always explains itself first. */
 @Stable
@@ -94,33 +96,28 @@ class SmsAccess internal constructor(private val app: HisabApplication, private 
         wanted = null
         refused = null
         if (what == "on") {
-            // From now on; what came earlier is read only when asked for.
-            app.preferences.smsReadUntil = System.currentTimeMillis()
-            app.preferences.readsSms.value = true
+            SmsReading.turnOn(app)
             notices.show("Bank and wallet SMS are now read as they arrive.")
         } else {
-            app.scope.launch {
-                try {
-                    notices.show(describe(SmsReading.readRecent(app)), action = null)
-                } catch (e: Exception) {
-                    notices.problem("The messages couldn't be read.", e.message)
-                }
-            }
+            SmsReading.askRecent(app)
         }
     }
 
-    private fun describe(summary: SmsReading.Summary): String = when {
-        summary.read == 0 -> "No bank or wallet SMS in the last ${SmsReading.RECENT_DAYS} days."
-        else -> listOfNotNull(
-            "Read ${Words.count(summary.read, "message", "messages")}",
-            "${summary.added} added".takeIf { summary.added > 0 },
-            Words.count(summary.balances, "balance", "balances").plus(" updated").takeIf { summary.balances > 0 },
-            "${summary.existing} already added".takeIf { summary.existing > 0 },
-            "${summary.waiting} to check".takeIf { summary.waiting > 0 },
-        ).joinToString(" · ")
-    }
-
     internal companion object {
+        /** What came of the last 30 days. */
+        fun say(outcome: Result<SmsReading.Summary>, notices: Notices) = outcome.fold({ notices.show(describe(it)) }) { notices.problem("The messages couldn't be read.", it.message) }
+
+        private fun describe(summary: SmsReading.Summary): String = when {
+            summary.read == 0 -> "No bank or wallet SMS in the last ${SmsReading.RECENT_DAYS} days."
+            else -> listOfNotNull(
+                "Read ${Words.count(summary.read, "message", "messages")}",
+                "${summary.added} added".takeIf { summary.added > 0 },
+                Words.count(summary.balances, "balance", "balances").plus(" updated").takeIf { summary.balances > 0 },
+                "${summary.existing} already added".takeIf { summary.existing > 0 },
+                "${summary.waiting} to check".takeIf { summary.waiting > 0 },
+            ).joinToString(" · ")
+        }
+
         /** Remembered once the person has read what Hisab reads and agreed. */
         const val AGREED = "sms.agreed"
         val PERMISSIONS = listOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS)
@@ -139,8 +136,10 @@ fun rememberSmsAccess(onAllowed: () -> Unit = {}): SmsAccess {
     val notices = LocalNotices.current
     val done by rememberUpdatedState(onAllowed)
     val reads by app.preferences.readsSms.flow.collectAsStateWithLifecycle()
-    // Kept while Android's own question or its settings are in front.
+    // Kept while Android's own question or its settings are in front, and when the phone is turned with one of the dialogs below open.
     var pending by rememberSaveable { mutableStateOf<String?>(null) }
+    var explaining by rememberSaveable { mutableStateOf(false) }
+    var refused by rememberSaveable { mutableStateOf<Answer?>(null) }
     lateinit var sms: SmsAccess
     val access = rememberAccess(
         SmsAccess.PERMISSIONS,
@@ -151,9 +150,19 @@ fun rememberSmsAccess(onAllowed: () -> Unit = {}): SmsAccess {
         sms.answered(it)
         if (it == Answer.ALLOWED) done()
     }
-    sms = remember(access) { SmsAccess(app, access, notices).also { it.wanted = pending } }
+    sms = remember(access) {
+        SmsAccess(app, access, notices).also {
+            it.wanted = pending
+            it.explaining = explaining
+            it.refused = refused
+        }
+    }
     sms.reads = reads
-    LaunchedEffect(sms.wanted) { pending = sms.wanted }
+    LaunchedEffect(sms.wanted, sms.explaining, sms.refused) {
+        pending = sms.wanted
+        explaining = sms.explaining
+        refused = sms.refused
+    }
     // Allowed in Android's settings meanwhile.
     LaunchedEffect(access.allowed) {
         if (access.allowed && sms.refused != null) {
@@ -201,7 +210,7 @@ fun SmsDisclosure(onAgree: () -> Unit, onDecline: () -> Unit) {
     var policy by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDecline,
-        title = { Text("Read bank and wallet SMS?", style = Hisab.type.heading, color = c.text) },
+        title = { Text("Read bank and wallet SMS?", style = Hisab.type.heading, color = c.text, modifier = Modifier.semantics { heading() }) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
@@ -211,7 +220,7 @@ fun SmsDisclosure(onAgree: () -> Unit, onDecline: () -> Unit) {
                 for (line in listOf(
                     "It checks the sender and text of each SMS on this phone. Only bank and wallet messages about money are used; messages from people and verification codes are ignored and not kept.",
                     "The text of a message it uses is saved with that entry. A message it can't add by itself waits in Hisab for you.",
-                    "When you open Hisab, it also reads what arrived while it couldn't run. If you ask, it reads the last 30 days of your inbox.",
+                    "When you open Hisab, it also reads what arrived while it couldn't run or wasn't allowed to read. If you ask, it reads the last 30 days of your inbox.",
                     "Everything stays on this phone: nothing is sent to the developer or anyone else. You can turn this off at any time.",
                 )) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -219,7 +228,7 @@ fun SmsDisclosure(onAgree: () -> Unit, onDecline: () -> Unit) {
                         Text(line, style = Hisab.type.body, color = c.textSecondary, modifier = Modifier.weight(1f))
                     }
                 }
-                TextLink("Privacy policy", { policy = true }, Modifier.padding(top = 2.dp))
+                TextLink("Privacy policy", { policy = true }, Modifier.padding(top = 2.dp).offset(x = (-4).dp))
             }
         },
         confirmButton = { HButton("Agree", onAgree, compact = true) },

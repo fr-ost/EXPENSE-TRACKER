@@ -9,13 +9,16 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.view.WindowManager
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.core.view.WindowCompat
 import io.github.fr_ost.hisab.MainActivity
 import io.github.fr_ost.hisab.R
 import io.github.fr_ost.hisab.ui.theme.ThemeChoice
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
@@ -29,8 +32,16 @@ import org.robolectric.util.ReflectionHelpers
 
 /** Hisab's one window: what it was asked to open, how it is dressed, and what the recent apps show of it. */
 class WindowTest : PhoneTest() {
+    /** Without it the pages of a closed window go on for as long as there are tests, and hold on to all that those show. */
+    @get:Rule val pages = createEmptyComposeRule()
+    private val windows = mutableListOf<ActivityController<MainActivity>>()
+
+    @After
+    fun closeThemAll() = windows.forEach { it.close() }
+
     private fun open(intent: Intent = MainActivity.intent(app, null), state: Bundle? = null): ActivityController<MainActivity> {
         val window = Robolectric.buildActivity(MainActivity::class.java, intent)
+        windows += window
         if (state == null) window.setup() else window.create(state).start().restoreInstanceState(state).resume().visible()
         shadowOf(Looper.getMainLooper()).idle()
         return window

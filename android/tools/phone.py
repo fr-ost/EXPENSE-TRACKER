@@ -230,6 +230,12 @@ class Phone:
         self.shell(f"input swipe {x} {middle + half} {x} {middle - half} 350")
         time.sleep(0.7)
 
+    def swipe_aside(self) -> None:
+        """To the next page of the home screen, or of the quick settings."""
+        y = self.height * 7 // 20
+        self.shell(f"input swipe {self.width * 17 // 20} {y} {self.width * 3 // 20} {y} 250")
+        time.sleep(1.2)
+
     def lift(self, wanted: str, to: float) -> None:
         """Scroll slowly, so that nothing flies on, until this is that part of the screen from the top."""
         for _ in range(5):
@@ -323,6 +329,16 @@ class Phone:
             time.sleep(1.5)
             self.adb("wait-for-device")
 
+    def set_clock(self, to: float) -> str:
+        """The phone's clock put forward or back, as root. What it says then."""
+        self.shell("settings put global auto_time 0")
+        self.shell(f"cmd alarm set-time {int(to * 1000)}", check=False)
+        if abs(int(self.shell("date +%s")) - to) > 60:
+            self.shell(f"date @{int(to)}", check=False)
+        if abs(int(self.shell("date +%s")) - to) > 60:
+            raise Problem(f"The phone's clock can't be set. It says {self.shell('date')}")
+        return self.shell("date")
+
     def do_job(self, number: int) -> str:
         """Android does this job of Hisab's now, instead of when it suits the phone. What it says to that."""
         return self.shell(f"cmd jobscheduler run -f {PACKAGE} {number} 2>&1", check=False)
@@ -362,6 +378,20 @@ class Phone:
         """Android asks for a permission: allow it."""
         self.wait("id:permission_allow_button", "id:permission_allow_foreground_only_button", seconds=seconds)
         self.tap("id:permission_allow_button", "id:permission_allow_foreground_only_button")
+
+    def agree(self, seconds: float = 20) -> None:
+        """The home screen asks whether it should: yes, the last of its buttons."""
+        until = time.time() + seconds
+        while True:
+            buttons = [node for node in self.nodes() if node.kind == "Button" and node.enabled and node.app != PACKAGE]
+            if buttons:
+                lowest = max(node.middle[1] for node in buttons)
+                self.tap_at(*max((node for node in buttons if node.middle[1] > lowest - 20), key=lambda node: node.middle[0]).middle)
+                time.sleep(1.5)
+                return
+            if time.time() > until:
+                raise Problem(f"Nothing was asked. There is: {self.words()}")
+            time.sleep(0.5)
 
     def files_open(self, seconds: float = 30) -> None:
         """Until Android's app for files is on the screen."""

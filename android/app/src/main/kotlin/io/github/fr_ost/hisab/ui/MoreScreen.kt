@@ -14,6 +14,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.fr_ost.hisab.AppLock
 import io.github.fr_ost.hisab.BuildConfig
 import io.github.fr_ost.hisab.core.Words
+import io.github.fr_ost.hisab.ui.backup.BY_HAND
+import io.github.fr_ost.hisab.ui.backup.Made
+import io.github.fr_ost.hisab.ui.backup.moment
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.GroupTitle
 import io.github.fr_ost.hisab.ui.kit.ListCard
@@ -31,6 +34,8 @@ fun MoreScreen() {
     val readsSms by app.preferences.readsSms.flow.collectAsStateWithLifecycle()
     val lock by app.lock.methods.collectAsStateWithLifecycle()
     val backup by app.backups.state.collectAsStateWithLifecycle()
+    // Saved or sent once, by hand: a copy too, though nothing keeps it up to date.
+    val byHand = Made.from(app.preferences.recall(BY_HAND))
 
     Page("More", gap = 18.dp) {
         item {
@@ -41,7 +46,7 @@ fun MoreScreen() {
                     badge = waiting.size.takeIf { it > 0 }?.let { "$it waiting" },
                 )
                 NavRow("Budgets", Lucide.Gauge, { nav.open(Screen.Budgets()) }, subtitle = "A monthly limit for Personal and for Family")
-                NavRow("Recurring", Lucide.Repeat, { nav.open(Screen.Recurring) }, subtitle = book.live.recurring.count { it.isActive }.takeIf { it > 0 }?.let { "$it active" } ?: "Rent, bills, salary — added when they fall due")
+                NavRow("Recurring", Lucide.Repeat, { nav.open(Screen.Recurring) }, subtitle = book.live.recurring.count { it.isActive && it.nextOccurrence != null }.takeIf { it > 0 }?.let { "$it active" } ?: "Rent, bills, salary — added when they fall due")
                 NavRow("Reports", Lucide.ChartColumn, { nav.open(Screen.Reports()) }, subtitle = "A month or a year in detail; PDF, Excel, CSV")
             }
         }
@@ -51,7 +56,7 @@ fun MoreScreen() {
                 NavRow("Exchange rates", Lucide.Coins, { nav.open(Screen.Rates) }, subtitle = "What other currencies are worth in ${book.base}")
                 NavRow(
                     "Backup and restore", Lucide.HardDrive, { nav.open(Screen.Backup) },
-                    subtitle = backup.place?.let { "Kept in ${it.name}" } ?: "Everything is only on this phone so far",
+                    subtitle = backup.place?.let { "Kept in ${it.name}" } ?: byHand?.let { "Backed up by hand: ${moment(it.at, book.today)}" } ?: "Everything is only on this phone so far",
                     badge = "Problem".takeIf { backup.problem != null }, badgeTone = NoteTone.WARNING,
                 )
             }

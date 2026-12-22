@@ -129,7 +129,7 @@ fun EntryFields(
             AmountField(draft.amount, { onChange(draft.copy(amount = it)) }, book.account(draft.accountId)?.currency ?: book.base, draft.type, problems["amount"])
         }
         if (!transfer) CategoryPart(form, if (draft.type == EntryType.INCOME) "Source" else "Category")
-        AccountsPart(form)
+        AccountsPart(form, existing)
         DatePart(form, use)
         if (use == EntryUse.ENTRY) BalancePart(form, existing)
         if (draft.type == EntryType.EXPENSE) ScopePart(form)
@@ -258,7 +258,7 @@ internal fun EntryDraft.needsAnotherAccount(book: Book): Boolean =
     type == EntryType.TRANSFER && book.accounts.count { it.isActive || it.id == accountId || it.id == toAccountId } < 2
 
 @Composable
-private fun AccountsPart(form: Form) {
+private fun AccountsPart(form: Form, existing: Transaction?) {
     val book = LocalBook.current
     val nav = LocalNav.current
     val draft = form.draft
@@ -285,9 +285,11 @@ private fun AccountsPart(form: Form) {
     }
     if (draft.needsToAmount(book.live)) ReceivedPart(form)
 
+    // The ones it was on, inactive since: it may go back there.
+    val kept = setOfNotNull(existing?.accountId, existing?.toAccountId)
     when (picking) {
-        "from" -> AccountPicker(draft.accountId, { form.onChange(draft.withAccount(it)) }, { picking = null }, title = if (transfer) "From account" else label, onNew = { nav.open(Sheet.NewAccount(resultKey = fromKey)) })
-        "to" -> AccountPicker(draft.toAccountId, { form.onChange(draft.withToAccount(it)) }, { picking = null }, title = "To account", onNew = { nav.open(Sheet.NewAccount(resultKey = toKey)) })
+        "from" -> AccountPicker(draft.accountId, { form.onChange(draft.withAccount(it)) }, { picking = null }, title = if (transfer) "From account" else label, onNew = { nav.open(Sheet.NewAccount(resultKey = fromKey)) }, kept = kept)
+        "to" -> AccountPicker(draft.toAccountId, { form.onChange(draft.withToAccount(it)) }, { picking = null }, title = "To account", onNew = { nav.open(Sheet.NewAccount(resultKey = toKey)) }, kept = kept)
     }
     OnMade(fromKey, { book.account(it) != null }) { form.onChange(draft.withAccount(it)) }
     OnMade(toKey, { book.account(it) != null }) { form.onChange(draft.withToAccount(it)) }
@@ -373,7 +375,7 @@ private fun BalancePart(form: Form, existing: Transaction?) {
     val draft = form.draft
     val accounts = listOfNotNull(book.account(draft.accountId), book.account(draft.toAccountId).takeIf { draft.type == EntryType.TRANSFER })
     // One recorded without a time keeps the moment it was recorded, as long as its date stays.
-    val time = draft.time ?: existing?.takeIf { it.date == draft.date && it.time == null }?.loggedTime?.take(5)
+    val time = draft.time ?: existing?.takeIf { it.date == draft.date && it.time == null }?.loggedTime
     val settled = if (!draft.affectsBalance) emptyList() else accounts.mapNotNull { account ->
         KnownBalance.latest(account, book.summary(account.id)?.lastUpdate).takeIf { it.includes(draft.date, time, book.today) }?.let { account to it }
     }
@@ -406,7 +408,7 @@ private fun ScopePart(form: Form) {
     val draft = form.draft
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Spent for", style = Hisab.type.label, color = Hisab.colors.text)
-        Segmented(ExpenseScope.entries, draft.scope, Words::scope, { form.choose(draft.copy(scope = it)) }, mark = { ColorDot(scopeColor(it), size = 7.dp) })
+        Segmented(ExpenseScope.entries, draft.scope, Words::scope, { form.choose(draft.withScope(it)) }, mark = { ColorDot(scopeColor(it), size = 7.dp) })
     }
 }
 
@@ -431,7 +433,7 @@ private fun CountedPart(form: Form) {
 
 // ---- Words -----------------------------------------------------------------------------------
 
-/** What it was for. Typed before, a tap fills in the rest of it: category, account, and who it was for. */
+/** What it was for. Typed before, a tap fills in the rest of it: category, account, and who it was for, unless chosen already. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DescriptionPart(form: Form, suggests: Boolean) {
@@ -474,7 +476,8 @@ private fun DescriptionPart(form: Form, suggests: Boolean) {
 @Composable
 private fun NotePart(form: Form) {
     val draft = form.draft
-    var opened by rememberSaveable { mutableStateOf(false) }
+    // One that is there already stays open too, also when it is emptied to be written anew.
+    var opened by rememberSaveable { mutableStateOf(draft.notes.isNotEmpty()) }
     val focus = remember { FocusRequester() }
     // Tapped a moment ago, to write: not again when the form comes back after a rotation.
     var tapped by remember { mutableStateOf(false) }

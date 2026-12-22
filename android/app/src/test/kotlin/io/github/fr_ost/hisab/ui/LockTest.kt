@@ -3,8 +3,10 @@ package io.github.fr_ost.hisab.ui
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
+import android.content.Intent
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
+import android.provider.Telephony
 import android.widget.TextView
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -19,6 +21,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import io.github.fr_ost.hisab.AppLock
 import io.github.fr_ost.hisab.R
+import io.github.fr_ost.hisab.SmsReceiver
 import io.github.fr_ost.hisab.core.Pin
 import io.github.fr_ost.hisab.phone.HomeWidget
 import java.time.Duration
@@ -408,6 +411,24 @@ class LockTest : ScreenTest() {
         assertEquals(AppLock.Method.NONE, app.lock.method)
     }
 
+    /** The owner showed who they are, began to choose a new PIN and put the phone down. */
+    @Test
+    fun aNewPinIsOnlyForWhoeverHasJustShownWhoTheyAre() {
+        phoneHasScreenLock(true)
+        lockWith("2580")
+        start()
+        tap("Forgot your PIN?")
+        tap("Use the phone's screen lock")
+        screenLockSays(true)
+        tap("Choose a new PIN")
+        recreate()
+        assertTrue("Turning the phone goes on where it was", shows("Choose a PIN of 4 to 8 digits."))
+        away()
+        assertTrue(app.lock.locked.value)
+        assertFalse("Anyone could choose one now, and get in with it", shows("Choose a PIN of 4 to 8 digits."))
+        assertTrue("The screen lock is asked for again", shows("Use the phone's screen lock"))
+    }
+
     @Test
     fun aScreenLockSetUpLaterDoesNotOpenAForgottenPin() {
         phoneHasScreenLock(false)
@@ -437,6 +458,48 @@ class LockTest : ScreenTest() {
         rule.waitForIdle()
         tap("Forgot your PIN?")
         assertTrue("There when Hisab was last opened: it helps from now on", shows("Use the phone's screen lock"))
+    }
+
+    @Test
+    fun aPinInPlaceOfTheScreenLockIsOnlyForWhoeverHasJustShownIt() {
+        phoneHasScreenLock(true)
+        app.lock.useDeviceLock()
+        app.lock.unlockedByDevice()
+        app.lock.delay.value = 5
+        lockPage()
+        tap("A PIN")
+        screenLockSays(true)
+        assertTrue(shows("Choose a PIN of 4 to 8 digits."))
+        recreate()
+        assertTrue("Turning the phone goes on where it was", shows("Choose a PIN of 4 to 8 digits."))
+        away()
+        assertFalse(app.lock.locked.value)
+        assertFalse("Whoever has the phone now could choose their own", shows("Choose a PIN of 4 to 8 digits."))
+        tap("A PIN")
+        assertTrue("The screen lock is asked for again", phoneAsks)
+        screenLockSays(true)
+        assertTrue(shows("Choose a PIN of 4 to 8 digits."))
+    }
+
+    /** Hisab isn't opened in between, but it runs: for a message, whoever it is from. */
+    @Test
+    fun aScreenLockTakenOffAndSetUpAnewDoesNotOpenAForgottenPinEither() {
+        phoneHasScreenLock(true)
+        lockPage()
+        tap("A PIN")
+        repeat(2) {
+            type("2580")
+            tap(if (it == 0) "Continue" else "Set this PIN")
+        }
+        waitFor("App lock is on")
+        tap("Lock now")
+        away {
+            phoneHasScreenLock(false)
+            SmsReceiver().onReceive(app, Intent(Telephony.Sms.Intents.SMS_RECEIVED_ACTION))
+            phoneHasScreenLock(true)
+        }
+        tap("Forgot your PIN?")
+        assertFalse("Whoever holds the phone could have set it up", shows("Use the phone's screen lock"))
     }
 
     @Test

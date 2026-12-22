@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +43,7 @@ import io.github.fr_ost.hisab.ui.kit.HSheet
 import io.github.fr_ost.hisab.ui.kit.IconBadge
 import io.github.fr_ost.hisab.ui.kit.TextLink
 import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
+import io.github.fr_ost.hisab.ui.overview.TitleLink
 import io.github.fr_ost.hisab.ui.theme.Hisab
 
 /** How many balance updates the account's page itself lists. */
@@ -59,8 +59,8 @@ internal fun UpdatesCard(account: Account, updates: List<BalanceUpdate>) {
         CardTitle(
             "Balance updates",
             "What you checked or an SMS reported. Each replaces the balance from its moment on.",
-            Modifier.padding(start = 18.dp, end = 12.dp, bottom = 6.dp),
-            action = { TextLink("Update", { nav.open(Sheet.UpdateBalance(account.id)) }, Modifier.offset(y = (-12).dp)) },
+            Modifier.padding(start = 18.dp, end = 18.dp, bottom = 6.dp),
+            action = { TitleLink("Update") { nav.open(Sheet.UpdateBalance(account.id)) } },
         )
         updates.take(FEW).forEach { update -> key(update.checkpoint.id) { UpdateRow(update, account.currency) { removing = update.checkpoint.id } } }
         if (updates.size > FEW) TextLink("View all ${updates.size}", { all = true }, Modifier.padding(start = 14.dp))
@@ -114,7 +114,7 @@ private fun UpdateRow(update: BalanceUpdate, currency: String, onRemove: () -> U
                 }
             },
         )
-        HIconButton(Lucide.Trash2, "Remove the balance update of ${Words.day(update.date, book.today)}", onRemove, tint = c.textQuaternary)
+        HIconButton(Lucide.Trash2, "Remove the balance update of ${Words.day(update.date, book.today)}", onRemove, tint = c.textTertiary)
     }
 }
 

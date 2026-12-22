@@ -286,7 +286,7 @@ fun PinDots(entry: PinEntry, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (dots == 0) {
-            Text("PIN", style = Hisab.type.body, color = c.textTertiary.copy(alpha = 0.75f))
+            Text("PIN", style = Hisab.type.body, color = c.textTertiary)
         } else {
             repeat(dots) { Dot(refused) }
         }

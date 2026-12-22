@@ -1,8 +1,13 @@
 package io.github.fr_ost.hisab.ui.about
 
+import io.github.fr_ost.hisab.core.AccountType
+import io.github.fr_ost.hisab.core.sms.Providers
 import io.github.fr_ost.hisab.data.Backups
 import io.github.fr_ost.hisab.data.Store
+import io.github.fr_ost.hisab.phone.SmsReading
+import io.github.fr_ost.hisab.ui.CURRENCIES
 import java.io.File
+import java.util.Locale
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -31,12 +36,26 @@ class PolicyTest {
         assertTrue("Nobody to ask", contact.isNotBlank() && "Hisab is published by" in contact)
     }
 
+    /** What it says in numbers is what the app goes by. */
     @Test
-    fun itsNumbersAreThoseOfTheApp() {
-        val text = Policy.SECTIONS.flatMap { it.lines }.joinToString(" ")
-        val waiting = Store.MAX_WAITING.toString().reversed().chunked(3).joinToString(",").reversed()
-        assertTrue("How many messages wait", "At most the newest $waiting wait." in text)
-        assertTrue("How many days' copies there are", "one for each of the last ${Backups.KEEP} days" in text && "The copies of the last ${Backups.KEEP} days" in text)
+    fun itsNumbersAreTheOnesOfTheApp() {
+        val said = Policy.SECTIONS.flatMap { it.lines }.joinToString("\n")
+        for (sentence in listOf(
+            "At most the newest ${"%,d".format(Locale.US, Store.MAX_WAITING)} wait.",
+            "at most ${SmsReading.RECENT_DAYS} days back.",
+            "The last ${SmsReading.RECENT_DAYS} days of your inbox are read",
+            "one for each of the last ${Backups.KEEP} days",
+            "those of the last ${Backups.KEEP} days",
+        )) assertTrue("It doesn't say “$sentence”", sentence in said)
+    }
+
+    /** And so is what the store's page promises in numbers. */
+    @Test
+    fun theStorePageCountsRight() {
+        val page = File("../../docs/play/listing.md").readText()
+        assertTrue("The currencies", "in taka and ${CURRENCIES.size - 1} other currencies" in page)
+        assertTrue("The banks", "more than 40 banks" in page && Providers.ALL.count { it.kind == AccountType.BANK } > 40)
+        assertTrue("The days", "the last ${SmsReading.RECENT_DAYS} days when you ask" in page)
     }
 
     /** The words without their line breaks, and without the contact. */

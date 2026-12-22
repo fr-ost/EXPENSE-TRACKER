@@ -28,6 +28,7 @@ import io.github.fr_ost.hisab.ui.entry.EntryFields
 import io.github.fr_ost.hisab.ui.entry.EntryUse
 import io.github.fr_ost.hisab.ui.entry.standing
 import io.github.fr_ost.hisab.ui.icons.Lucide
+import io.github.fr_ost.hisab.ui.kind
 import io.github.fr_ost.hisab.ui.kit.AmountInput
 import io.github.fr_ost.hisab.ui.kit.Gap
 import io.github.fr_ost.hisab.ui.kit.HButton
@@ -51,7 +52,7 @@ internal fun SmsMessageSheet(what: String, message: ListedSms, on: SmsCardAction
             PickSheet(
                 "Which account is this balance for?",
                 book.activeAccounts.filter { it.type != AccountType.CARD }.map { account ->
-                    Pick(account.id, account.name, account.type.title, book.summary(account.id)?.let { book.money(it.balance, account.currency) }) { AccountBadge(account) }
+                    Pick(account.id, account.name, account.kind, book.summary(account.id)?.let { book.money(it.balance, account.currency) }) { AccountBadge(account) }
                 },
                 message.ownId, { on.list.pickAccount(message, it) }, onClose,
                 extra = "New account" to { on.newAccount(message, other = false) },
@@ -93,7 +94,8 @@ internal fun SmsEditSheet(message: ListedSms, complain: Boolean, on: SmsCardActi
     var problems by rememberSaveable { mutableStateOf(if (complain) wrong() else emptyMap()) }
     var tries by rememberSaveable { mutableIntStateOf(if (complain) 1 else 0) }
 
-    fun change(now: EntryDraft) {
+    fun change(to: EntryDraft) {
+        val now = if (to.type != draft.type) list.turned(draft, to, message) else to
         val moved = now.accountId != draft.accountId || now.toAccountId != draft.toAccountId || now.type != draft.type
         // An amount in dollars isn't one in taka: on an account in another currency it has to be typed.
         val next = if (moved) list.fitted(now, message) else now

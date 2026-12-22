@@ -22,6 +22,9 @@ object Backup {
 
     private const val NEWER = "This backup is from a newer version of Hisab. Update the app first."
 
+    /** The website's limit for how often a recurring transaction has come up. */
+    private const val MAX_OCCURRENCES = 1_000_000
+
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -38,7 +41,8 @@ object Backup {
             /** Accounts whose balance, worked out again here, isn't the one written in the file. */
             val differences: List<Difference>,
         ) : Read
-        data class Bad(val message: String) : Read
+        /** `isBackup`: it is one all the same, whole, but not for this Hisab (a newer one wrote it, say). */
+        data class Bad(val message: String, val isBackup: Boolean = false) : Read
     }
 
     data class Difference(val account: String, val currency: String, val inBackup: Long, val restored: Long)
@@ -54,21 +58,23 @@ object Backup {
     )
 
     /** Read a backup file. The records it gives are unstamped: the caller stamps them as it saves them. */
-    fun read(text: String): Read {
+    fun read(contents: String): Read {
+        // An editor that saved the file again may have put a byte order mark in front.
+        val text = contents.removePrefix("\uFEFF")
         val file = try {
             json.decodeFromString(File.serializer(), text)
         } catch (_: IllegalArgumentException) {
             // Also what a newer Hisab writes, if it writes its rows in another way.
-            val head = runCatching { json.decodeFromString(Head.serializer(), text) }.getOrNull()
-            return Read.Bad(if (head != null && head.format == FORMAT && head.version > VERSION) NEWER else "This isn't a Hisab backup file, or it is damaged.")
+            val head = runCatching { json.decodeFromString(Head.serializer(), text) }.getOrNull()?.takeIf { it.format == FORMAT }
+            return Read.Bad(if (head != null && head.version > VERSION) NEWER else "This isn't a Hisab backup file, or it is damaged.", isBackup = head != null)
         }
         if (file.format != FORMAT) return Read.Bad("This isn't a Hisab backup file.")
-        if (file.version > VERSION) return Read.Bad(NEWER)
+        if (file.version > VERSION) return Read.Bad(NEWER, isBackup = true)
         return try {
             val data = convert(file)
             Read.Ok(data, summarize(file), file.exportedAt, file.asOf, differences(file, data))
         } catch (e: Invalid) {
-            Read.Bad("The backup can't be used: ${e.message}. Nothing was changed.")
+            Read.Bad("The backup can't be used: ${e.message}. Nothing was changed.", isBackup = true)
         }
     }
 
@@ -210,6 +216,11 @@ object Backup {
             if (type == EntryType.ADJUSTMENT) fail("it can't be an adjustment")
             val scope = r.scope?.let { enumOf<ExpenseScope>(it, "Scope") }
             checkEntry(type, r.accountId, r.toAccountId, r.toAmount, r.countAsExpense, r.categoryId, scope, rule = true)
+            val frequency = enumOf<Frequency>(r.frequency, "Frequency")
+            val startDate = date(r.startDate, "Start date")
+            val index = r.occurrenceIndex.coerceAtLeast(0)
+            // Its dates are counted from the start: past the last one there is, nothing could go on from here.
+            if (index > MAX_OCCURRENCES || !Dates.isValid(Recurrings.occurrenceDate(startDate, frequency, index))) fail("it has come up more often than there are dates")
             Recurring(
                 id = r.id,
                 type = type,
@@ -222,10 +233,10 @@ object Backup {
                 scope = scope,
                 description = r.description.take(140),
                 notes = r.notes?.take(2000),
-                frequency = enumOf(r.frequency, "Frequency"),
-                startDate = date(r.startDate, "Start date"),
+                frequency = frequency,
+                startDate = startDate,
                 endDate = r.endDate?.let { date(it, "End date") },
-                occurrenceIndex = r.occurrenceIndex.coerceAtLeast(0),
+                occurrenceIndex = index,
                 nextOccurrence = r.nextOccurrence?.let { date(it, "Next date") },
                 isActive = r.isActive,
                 createdAt = instant(r.createdAt, "Created"),
@@ -357,8 +368,11 @@ object Backup {
         val known = live.categories.mapTo(HashSet()) { it.id }
         val lost = (entries.filter { it.categoryId != null && it.categoryId !in known }.map { it.categoryId!! to if (it.type == EntryType.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE } +
             rules.filter { it.categoryId != null && it.categoryId !in known }.map { it.categoryId!! to if (it.type == EntryType.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE }).toMap()
+        // Not a name that is taken: by one recovered earlier, say.
+        val taken = live.categories.mapTo(HashSet()) { it.name.trim().lowercase() }
+        val names = generateSequence(1) { it + 1 }.map { "Recovered $it" }.filter { it.lowercase() !in taken }.iterator()
         val found = lost.entries.mapIndexed { index, (id, kind) ->
-            Category(id, "Recovered ${index + 1}", kind, if (kind == CategoryKind.EXPENSE) ExpenseScope.PERSONAL else null, sortOrder = 1000 + index, createdAt = 0)
+            Category(id, names.next(), kind, if (kind == CategoryKind.EXPENSE) ExpenseScope.PERSONAL else null, sortOrder = 1000 + index, createdAt = 0)
         }
         return live.copy(
             categories = live.categories + found,

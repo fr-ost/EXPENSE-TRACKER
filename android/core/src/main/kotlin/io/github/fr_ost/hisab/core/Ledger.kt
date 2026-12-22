@@ -201,17 +201,27 @@ class Ledger(data: LedgerData) {
 
     companion object {
         const val END_OF_DAY = "24:00"
+
+        /**
+         * Where a payment planned for a day sits in it: a recurring one, or one
+         * recorded ahead. The account's balance has it from the morning on, so a
+         * balance known during that day, typed or from an SMS, is taken with it
+         * in: the account then shows exactly what was said, not that less the
+         * payment. (The website puts a scheduled entry at the end of its day.)
+         */
+        const val START_OF_DAY = "00:00:00"
         const val HISTORY_DATE = "1900-01-01"
 
         private val EVENT_ORDER = compareBy<Event> { it.date }.thenBy { it.at }.thenBy { it.rank }.thenBy { it.createdAt }.thenBy { it.id }
 
         /**
          * Where an entry sits within its day when it has no time: recorded on
-         * its own date, the moment it was recorded ("HH:MM:SS"); otherwise the
+         * its own date, the moment it was recorded ("HH:MM:SS"); recorded
+         * ahead of it, the start of that day (see START_OF_DAY); otherwise the
          * end of the day.
          */
         fun loggedTimeFor(date: String, time: String?, clock: Clock): String? =
-            if (time == null && date == clock.today && clock.time != null) clock.time else null
+            if (time != null || clock.time == null) null else if (date == clock.today) clock.time else if (date > clock.today) START_OF_DAY else null
     }
 }
 

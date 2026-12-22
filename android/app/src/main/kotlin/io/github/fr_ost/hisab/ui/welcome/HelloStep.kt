@@ -60,7 +60,7 @@ internal fun HelloStep(welcome: Welcoming, onStart: () -> Unit) {
     val buttons: @Composable ColumnScope.() -> Unit = {
         HButton("Start", onStart, Modifier.fillMaxWidth(), enabled = !welcome.busy)
         HButton("I have a backup", { pick(app, notices, picker::launch) }, Modifier.fillMaxWidth(), kind = ButtonKind.SECONDARY, icon = Lucide.HardDriveUpload, enabled = !welcome.busy, busy = welcome.doing == Work.OPEN_BACKUP)
-        // Not into a ledger that has been started already; and when the example goes, the copies from before a damage would go with it.
+        // Not into a ledger that has been started already, nor where damaged records can still come back: leaving the example erases the copies too.
         if (book.all.isEmpty() && !damaged) HButton("Look around with example data", welcome::lookAround, Modifier.fillMaxWidth(), kind = ButtonKind.GHOST, enabled = !welcome.busy, busy = welcome.doing == Work.EXAMPLE)
     }
     if (heldSideways()) {

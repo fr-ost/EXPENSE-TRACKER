@@ -6,6 +6,7 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_background"
     android:gravity="center_vertical"
+    android:layoutDirection="ltr"
     android:orientation="horizontal"
     android:paddingStart="18dp"
     android:paddingTop="6dp"

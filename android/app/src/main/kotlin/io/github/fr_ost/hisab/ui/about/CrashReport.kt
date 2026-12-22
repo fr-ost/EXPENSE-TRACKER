@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.dropUnlessResumed
 import io.github.fr_ost.hisab.phone.CrashLog
 import io.github.fr_ost.hisab.ui.LocalApp
+import io.github.fr_ost.hisab.ui.entry.chipRows
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.HButton
@@ -102,7 +103,7 @@ fun CrashReport() {
                     }
                 }
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = chipRows()) {
                 HButton("Copy details", {
                     app.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Hisab", text))
                     // Newer phones say so themselves.

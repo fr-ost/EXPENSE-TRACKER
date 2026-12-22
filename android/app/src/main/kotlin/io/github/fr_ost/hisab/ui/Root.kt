@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -84,6 +85,7 @@ import io.github.fr_ost.hisab.ui.kit.NoticeTimer
 import io.github.fr_ost.hisab.ui.kit.Notices
 import io.github.fr_ost.hisab.ui.kit.UnsavedSheets
 import io.github.fr_ost.hisab.ui.lock.LockScreen
+import io.github.fr_ost.hisab.ui.sms.SmsAccess
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import io.github.fr_ost.hisab.ui.welcome.WelcomeScreen
 
@@ -109,7 +111,8 @@ class Changes(private val app: HisabApplication, private val notices: Notices) {
     fun say(outcome: Outcome, said: String?, detail: String? = null, undo: Boolean = true, tell: Boolean = false): Outcome.Refused? = when (outcome) {
         is Outcome.Refused -> outcome.also { if (tell) notices.problem(it.message) }
         is Outcome.Done -> {
-            if (said != null) notices.show(said, detail, action = if (undo) "Undo" else null) { takeBack(outcome.undo) }
+            // A second tap on the same button changes nothing: what was said of the first stays, with the Undo that works.
+            if (said != null && outcome.undo.before.isNotEmpty()) notices.show(said, detail, action = if (undo) "Undo" else null) { takeBack(outcome.undo) }
             null
         }
     }
@@ -135,6 +138,12 @@ fun HisabRoot(app: HisabApplication) {
     // What was open, typed or scrolled is kept while the lock covers it.
     val kept = rememberSaveableStateHolder()
     val notices = remember { Notices() }
+    val recent by SmsReading.recent.collectAsStateWithLifecycle()
+    LaunchedEffect(recent) {
+        val it = recent ?: return@LaunchedEffect
+        SmsReading.toldRecent()
+        SmsAccess.say(it, notices)
+    }
 
     CompositionLocalProvider(LocalApp provides app, LocalNotices provides notices) {
         Box(Modifier.fillMaxSize().background(Hisab.colors.canvas)) {
@@ -145,6 +154,8 @@ fun HisabRoot(app: HisabApplication) {
                 locked -> LockScreen()
                 else -> CompositionLocalProvider(LocalBook provides now, LocalGrouping provides now.settings.numberFormat) {
                     if (welcoming || now.all.isEmpty()) {
+                        // What was just said of what is gone now, and its Undo, went with it.
+                        LaunchedEffect(Unit) { notices.current?.let(notices::dismiss) }
                         kept.SaveableStateProvider("welcome") { WelcomeScreen() }
                         // Everything was erased: the app opens afresh after this, not on the page it was erased from.
                         LaunchedEffect(Unit) { kept.removeState("app") }
@@ -309,7 +320,7 @@ private fun RowScope.TabItem(nav: Navigator, tab: Tab, dot: Boolean = false) {
             .weight(1f)
             .fillMaxHeight()
             .selectable(selected = on, interactionSource = remember { MutableInteractionSource() }, indication = ripple(bounded = false, radius = 36.dp), role = Role.Tab) { nav.select(tab) }
-            .semantics { if (dot) contentDescription = "${tab.title}, messages waiting" },
+            .semantics { if (dot) stateDescription = "Messages waiting" },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

@@ -90,6 +90,7 @@ class StartOverTest : PhoneTest() {
         Files.make(app, "report.csv") { it.writeText(trace) }
         File(app.filesDir, "last-problem.txt").writeText(trace)
         File(app.getDatabasePath(Store.NAME).parentFile, "hisab-damaged.db").writeText(trace)
+        runBlocking { app.backups.nothingIsMissing().join() }
         app.desk["pasted"] = trace
         app.opens.value = "sms"
         app.sharedText.value = trace
@@ -106,6 +107,7 @@ class StartOverTest : PhoneTest() {
         assertEquals(Backups.State(), app.backups.state.value)
         assertEquals(emptyList<Backups.Copy>(), app.backups.copies.value)
         assertNull(app.backups.restoredAt.value)
+        assertNull(app.backups.accepted.value)
         assertEquals("The backup itself is the person's own file", true, trace in documents.text(Backups.FILE_NAME))
         assertEquals(0, app.contentResolver.persistedUriPermissions.size)
         assertEquals(AppLock.Method.NONE, app.lock.method)

@@ -7,7 +7,7 @@ package io.github.fr_ost.hisab.core
  */
 data class KnownBalance(
     val date: String,
-    /** "HH:MM" when known. */
+    /** "HH:MM" when known; to the second for one recorded as it was seen ("HH:MM:SS"), so what follows in the same minute comes after it. */
     val time: String?,
     /** The opening balance (the start of its day) rather than a balance update. */
     val opening: Boolean,
@@ -30,7 +30,7 @@ data class KnownBalance(
             if (lastUpdate == null || lastUpdate.date < account.openingDate) {
                 KnownBalance(account.openingDate, "00:00", opening = true)
             } else {
-                KnownBalance(lastUpdate.date, lastUpdate.time ?: lastUpdate.loggedTime?.take(5), opening = false)
+                KnownBalance(lastUpdate.date, lastUpdate.time ?: lastUpdate.loggedTime, opening = false)
             }
 
         /**

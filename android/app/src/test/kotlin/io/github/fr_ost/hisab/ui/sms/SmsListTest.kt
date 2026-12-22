@@ -20,6 +20,7 @@ import io.github.fr_ost.hisab.core.sms.SmsImport
 import io.github.fr_ost.hisab.core.sms.SmsStatus
 import io.github.fr_ost.hisab.data.Outcome
 import io.github.fr_ost.hisab.data.WaitingSms
+import io.github.fr_ost.hisab.ui.kit.NoticeKind
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
@@ -473,6 +474,28 @@ class SmsListTest {
         assertNull(entries.single().smsKey)
         assertEquals(218_700, balanceOf(bkash))
         assertEquals(SmsStatus.DUPLICATE, shown { !it.messages.single().finished }.messages.single().status)
+    }
+
+    /** The card of a linked message keeps its Undo for as long as it is listed; the entry may be changed meanwhile. */
+    @Test
+    fun whatWasChangedInTheEntrySinceItWasLinkedIsKept() = runBlocking<Unit> {
+        val typed = spend(35_000, "New shoes")
+        list.read(payment, auto = true)
+        val card = shown { it.messages.singleOrNull()?.status == SmsStatus.DUPLICATE }.messages.single()
+        list.add(listOf(card.key), sameAs = typed.id)
+        shown { it.messages.single().finished }
+        app.repository.edit { data -> listOf(data.transactions.first { it.id == typed.id }.copy(description = "Shoes for Rafi", scope = ExpenseScope.FAMILY)) }
+
+        val told = list.undo(card.key)!!
+        assertEquals("It was changed again after that, so it can't be undone." to NoticeKind.PROBLEM, told.text to told.kind)
+        assertEquals("Shoes for Rafi" to ExpenseScope.FAMILY, entries.single().let { it.description to it.scope })
+        assertTrue(shown { !it.messages.single().busy }.messages.single().finished)
+
+        // Deleted, it doesn't come back with the Undo; the message does.
+        app.repository.edit { data -> Edits.deleteTransaction(data, typed.id) }
+        assertEquals("Undone", list.undo(card.key)!!.text)
+        assertEquals(emptyList<Transaction>(), entries)
+        assertEquals(SmsStatus.READY, shown { !it.messages.single().finished }.messages.single().status)
     }
 
     @Test

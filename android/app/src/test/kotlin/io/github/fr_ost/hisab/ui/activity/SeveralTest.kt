@@ -71,6 +71,8 @@ class SeveralTest : ScreenTest() {
         assertTrue(shows("Category: House rent. The one that isn't spending stays as it was."))
         assertEquals(listOf("rent", "rent", "salary"), listOf("lunch", "bazaar", "pay").map { live(it)!!.categoryId })
         assertEquals("who rent is usually for comes with it", ExpenseScope.FAMILY, live("lunch")!!.scope)
+        assertTrue("and nobody sees that change here: it is said", shows("2 are for Family now."))
+        shoot("several-changed")
         assertFalse("done with choosing", shows("selected") || shows("Stop selecting"))
 
         tap("Undo")

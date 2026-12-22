@@ -197,7 +197,16 @@ internal class Welcoming(private val app: HisabApplication) {
     }
 
     fun openBackup(uri: Uri) = work(Work.OPEN_BACKUP, "That file couldn't be read.") {
-        offer(withContext(Dispatchers.IO) { Backup.read(Files.read(app, uri)) })
+        offer(
+            withContext(Dispatchers.IO) {
+                try {
+                    Backup.read(Files.read(app, uri))
+                } catch (_: OutOfMemoryError) {
+                    // A film, picked by mistake.
+                    Backup.Read.Bad("The file is too large to be a Hisab backup.")
+                }
+            },
+        )
     }
 
     fun openCopy(copy: Backups.Copy) = work(Work.OPEN_BACKUP, "That copy couldn't be read.") {

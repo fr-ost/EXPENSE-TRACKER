@@ -24,6 +24,7 @@ import io.github.fr_ost.hisab.core.ForeignCurrency
 import io.github.fr_ost.hisab.core.Money
 import io.github.fr_ost.hisab.core.Words
 import io.github.fr_ost.hisab.data.Book
+import io.github.fr_ost.hisab.ui.entry.chipRows
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.FitText
@@ -122,7 +123,7 @@ internal fun LeftOutNote(amounts: List<Pair<String, Long>>, where: String, modif
         icon = Lucide.Coins,
         modifier = modifier,
         action = {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = chipRows()) {
                 amounts.forEach { (currency, _) -> HButton("Add $currency rate", { nav.open(Sheet.EditRate(currency)) }, kind = ButtonKind.SECONDARY, compact = true) }
             }
         },

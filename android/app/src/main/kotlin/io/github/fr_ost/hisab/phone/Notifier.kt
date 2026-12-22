@@ -2,6 +2,7 @@ package io.github.fr_ost.hisab.phone
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -27,17 +28,19 @@ import io.github.fr_ost.hisab.data.Outcome
  * from an SMS (with a way to take it back), how many messages wait for a
  * look, a budget that is nearly used up, and the evening's reminder. With a
  * lock on Hisab, or its amounts hidden, no amounts or names are in them
- * unless the person wants that.
+ * unless the person wants that; and with a lock nothing can be taken back
+ * from here, since whoever holds the phone could.
  */
 class Notifier(context: Context) {
     private val context = context.applicationContext
     private val manager = NotificationManagerCompat.from(this.context)
     private val system = this.context.getSystemService(NotificationManager::class.java)
 
+    /** Only who can open Hisab may see and change what is in it. */
+    private val locks: Boolean = (this.context as HisabApplication).lock.method != AppLock.Method.NONE
+
     /** Say what happened, but not how much or with whom. */
-    private val discreet: Boolean = (this.context as HisabApplication).let {
-        it.preferences.hideAmounts.value || (it.lock.method != AppLock.Method.NONE && !it.preferences.notifyDetails.value)
-    }
+    private val discreet: Boolean = (this.context as HisabApplication).preferences.let { it.hideAmounts.value || (locks && !it.notifyDetails.value) }
 
     init {
         fun channel(id: String, name: String, about: String) = NotificationChannel(id, name, NotificationManager.IMPORTANCE_DEFAULT).apply { description = about }
@@ -55,7 +58,7 @@ class Notifier(context: Context) {
         (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
 
     fun added(outcomes: List<Received>) {
-        val added = outcomes.filter { it is Received.Added || it is Received.Balance }
+        val added = outcomes.filter { it.isNew }
         if (added.isEmpty()) return
         if (added.size > 3) {
             val balances = added.count { it is Received.Balance }
@@ -73,7 +76,7 @@ class Notifier(context: Context) {
                 val id = idOf(outcome)
                 val notification = when (outcome) {
                     is Received.Added -> base(ADDED, outcome.title, outcome.detail.ifEmpty { null }, outcome.ids.firstOrNull()?.let { "entry:$it" } ?: OPEN_ACTIVITY, "A transaction was added from an SMS")
-                        .addAction(0, "Undo", undo(id, outcome.ids))
+                        .apply { if (!locks) addAction(undo(id, outcome.ids)) }
                     is Received.Balance -> base(ADDED, outcome.title, outcome.detail.ifEmpty { null }, OPEN_ACCOUNTS, "A balance was updated from an SMS")
                     else -> continue
                 }
@@ -97,6 +100,14 @@ class Notifier(context: Context) {
     /** Hisab is open: what it added, the budgets and the reminder are in front of the person. Messages still wait. */
     fun seen() = system.activeNotifications.filter { it.id != WAITING }.forEach { manager.cancel(it.id) }
 
+    /** Hisab has a lock now, or hides its amounts: what was said before that with amounts and names goes. */
+    fun hush() {
+        if (!discreet) return
+        val gone = system.activeNotifications.filter { it.notification.publicVersion != null }.map { it.id }
+        gone.forEach { manager.cancel(it) }
+        if (gone.isNotEmpty() && system.activeNotifications.none { it.id >= FIRST_ADDED && it.id !in gone }) manager.cancel(SUMMARY)
+    }
+
     /** Nothing Hisab has said stays. */
     fun clear() = manager.cancelAll()
 
@@ -118,12 +129,16 @@ class Notifier(context: Context) {
 
     fun reminder() = post(REMIND, base(REMINDER, "Record today's spending", "A minute now keeps your balances right.", OPEN_NEW).build())
 
-    private fun undo(notification: Int, ids: List<String>): PendingIntent = PendingIntent.getBroadcast(
-        context,
-        notification,
-        Intent(context, UndoReceiver::class.java).putExtra(UndoReceiver.NOTIFICATION, notification).putExtra(UndoReceiver.ENTRIES, ids.toTypedArray()),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
+    private fun undo(notification: Int, ids: List<String>): NotificationCompat.Action {
+        val intent = PendingIntent.getBroadcast(
+            context,
+            notification,
+            Intent(context, UndoReceiver::class.java).putExtra(UndoReceiver.NOTIFICATION, notification).putExtra(UndoReceiver.ENTRIES, ids.toTypedArray()),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        // Tapped on a locked phone, Android has it unlocked first (before Android 12 UndoReceiver looks).
+        return NotificationCompat.Action.Builder(0, "Undo", intent).setAuthenticationRequired(true).build()
+    }
 
     /** `hidden`: what it says where amounts and names must not show; null for one that gives nothing away. */
     private fun base(channel: String, title: String, detail: String?, open: String, hidden: String? = null): NotificationCompat.Builder {
@@ -167,6 +182,8 @@ class Notifier(context: Context) {
 class UndoReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as HisabApplication
+        // Hisab has a lock since, or the phone's own lock screen shows the button to anyone: it is for whoever can open them.
+        if (app.lock.method != AppLock.Method.NONE || (Build.VERSION.SDK_INT < 31 && app.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true)) return
         val ids = intent.getStringArrayExtra(ENTRIES)?.toList().orEmpty()
         val notification = intent.getIntExtra(NOTIFICATION, 0)
         // Where it can't be done (the phone is full), the notification stays, to be tapped again.

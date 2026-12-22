@@ -18,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -112,7 +111,7 @@ internal fun SmsSendersSheet(actions: SmsActions, onClose: () -> Unit) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(name, style = Hisab.type.bodyStrong, color = Hisab.colors.text, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(12.dp))
-                HButton("Read again", { actions.run { readSender(name) } }, Modifier.semantics { contentDescription = "Read messages from $name again" }, kind = ButtonKind.SECONDARY, compact = true)
+                HButton("Read again", { actions.run { readSender(name) } }, kind = ButtonKind.SECONDARY, compact = true, label = "Read messages from $name again")
             }
         }
     }

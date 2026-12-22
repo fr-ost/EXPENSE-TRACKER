@@ -18,6 +18,7 @@ import io.github.fr_ost.hisab.core.sms.SmsSender
 import io.github.fr_ost.hisab.data.Store
 import io.github.fr_ost.hisab.data.bigLedger
 import java.io.File
+import java.time.Duration
 import java.util.Collections
 import java.util.concurrent.Future
 import kotlin.concurrent.thread
@@ -32,6 +33,7 @@ import org.junit.Before
 import org.junit.Test
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.util.ReflectionHelpers
 
 /** Messages from the moment they come: none is lost, none is read twice, and what isn't Hisab's business is left alone. */
@@ -340,6 +342,47 @@ class SmsReadingTest : PhoneTest() {
         shadowOf(app).denyPermissions(Manifest.permission.READ_SMS)
         catchUp()
         assertEquals(0, inbox.queries)
+    }
+
+    /** Android takes the permission from an app that isn't opened for long; and the person may have taken it. */
+    @Test
+    fun whatCameWithoutThePermissionIsReadOnceItIsBackAndWasNobodysFault() {
+        // The phone has been on for long, and Hisab's receiver was told so.
+        ShadowSystemClock.advanceBy(Duration.ofDays(40))
+        begin()
+        val inbox = FakeSms.inbox(app)
+        val now = System.currentTimeMillis()
+        app.preferences.unlockedAt = now - 40 * DAY
+        app.preferences.smsReadUntil = now - 20 * DAY
+        for (days in listOf(9L, 5L, 2L)) inbox.messages += IncomingSms("bKash", money(30 + days.toInt(), on = Dates.addDays(today, -days)), now - days * DAY)
+        shadowOf(app).denyPermissions(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS)
+        catchUp()
+        assertEquals(0, fromSms().size)
+        shadowOf(app).grantPermissions(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS)
+        SmsReading.turnOn(app)
+        until("what came meanwhile") { SmsReading.caughtUp.value?.added == 3 }
+        assertEquals(3, fromSms().size)
+        assertEquals("No battery saver held them back", 0, app.preferences.lateSms.value)
+        // From here on it would be one.
+        ShadowSystemClock.advanceBy(Duration.ofHours(5))
+        app.preferences.smsReadUntil = now - 3 * 3_600_000L
+        app.preferences.unlockedAt = now - 40 * DAY
+        inbox.messages += IncomingSms("bKash", money(50), now - 3_600_000L)
+        catchUp()
+        assertEquals(1, app.preferences.lateSms.value)
+    }
+
+    @Test
+    fun turnedOnItReadsWhatComesFromThenOn() {
+        begin()
+        val inbox = FakeSms.inbox(app)
+        app.preferences.readsSms.value = false
+        app.preferences.smsReadUntil = System.currentTimeMillis() - 20 * DAY
+        inbox.messages += IncomingSms("bKash", money(27, on = Dates.addDays(today, -5)), System.currentTimeMillis() - 5 * DAY)
+        SmsReading.turnOn(app)
+        catchUp()
+        assertTrue(app.preferences.readsSms.value)
+        assertEquals("Read only when it is asked for", 0, fromSms().size)
     }
 
     @Test

@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import android.provider.Telephony
+import android.util.Log
 import androidx.core.content.ContextCompat
 import io.github.fr_ost.hisab.HisabApplication
 import io.github.fr_ost.hisab.IncomingSms
@@ -35,6 +36,7 @@ object SmsReading {
     private const val DAY = 86_400_000L
     private const val MINUTE = 60_000L
     internal const val MAX_RECENT = 1_000
+    private const val NOT_ALLOWED = "sms.notAllowed"
 
     /** So many messages that came late are worth a word: one alone can be chance (Hisab was just being updated). */
     const val LATE = 2
@@ -60,6 +62,24 @@ object SmsReading {
 
     fun told() {
         news.value = null
+    }
+
+    private val recentRead = MutableStateFlow<Result<Summary>?>(null)
+
+    /** What came of the last 30 days the person asked for, until it has been said (`toldRecent`): by then another page can be in front, or this one again after a rotation. */
+    val recent: StateFlow<Result<Summary>?> = recentRead.asStateFlow()
+
+    fun toldRecent() {
+        recentRead.value = null
+    }
+
+    /** Read the last 30 days, whatever becomes of the page they were asked for on. */
+    fun askRecent(app: HisabApplication) {
+        app.scope.launch {
+            val outcome = runCatching { readRecent(app) }
+            // Nothing is said about a ledger that was erased meanwhile.
+            if (app.repository.data.value?.isEmpty() != true) recentRead.value = outcome
+        }
     }
 
     /** Read messages into the ledger, and say in a notification what was added or needs a look. Throws when the phone has no room for them. */
@@ -108,7 +128,7 @@ object SmsReading {
             val (date, time) = Dates.local(message.receivedAt)
             val parsed = SmsCheck.read(message.body.trim(), Dates.today(), ReceivedAt(date, time), sender)
             if (parsed.ignored != null) parsed.ignored == IgnoreReason.NO_AMOUNT && parsed.balance != null
-            else SmsCheck.isKnown(sender, parsed.provider) || parsed.balance != null || parsed.accountDigits != null
+            else SmsCheck.concerns(parsed, sender)
         }.getOrDefault(true)
     }
 
@@ -132,18 +152,36 @@ object SmsReading {
      * app opens, while automatic reading is on.
      */
     suspend fun catchUp(app: HisabApplication) {
-        val preferences = app.preferences
         // The person is looking at Hisab: its own screens say what came of it.
         val outcomes = readArrived(app, notify = false) + readMissed(app)
         val summary = summary(outcomes)
         if (summary.added + summary.balances > 0 && !app.repository.loaded().isEmpty()) news.value = summary
     }
 
+    /**
+     * Read messages as they arrive from now on. What came earlier is read only
+     * when the person asks for it; but where reading was on and Android had
+     * taken the permission back, what came meanwhile is caught up on.
+     */
+    fun turnOn(app: HisabApplication) {
+        if (app.preferences.readsSms.value) {
+            app.scope.launch { runCatching { catchUp(app) }.onFailure { Log.e("Hisab", "What came meanwhile wasn't read", it) } }
+        } else {
+            app.preferences.smsReadUntil = System.currentTimeMillis()
+            app.preferences.readsSms.value = true
+        }
+    }
+
     /** What is in the inbox since it was last read. */
     private suspend fun readMissed(app: HisabApplication): List<Received> = oneAtATime.withLock {
         val preferences = app.preferences
         // Asked only now: everything may have been erased while this waited.
-        if (!preferences.readsSms.value || !allowed(app) || app.repository.loaded().isEmpty()) return emptyList()
+        if (!preferences.readsSms.value || app.repository.loaded().isEmpty()) return emptyList()
+        if (!allowed(app)) {
+            // Android took the permission back: what comes now is missed for that, not because the phone stops Hisab.
+            preferences.remember(NOT_ALLOWED, "1")
+            return emptyList()
+        }
         val now = System.currentTimeMillis()
         val until = preferences.smsReadUntil
         // Version 2 read messages as they came and didn't note until when: from here on, not from 30 days ago.
@@ -156,9 +194,10 @@ object SmsReading {
         val outcomes = if (found.isEmpty()) emptyList() else read(app, found.map { it.message }, notify = false)
         // Erased meanwhile: nothing is remembered from before that.
         if (!app.repository.loaded().isEmpty()) {
-            val new = found.filterIndexed { index, _ -> outcomes[index] is Received.Added || outcomes[index] is Received.Balance }
+            val new = found.filterIndexed { index, _ -> outcomes[index].isNew }
             val late = late(new.map { it.arrived }, until, started = now - SystemClock.elapsedRealtime(), unlocked = preferences.unlockedAt, now)
-            if (late > 0) preferences.lateSms.value += late
+            if (late > 0 && preferences.recall(NOT_ALLOWED) == null) preferences.lateSms.value += late
+            preferences.remember(NOT_ALLOWED, null)
             preferences.smsReadUntil = now
         }
         outcomes
@@ -197,8 +236,8 @@ object SmsReading {
     private fun summary(outcomes: List<Received>) = Summary(
         read = outcomes.size,
         added = outcomes.count { it is Received.Added },
-        balances = outcomes.count { it is Received.Balance },
-        existing = outcomes.count { it is Received.Exists },
+        balances = outcomes.count { it is Received.Balance && it.isNew },
+        existing = outcomes.count { it is Received.Exists || (it is Received.Balance && !it.isNew) },
         waiting = outcomes.count { it == Received.Review },
     )
 

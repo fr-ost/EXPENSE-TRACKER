@@ -11,6 +11,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -26,6 +28,7 @@ import io.github.fr_ost.hisab.ui.kit.HSheet
 import io.github.fr_ost.hisab.ui.kit.Note
 import io.github.fr_ost.hisab.ui.kit.NoteTone
 import io.github.fr_ost.hisab.ui.kit.TextInput
+import io.github.fr_ost.hisab.ui.rates.typedRate
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -60,10 +63,11 @@ fun MainCurrencySheet(currency: String, onClose: () -> Unit) {
         footer = { close ->
             HButton("Use $currency from now on", {
                 // A rate left out is no problem: that currency then stays out of the totals, and they say so.
-                val rates = typed.filterValues { it.isNotBlank() }
+                val rates = typed.mapValues { it.value.removeSuffix(".") }.filterValues { it.isNotBlank() }
                 problems = rates.filterValues { !Money.isRate(it) }.mapValues { "Enter a rate above 0, like 122.45." }
                 if (problems.isEmpty()) {
-                    val refused = changes.make("Main currency is now $currency") { data ->
+                    // Without a rate to type there is no field to say it at.
+                    val refused = changes.make("Main currency is now $currency", tell = rates.isEmpty()) { data ->
                         val settings = Edits.updateSettings(data) { it.copy(baseCurrency = currency) }
                         val then = data.withRecords(listOf(settings))
                         listOf(settings) + rates.map { (of, rate) -> Edits.setRate(then, of, rate) }
@@ -83,30 +87,21 @@ fun MainCurrencySheet(currency: String, onClose: () -> Unit) {
                 Note("Budgets keep their numbers$example. Set them again under Budgets.", NoteTone.WARNING, Lucide.TriangleAlert)
             }
             if (missing.isNotEmpty()) {
-                Text("What are your other currencies worth in it?", style = Hisab.type.section, color = c.text)
-                missing.forEach { (of, _) ->
+                Text("What are your other currencies worth in it?", style = Hisab.type.section, color = c.text, modifier = Modifier.semantics { heading() })
+                missing.forEachIndexed { index, (of, _) ->
                     TextInput(
                         typed[of].orEmpty(),
-                        { value -> typed = typed + (of to typedRate(value)); problems = problems - of },
+                        { value -> typed = typed + (of to typedRate(typed[of].orEmpty(), value)); problems = problems - of },
                         label = "1 $of",
                         optional = true,
                         placeholder = "0",
                         prefix = Money.symbol(currency),
                         hint = if (typed[of].isNullOrBlank()) "Without a rate, ${currencyName(of)} stays out of the totals." else null,
                         error = problems[of],
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = if (index < missing.lastIndex) ImeAction.Next else ImeAction.Done),
                     )
                 }
             }
         }
     }
-}
-
-/** A rate as it is typed: digits and one point, as far as a rate may go. */
-private fun typedRate(input: String): String {
-    val cleaned = buildString {
-        for (c in input.replace(',', '.')) if (c in '0'..'9' || (c == '.' && '.' !in this)) append(c) else if (c in '০'..'৯') append('0' + (c - '০'))
-    }
-    val point = cleaned.indexOf('.')
-    return if (point < 0) cleaned.take(9) else cleaned.take(point).take(9) + "." + cleaned.drop(point + 1).take(6)
 }

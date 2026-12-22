@@ -15,6 +15,7 @@ import io.github.fr_ost.hisab.phone.HomeWidget
 import io.github.fr_ost.hisab.phone.Notifier
 import io.github.fr_ost.hisab.phone.Reminder
 import io.github.fr_ost.hisab.phone.SmsReading
+import io.github.fr_ost.hisab.ui.lock.missesScreenLock
 import io.github.fr_ost.hisab.ui.welcome.Welcoming
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -56,6 +57,7 @@ class HisabApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
+        attempt("screen lock") { missesScreenLock(this) }
     }
 
     /** The backup, the widget, budget alerts and the notification about waiting messages follow every change. */
@@ -66,6 +68,9 @@ class HisabApplication : Application() {
                 attempt("widget") { HomeWidget.update(this@HisabApplication) }
                 attempt("budget alerts") { Alerts.check(this@HisabApplication, book) }
             }
+        }
+        scope.launch {
+            combine(lock.methods, preferences.hideAmounts.flow, preferences.notifyDetails.flow) { _, _, _ -> }.collect { attempt("notifications") { Notifier(this@HisabApplication).hush() } }
         }
         scope.launch { repository.waiting.drop(1).collect { attempt("notification") { Notifier(this@HisabApplication).stillWaiting(it.size) } } }
         scope.launch {
@@ -118,6 +123,7 @@ class HisabApplication : Application() {
             opens.value = null
             sharedText.value = null
             SmsReading.told()
+            SmsReading.toldRecent()
             Reminder.schedule(this@HisabApplication)
             getSystemService(JobScheduler::class.java)?.cancelAll()
             Notifier(this@HisabApplication).clear()

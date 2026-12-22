@@ -351,6 +351,16 @@ class ActivityTest : ScreenTest() {
         assertTrue(shows("Export matching transactions"))
         assertTrue(shows("2 transactions, oldest first"))
         assertTrue(shows("CSV") && shows("Excel"))
+        assertFalse(shows("hidden"))
+    }
+
+    @Test
+    fun saysThatAFileShowsHiddenAmounts() {
+        app.preferences.hideAmounts.value = true
+        open()
+        tap("Export")
+        shoot("export-hidden")
+        assertTrue(shows("Your amounts are hidden on the screen, but a file shows them."))
     }
 
     @Test

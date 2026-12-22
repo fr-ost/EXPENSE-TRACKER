@@ -148,7 +148,11 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   and in reports); an account's money in and out leaves its balance
   corrections apart; a report opens with a `Statement`, from everything you
   had to everything you have, which must add up to the paisa on the page, in
-  the PDF and in the workbook.
+  the PDF and in the workbook; what a recurring transaction adds, and what was
+  entered ahead of its day, counts from the start of that day
+  (`Ledger.START_OF_DAY`), so a balance checked or reported that day has it in
+  it; the balance an SMS reported goes along when its entry gets another
+  account.
 - On top of the website's SMS rules the phone has its own, because nobody
   looks on while it adds (`SmsCheck.kt`): a doubt (a sender it hasn't added
   from before, an unclear or called-off message, an offer) keeps a message
@@ -157,6 +161,16 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   to a recorded entry brings its fee; what the person deleted is not brought
   back by the same message. `SmsFilter.kt` decides which messages are read at
   all (a business sender, about money, never a code).
+- `SmsParser` stays the website's reader, word for word. What it can't read
+  is put into words it knows first (`SmsCheck.WORDS`: "C/B", "AC ***9876",
+  the wallets' Bangla), and it only gets the sentences about the transaction,
+  not the offer, the safety line or the next due date beside it. So always
+  read through `SmsCheck.read`, also a message kept as an entry's note. A new
+  wording goes there, with a test in `SmsWordsTest` or `SmsEverydayTest`.
+- Savings, a loan, a card's bill and the person's own cash brought to the
+  bank are neither spent nor earned: the first message of each kind waits
+  and says why, and how the person recorded it is repeated from then on
+  (`SmsCheck.kindOf`, `learned`).
 - An SMS that has just come is stored first (`Store.arrive`) and read after
   (`SmsReading.readArrived`), so none is lost when Android stops Hisab in
   between; `SmsJob` takes up what was left. Opening Hisab catches up from the
@@ -166,7 +180,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - On the phone every record is `Synced` (stable id, `updatedAt` from
   `SyncClock`, device, `deleted` tombstone without contents). `Edits`,
   `Recurrings` and `SmsImport` are pure and return unstamped records;
-  `Repository.commit` stamps and saves them in one go. Ids that must agree
+  `Repository.commit` stamps and saves them in one go. An `Undo` is refused
+  once what it would take back was changed again, or another ledger is here (a
+  backup restored, everything erased). Ids that must agree
   between phones are derived (`Ids.stable`): starter categories, backup rows,
   SMS entries (`sms:<fingerprint>:<part>`, the website's fingerprint),
   recurring occurrences, so copies can be merged later (`Sync`). Cloud
@@ -178,11 +194,14 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   picker (a memory card, or Google Drive through its app), and Hisab writes
   there after every change: when it goes out of sight, else by `BackupJob`. A
   folder keeps ten dated files; the copies of ten days also stay on the phone.
-  A backup that holds what isn't here (`atStake`, by `createdAt`) and the one
-  from before this phone lost records (`loss`) are never written over unasked:
-  `held` says so, and only `save(over = true)`, the person's own yes, does it,
-  for that place alone. The copies on the phone wait for the person's word that
-  nothing is missing (`nothingIsMissing`, on the overview and the backup page).
+  A backup that holds what isn't here (by `createdAt`: the last phone's, or
+  that of another phone that keeps its own in the same file; `written` marks
+  what this phone wrote there itself) and the one from before this phone lost
+  records (`loss`) are never written over unasked: `held` says so, and only
+  `save(over = true)`, the person's own yes, does it, for that place alone. The
+  copies on the phone wait for the person's word that nothing is missing
+  (`nothingIsMissing`, on the overview and the backup page). A restore keeps
+  what it replaces first, to undo it and as that day's copy.
 - Android 8 gives the focus to the first field of every window that opens:
   `leaveFieldsAlone` (`ui/kit/Focus.kt`) keeps the keyboard down there, so a
   field belongs on a page, in an `HSheet` or in a `ConfirmDialog`.
@@ -191,7 +210,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   formatting with the phone's language writes Bangla digits, so numbers and
   dates are written by `Money` and `Words` only; stay on `targetSdk` 36 while
   Google Play allows it (from 37 on, Android holds back SMS that look like
-  codes for three hours).
+  codes for three hours); a PDF loses the text of digits drawn with a font
+  feature, so the even digits are the fonts' own (`android/tools/even-digits.py`,
+  after taking new fonts) and `ReportPdf` asks for no feature.
 - What Hisab reads and keeps is said in three places that must agree with the
   code and with each other: the disclosure (`ui/sms/SmsAccess.kt`), the policy
   (`ui/about/Policy.kt`; `docs/privacy-android.md` is the same text, and

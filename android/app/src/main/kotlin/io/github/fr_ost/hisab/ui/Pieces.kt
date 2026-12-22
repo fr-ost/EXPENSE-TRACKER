@@ -71,6 +71,7 @@ import io.github.fr_ost.hisab.ui.kit.PickSheet
 import io.github.fr_ost.hisab.ui.kit.Tag
 import io.github.fr_ost.hisab.ui.kit.Tick
 import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
+import io.github.fr_ost.hisab.ui.kit.alreadySaid
 import io.github.fr_ost.hisab.ui.kit.framed
 import io.github.fr_ost.hisab.ui.theme.Hisab
 
@@ -111,22 +112,27 @@ val AccountType.iconKey: String
         AccountType.OTHER -> "wallet"
     }
 
+/** What an account is besides its name: "Cash" that is cash says so once. */
+val Account.kind: String? get() = type.title.takeIf { !it.equals(name, ignoreCase = true) }
+
 @Composable
 fun AccountBadge(account: Account, modifier: Modifier = Modifier, size: Dp = 38.dp) =
     IconBadge(Lucide.ledger(account.icon ?: account.type.iconKey), Hisab.colors.palette(account.color ?: defaultColor(account.type)), modifier, size)
 
-/** Choose an account; `except` leaves one out (a transfer's other side). */
+/** Choose an account; `except` leaves one out (a transfer's other side), `kept` are offered also when they are inactive. */
 @Composable
-fun AccountPicker(selected: String?, onPick: (String) -> Unit, onClose: () -> Unit, title: String = "Account", except: String? = null, onNew: (() -> Unit)? = null, inactive: Boolean = false) {
+fun AccountPicker(
+    selected: String?, onPick: (String) -> Unit, onClose: () -> Unit, title: String = "Account", except: String? = null, onNew: (() -> Unit)? = null, inactive: Boolean = false, kept: Set<String> = emptySet(),
+) {
     val book = LocalBook.current
-    val shown = (if (inactive) book.accounts else book.accounts.filter { it.isActive || it.id == selected }).filter { it.id != except }
+    val shown = (if (inactive) book.accounts else book.accounts.filter { it.isActive || it.id == selected || it.id in kept }).filter { it.id != except }
     PickSheet(
         title,
         shown.map { account ->
             Pick(
                 account.id,
                 account.name,
-                subtitle = listOfNotNull(account.type.title, account.currency.takeIf { it != book.base }, "Inactive".takeIf { !account.isActive }).joinToString(" · "),
+                subtitle = listOfNotNull(account.kind, account.currency.takeIf { it != book.base }, "Inactive".takeIf { !account.isActive }).joinToString(" · ").ifEmpty { null },
                 detail = book.summary(account.id)?.let { book.money(it.balance, account.currency) },
                 leading = { AccountBadge(account, size = 36.dp) },
             )
@@ -265,7 +271,7 @@ fun EntryRow(
             words = {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(book.title(t), style = Hisab.type.bodyStrong, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        Text(book.title(t), style = Hisab.type.bodyStrong, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         if (t.recurringId != null) SmallMark(Lucide.Repeat, "Recurring")
                         if (t.smsKey != null) SmallMark(Lucide.MessageSquareText, "Added from SMS")
                     }
@@ -297,7 +303,7 @@ fun EntryRow(
 
 @Composable
 private fun SmallMark(icon: ImageVector, label: String) {
-    Icon(icon, contentDescription = label, tint = Hisab.colors.textQuaternary, modifier = Modifier.padding(start = 6.dp).size(13.dp))
+    Icon(icon, contentDescription = label, tint = Hisab.colors.textTertiary, modifier = Modifier.padding(start = 6.dp).size(13.dp))
 }
 
 // ---- Months ----------------------------------------------------------------------
@@ -380,7 +386,7 @@ fun MonthPicker(selected: String, onPick: (String) -> Unit, onDismiss: () -> Uni
                                     .semantics { contentDescription = Words.month(month) }
                                     .heightIn(min = 46.dp),
                                 contentAlignment = Alignment.Center,
-                            ) { Text(Words.monthName(month), style = Hisab.type.bodyStrong, color = if (on) c.onInk else if (open) c.text else c.textQuaternary) }
+                            ) { Text(Words.monthName(month), style = Hisab.type.bodyStrong, color = if (on) c.onInk else if (open) c.text else c.textQuaternary, modifier = Modifier.alreadySaid()) }
                         }
                     }
                 }

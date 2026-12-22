@@ -117,6 +117,8 @@ data class ListedSms(
     val reported: Pair<Account, Long>? = null,
     /** It was sent before the account's latest known balance: its own only fills in history. */
     val older: Boolean = false,
+    /** The day it states the balance for, when that is before the one it came on ("balance as on 30 June"). */
+    val heldOn: String? = null,
     /** The balance it reports against the one Hisab would show. */
     val check: SmsImport.BalanceCheck? = null,
     /** Linking it to the similar transaction makes one transfer of two halves. */
@@ -435,7 +437,7 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
         val latest = before.values.maxOfOrNull { it.createdAt } ?: Long.MIN_VALUE
         remembered = when {
             kept && added.isEmpty() -> remembered
-            kept && before.isNotEmpty() && added.all { it.createdAt >= latest } -> remembered + SmsImport.rememberedAccounts(LedgerData(transactions = added), book.today)
+            kept && before.isNotEmpty() && added.all { it.createdAt >= latest } -> remembered + SmsImport.rememberedAccounts(LedgerData(accounts = book.live.accounts, transactions = added), book.today)
             else -> SmsImport.rememberedAccounts(book.live, book.today)
         }
         recorded = now
@@ -533,6 +535,7 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
             choices = choices,
             reported = reported,
             older = reported != null && book.summary(reported.first.id)?.let { SmsImport.olderThanKnown(item, it, ground.today) } == true,
+            heldOn = item.draft.date.takeIf { reported != null && SmsImport.isBalanceOnly(item) && source.from != null && it < Dates.local(source.from.receivedAt).first },
             joins = item.similar?.let { SmsImport.joins(book.live, item, it.id) } == true,
         )
     }
@@ -553,10 +556,13 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
 
     /** The person's changes over what Hisab read, what still has to be checked, and whether it looks recorded already. */
     private fun laid(read: SmsItem, change: SmsChange, failure: Failure?, ground: Ground): Laid {
-        val form = fit(change.form?.let { completed(it, read, ground) } ?: read.draft.toForm(), read.parsed, ground.rules)
+        val asked = change.form?.let { completed(it, read, ground) } ?: read.draft.toForm()
+        val parsed = SmsImport.settled(read.parsed, asked.type, ground.book.account(asked.accountId), ground.book.account(asked.toAccountId))
+        val form = fit(asked, parsed, ground.rules)
         if (read.status == SmsStatus.EXISTS) return Laid(read.copy(includeBalance = change.includeBalance, error = failure?.message, errorField = failure?.field), form)
-        val foreign = foreign(form, read.parsed, ground.rules)
+        val foreign = foreign(form, parsed, ground.rules)
         val item = read.copy(
+            parsed = parsed,
             draft = SmsDraft.ofForm(form).let { if (form.needsToAmount(ground.rules)) it else it.copy(toAmount = null) },
             // What it cost is in the message's currency too.
             fee = read.fee?.takeIf { foreign == null }?.let { fee -> if (change.fee == null) fee else fee.copy(amount = Money.parseInput(change.fee)) },
@@ -664,6 +670,19 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
 
     /** An entry whose account was changed: the amount in the message only counts on an account in its currency (see `fit`). */
     fun fitted(form: EntryDraft, message: ListedSms): EntryDraft = repository.book.value?.let { fit(form, message.item.parsed, it.live) } ?: form
+
+    /**
+     * An entry whose type was changed is still about the message's own account:
+     * what came in came to it, anything else left it. One Hisab couldn't tell
+     * stays to be chosen: a guess would be given the balance the message reports.
+     */
+    fun turned(before: EntryDraft, now: EntryDraft, message: ListedSms): EntryDraft {
+        fun arrives(form: EntryDraft) = form.type == EntryType.TRANSFER && message.item.parsed.direction == Direction.CREDIT
+        val own = if (arrives(before)) before.toAccountId else before.accountId
+        val (there, opposite) = if (arrives(now)) now.toAccountId to now.accountId else now.accountId to now.toAccountId
+        val other = if (opposite == own) there else opposite
+        return if (arrives(now)) now.copy(accountId = other, toAccountId = own) else now.copy(accountId = own, toAccountId = other)
+    }
 
     /** Why the amount has to be typed: the message is in another currency than its account. */
     fun foreignTo(form: EntryDraft, message: ListedSms): String? = repository.book.value?.let { foreign(form, message.item.parsed, it.live) }
@@ -865,7 +884,7 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
             repository.addSms(item, allowDuplicate, sameAs)
         } catch (e: RuntimeException) {
             Log.e("Hisab", "A message wasn't added", e)
-            SmsResult(SmsStatus.ERROR, error = "Hisab couldn't add this one. Nothing was changed.") to Undo(emptyList())
+            SmsResult(SmsStatus.ERROR, error = "Hisab couldn't add this one. Nothing was changed.") to Undo(emptyList(), emptyList(), 0)
         }
         when (result.status) {
             SmsStatus.ADDED, SmsStatus.EXISTS -> {
@@ -930,8 +949,7 @@ class SmsList(private val repository: Repository, private val preferences: Prefe
         val keys = mine.mapTo(HashSet()) { it.source.key }
         desk.update { it.copy(busy = it.busy + keys) }
         try {
-            // Where two of them changed the same record, what it was before the first counts.
-            when (val outcome = repository.undo(Undo(mine.flatMap { it.undo.before }.distinctBy { it::class to it.id }))) {
+            when (val outcome = repository.undo(Undo.of(mine.map { it.undo }))) {
                 is Outcome.Refused -> {
                     mine.forEach { it.takenBack.set(false) }
                     Told(outcome.message, kind = NoticeKind.PROBLEM)

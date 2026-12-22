@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.dp
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.GroupTitle
 import io.github.fr_ost.hisab.ui.kit.HSheet
-import io.github.fr_ost.hisab.ui.kit.TextInput
+import io.github.fr_ost.hisab.ui.kit.SearchInput
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import io.github.fr_ost.hisab.ui.theme.PALETTE_KEYS
 
@@ -230,7 +230,7 @@ private fun IconSheet(value: String, use: IconUse, color: Color, onPick: (String
         }.let { found -> if (use == IconUse.ACCOUNT) found.sortedByDescending { it.first == "Accounts" } else found }
     }
     HSheet("Icon", onClose, scrolls = false) { close ->
-        TextInput(query, { query = it }, Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 10.dp), placeholder = "Search: food, rent, school…", icon = Lucide.Search)
+        SearchInput(query, { query = it }, "Search: food, rent, school…", Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 10.dp), label = "Search the icons")
         LazyColumn(Modifier.weight(1f, fill = false).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             groups.forEach { (title, keys) ->
                 item(key = title) {

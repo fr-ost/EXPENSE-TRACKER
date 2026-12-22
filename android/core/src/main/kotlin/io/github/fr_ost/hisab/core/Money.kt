@@ -73,7 +73,11 @@ object Money {
         return "${if (negative) "−" else ""}$whole${if (point < 0) "" else digits.substring(point)}"
     }
 
-    /** A short number for a chart's axis: 12.5K, 3.2L, 1.1Cr (South Asian) or K, M, B. */
+    /**
+     * A short number for a chart's axis: 12.5K, 3.2L, 1.1Cr (South Asian) or K, M, B.
+     * It says where its line stands to three decimals: the line at 1.25L isn't
+     * "1.3L", like the next one above it.
+     */
     fun short(minor: Long, grouping: NumberFormat = NumberFormat.SOUTH_ASIAN): String {
         val abs = BigDecimal.valueOf(minor, 2).abs()
         val sign = if (minor < 0) "−" else ""
@@ -82,14 +86,9 @@ object Money {
         } else {
             listOf(1_000_000_000L to "B", 1_000_000L to "M", 1_000L to "K")
         }
-        for ((size, suffix) in units) {
-            val unit = BigDecimal.valueOf(size)
-            if (abs < unit) continue
-            val scaled = abs.divide(unit)
-            val text = if (scaled >= BigDecimal(100)) scaled.setScale(0, RoundingMode.HALF_UP).toPlainString() else scaled.setScale(1, RoundingMode.HALF_UP).toPlainString().removeSuffix(".0")
-            return "$sign$text$suffix"
-        }
-        return "$sign${abs.setScale(0, RoundingMode.HALF_UP).toPlainString()}"
+        val (size, suffix) = units.firstOrNull { abs >= BigDecimal.valueOf(it.first) } ?: (1L to "")
+        val text = abs.divide(BigDecimal.valueOf(size), 3, RoundingMode.HALF_UP).toPlainString().trimEnd('0').trimEnd('.')
+        return "$sign$text$suffix"
     }
 
     /** "56.3%", "40%": at most `decimals`, never in the phone's own digits. */

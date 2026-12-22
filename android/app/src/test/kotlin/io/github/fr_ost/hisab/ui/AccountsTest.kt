@@ -3,6 +3,8 @@ package io.github.fr_ost.hisab.ui
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -32,6 +34,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** Accounts: adding and changing them, what they hold, and correcting it. */
 class AccountsTest : LedgerFormsTest() {
@@ -503,6 +508,18 @@ class AccountsTest : LedgerFormsTest() {
         tap("Make it negative")
         press("Update balance ·", exact = false)
         assertEquals(-1_234_50L, holds("card"))
+    }
+
+    @Test
+    fun aDayAheadIsNotOnOfferForABalance() {
+        host(small, Screen.Account("cash"), Sheet.UpdateBalance("cash"))
+        press("As of", exact = false)
+        find("Today, ", exact = false).assertIsEnabled()
+        val tomorrow = LocalDate.parse(Dates.addDays(today, 1))
+        if (tomorrow.dayOfMonth == 1) tap("Change to next month")
+        find(tomorrow.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", Locale.US))).assertIsNotEnabled()
+        find("Choose").assertIsEnabled()
+        shoot("calendar-until-today")
     }
 
     @Test

@@ -147,8 +147,9 @@ fun HSheet(
         Box(contentAlignment = Alignment.BottomCenter) {
             Column(Modifier.imePadding().then(if (low && scrolls) Modifier.nestedScroll(KeepScrollInside).verticalScroll(rememberScrollState()) else Modifier)) {
                 if (title != null) {
-                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
+                    // The X stays at the top, however many lines the words take.
+                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.Top) {
+                        Column(Modifier.weight(1f).heightIn(min = 48.dp), verticalArrangement = Arrangement.Center) {
                             Text(title, style = Hisab.type.heading, color = c.text, modifier = Modifier.semantics { heading() })
                             if (subtitle != null) Text(subtitle, style = Hisab.type.small, color = c.textTertiary)
                         }
@@ -204,7 +205,7 @@ fun <T> PickSheet(title: String, options: List<Pick<T>>, selected: T?, onPick: (
         footer = extra?.let { (words, onNew) -> { close -> HButton(words, { onNew(); close() }, Modifier.weight(1f), kind = ButtonKind.SECONDARY, icon = Lucide.Plus) } },
     ) { close ->
         if (options.size > 12) {
-            TextInput(query, { query = it }, Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp), placeholder = "Search", icon = Lucide.Search)
+            SearchInput(query, { query = it }, "Search", Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp))
         }
         LazyColumn(Modifier.weight(1f, fill = false)) {
             items(shown) { option ->
@@ -228,14 +229,16 @@ fun PickRow(title: String, selected: Boolean, onClick: () -> Unit, modifier: Mod
             leading()
             Spacer(Modifier.width(13.dp))
         }
-        Column(Modifier.weight(1f)) {
-            Text(title, style = Hisab.type.bodyStrong, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) Text(subtitle, style = Hisab.type.small, color = c.textTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        if (detail != null) {
-            Spacer(Modifier.width(10.dp))
-            Text(detail, style = Hisab.type.smallAmount, color = c.textTertiary, maxLines = 1)
-        }
+        WordsAndAmount(
+            Modifier.weight(1f),
+            words = {
+                Column {
+                    Text(title, style = Hisab.type.bodyStrong, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (subtitle != null) Text(subtitle, style = Hisab.type.small, color = c.textTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            },
+            amount = { if (detail != null) Text(detail, style = Hisab.type.smallAmount, color = c.textTertiary, maxLines = 1, softWrap = false) },
+        )
         Spacer(Modifier.width(10.dp))
         Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
             if (selected) Icon(Lucide.Check, contentDescription = null, tint = c.accent, modifier = Modifier.size(18.dp))
@@ -262,7 +265,7 @@ fun ConfirmDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = if (icon != null) ({ Icon(icon, contentDescription = null, tint = if (danger) c.negativeText else c.textSecondary, modifier = Modifier.size(22.dp)) }) else null,
-        title = { Text(title, style = Hisab.type.heading, color = c.text) },
+        title = { Text(title, style = Hisab.type.heading, color = c.text, modifier = Modifier.semantics { heading() }) },
         text = {
             FieldsLeftAlone()
             // Long words at a large text size scroll; the buttons stay.

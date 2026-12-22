@@ -49,6 +49,9 @@ class FakeDocuments : DocumentsProvider() {
     var renames = true
     var deletes = true
 
+    /** Its files are elsewhere, and there is no internet: what is in one can't be read, while what is written waits to be sent. */
+    var offline = false
+
     /** What was written shows only after this many readings (an app that uploads it first). */
     var showsAfter = 0
     private var hidden: ByteArray? = null
@@ -77,6 +80,7 @@ class FakeDocuments : DocumentsProvider() {
         if (mode !in modes) throw UnsupportedOperationException("Mode $mode isn't supported")
         val file = existing(documentId)
         if (mode == "r") {
+            if (offline) throw FileNotFoundException("The file can't be fetched now")
             val late = hidden
             if (late != null && toHide-- > 0) return ParcelFileDescriptor.open(File.createTempFile("earlier", null).apply { writeBytes(late) }, ParcelFileDescriptor.MODE_READ_ONLY)
             return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)

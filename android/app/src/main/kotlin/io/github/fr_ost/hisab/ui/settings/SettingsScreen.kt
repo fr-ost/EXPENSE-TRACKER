@@ -36,6 +36,7 @@ import io.github.fr_ost.hisab.ui.LocalNav
 import io.github.fr_ost.hisab.ui.Page
 import io.github.fr_ost.hisab.ui.Screen
 import io.github.fr_ost.hisab.ui.currencyName
+import io.github.fr_ost.hisab.ui.entry.chipRows
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.CardTitle
@@ -129,7 +130,10 @@ private fun NameInput() {
         if (typing) {
             typing = false
             name = name.trim()
-            if (name != book.settings.displayName) changes.make("Name saved", undo = false, tell = true) { data -> listOf(Edits.updateSettings(data) { it.copy(displayName = name) }) }
+            if (name != book.settings.displayName) changes.make("Name saved", undo = false, tell = true) { data ->
+                // Left because everything was erased: nothing is written into what begins afresh.
+                if (data.isEmpty()) emptyList() else listOf(Edits.updateSettings(data) { it.copy(displayName = name) })
+            }
         }
     }
     LifecycleStartEffect(Unit) { onStopOrDispose { save() } }
@@ -155,7 +159,7 @@ private fun LookCard() {
     HCard {
         CardTitle("Look")
         Gap(8)
-        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = chipRows()) {
             Chip("As the phone", theme == ThemeChoice.SYSTEM, { preferences.theme.value = ThemeChoice.SYSTEM }, icon = Lucide.SunMoon)
             Chip("Light", theme == ThemeChoice.LIGHT, { preferences.theme.value = ThemeChoice.LIGHT }, icon = Lucide.Sun)
             Chip("Dark", theme == ThemeChoice.DARK, { preferences.theme.value = ThemeChoice.DARK }, icon = Lucide.Moon)

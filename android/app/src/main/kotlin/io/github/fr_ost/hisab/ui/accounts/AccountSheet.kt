@@ -34,6 +34,7 @@ import io.github.fr_ost.hisab.ui.LocalNav
 import io.github.fr_ost.hisab.ui.Screen
 import io.github.fr_ost.hisab.ui.Sheet
 import io.github.fr_ost.hisab.ui.currencyName
+import io.github.fr_ost.hisab.ui.entry.chipRows
 import io.github.fr_ost.hisab.ui.hint
 import io.github.fr_ost.hisab.ui.iconKey
 import io.github.fr_ost.hisab.ui.icons.Lucide
@@ -140,6 +141,8 @@ fun AccountSheet(sheet: Sheet, onClose: () -> Unit) {
     val createdAt = rememberSaveable { System.currentTimeMillis() }
     val problems = rememberProblems()
     var done by rememberSaveable { mutableStateOf(false) }
+    // Turned while it was closing.
+    LaunchedEffect(Unit) { if (done) onClose() }
     var pickingCurrency by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
 
@@ -232,11 +235,11 @@ fun AccountSheet(sheet: Sheet, onClose: () -> Unit) {
                 latest = book.today,
             )
             if (fixed) {
-                FixedInput("Currency", "${form.currency} · ${currencyName(form.currency)}", "Fixed, because there are amounts in ${form.currency} on this account.")
+                FixedInput("Currency", "${form.currency} ${currencyName(form.currency)}", "Fixed, because there are amounts in ${form.currency} on this account.")
             } else {
                 val rate = book.currencies.foreign.firstOrNull { it.currency == form.currency }?.rate ?: book.live.rates.firstOrNull { it.base == book.base && it.currency == form.currency }?.rate
                 SelectInput(
-                    "${form.currency} · ${currencyName(form.currency)}",
+                    "${form.currency} ${currencyName(form.currency)}",
                     { pickingCurrency = true },
                     problems.place("currency"),
                     label = "Currency",
@@ -263,7 +266,7 @@ fun AccountSheet(sheet: Sheet, onClose: () -> Unit) {
 private fun TypeInput(value: AccountType, color: Color, onPick: (AccountType) -> Unit) {
     Column {
         Text("Type", style = Hisab.type.label, color = Hisab.colors.text)
-        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = chipRows()) {
             AccountType.entries.forEach { type ->
                 Chip(type.title, type == value, { onPick(type) }, icon = Lucide.ledger(type.iconKey), tint = if (type == value) color else null)
             }

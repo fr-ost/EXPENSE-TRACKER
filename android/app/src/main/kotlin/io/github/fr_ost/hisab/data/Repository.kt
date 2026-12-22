@@ -7,6 +7,7 @@ import android.util.Log
 import io.github.fr_ost.hisab.IncomingSms
 import io.github.fr_ost.hisab.core.Account
 import io.github.fr_ost.hisab.core.Backup
+import io.github.fr_ost.hisab.core.Category
 import io.github.fr_ost.hisab.core.Clock
 import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.EditError
@@ -43,8 +44,20 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** What takes a change back: the records it touched as they were before (new ones as deleted). */
-class Undo internal constructor(internal val before: List<Synced>)
+/**
+ * What takes a change back: the records it touched as they were before (new
+ * ones as deleted) and as it left them, in the ledger that was here then.
+ */
+class Undo internal constructor(internal val before: List<Synced>, internal val after: List<Synced>, internal val ledger: Int) {
+    companion object {
+        /** Several changes, in the order they were made, as one: where two of them changed the same record, what it was before the first counts. */
+        internal fun of(changes: List<Undo>) =
+            Undo(changes.flatMap { it.before }.distinctBy { it.key }, changes.flatMap { it.after }.asReversed().distinctBy { it.key }, changes.minOf { it.ledger })
+    }
+}
+
+/** Which record it is: ids are unique among those of a kind. */
+private val Synced.key: Pair<Any, String> get() = this::class to id
 
 /** What came of an edit: done (and how to take it back), or why not and which field to point at. */
 sealed interface Outcome {
@@ -93,6 +106,9 @@ class Repository(context: Context, val preferences: Preferences, private val sto
 
     /** How often everything here has been erased: a reading of messages begun before that stops. */
     private var wipes = 0
+
+    /** Which ledger is here: a backup in its place, or a fresh start, is another one. */
+    private var ledger = 0
 
     private val held = MutableStateFlow<Recurrings.Due?>(null)
 
@@ -173,7 +189,13 @@ class Repository(context: Context, val preferences: Preferences, private val sto
         val today = Dates.today()
         day.value = today
         val data = state.value ?: return
-        val due = Recurrings.due(data, today)
+        val due = try {
+            Recurrings.due(data, today)
+        } catch (e: RuntimeException) {
+            // As in `addDue`.
+            Log.e("Hisab", "What has come due couldn't be counted", e)
+            null
+        }
         held.value = due?.takeIf { it.since < Dates.addDays(today, -LONG_OVERDUE_DAYS) }
         if (due != null && held.value == null) addDue()
     }
@@ -206,15 +228,24 @@ class Repository(context: Context, val preferences: Preferences, private val sto
     /** Save records as this phone's change; returns how to take it back. */
     @Synchronized
     fun commit(records: List<Synced>): Undo {
-        if (records.isEmpty()) return Undo(emptyList())
-        val known = HashMap<Pair<Any, String>, Synced>()
-        val touched = records.mapTo(HashSet()) { it::class to it.id }
-        current.records().forEach { if ((it::class to it.id) in touched) known[it::class to it.id] = it }
-        val undo = Undo(records.map { known[it::class to it.id] ?: it.stamped(0, "", deleted = true) })
+        if (records.isEmpty()) return nothing()
+        val known = known(records)
+        // All of it is so already, as after a second tap on the same button: there is nothing to save, and nothing to take back.
+        if (records.all { record -> known[record.key]?.let { it == record.stamped(it.updatedAt, it.device) } == true }) return nothing()
+        val before = records.map { known[it.key] ?: it.stamped(0, "", deleted = true) }
 
         // What is deleted is really gone: only its id stays, so a deletion is known.
-        save(records.map { record -> record.stamped(clock.next(), device).let { if (it.deleted) it.erased() else it } })
-        return undo
+        val after = records.map { record -> record.stamped(clock.next(), device).let { if (it.deleted) it.erased() else it } }
+        save(after)
+        return Undo(before, after, ledger)
+    }
+
+    private fun nothing() = Undo(emptyList(), emptyList(), ledger)
+
+    /** These records as they are now. */
+    private fun known(records: List<Synced>): Map<Pair<Any, String>, Synced> {
+        val touched = records.mapTo(HashSet()) { it.key }
+        return current.records().filter { it.key in touched }.associateBy { it.key }
     }
 
     /** Records that carry their stamps: into the phone's storage first, then for the screens to see. */
@@ -249,8 +280,32 @@ class Repository(context: Context, val preferences: Preferences, private val sto
         Outcome.Refused(NOT_SAVED)
     }
 
-    /** Take a change back: what it deleted returns, what it added goes. */
-    fun undo(change: Undo): Outcome = refusing { commit(change.before) }
+    /**
+     * Take a change back: what it deleted returns, what it added goes. Only
+     * that change: refused when a record was changed again after it (an SMS
+     * may have come in between, and on Import SMS an Undo stays for hours)
+     * and once another ledger is here, which its records are no part of; and
+     * what was deleted after it stays deleted.
+     */
+    fun undo(change: Undo): Outcome = refusing {
+        if (change.ledger != ledger) throw EditError("That can't be undone any more: what was recorded here has been replaced.")
+        val now = known(change.before)
+        val left = change.after.associateBy { it.key }
+        fun same(a: Synced, b: Synced?) = b == null || a.stamped(0, "") == b.stamped(0, "")
+        val back = change.before.filter { before ->
+            val record = now[before.key]
+            when {
+                record == null || record.deleted && (before.deleted || left[before.key]?.deleted == false) -> false
+                before.deleted || same(record, left[before.key]) -> true
+                same(record, before) -> false
+                else -> throw EditError("It was changed again after that, so it can't be undone.")
+            }
+        }
+        // An account or category it added goes by the rules for deleting one: never with something recorded on it since.
+        val (places, others) = back.partition { it.deleted && (it is Account || it is Category) }
+        val data = current.withRecords(others)
+        commit(others + places.flatMap { if (it is Account) Edits.deleteAccount(data, it.id) else Edits.deleteCategory(data, it.id) })
+    }
 
     fun clock(): Clock = Clock.now()
 
@@ -263,18 +318,27 @@ class Repository(context: Context, val preferences: Preferences, private val sto
         val categories = Edits.starterCategories(System.currentTimeMillis()).map { it.stamped(1, "") }
         val settings = before.copy(displayName = name.trim().take(60), baseCurrency = currency, timezone = ZoneId.systemDefault().id)
         save(categories + settings.stamped(clock.next(), device))
-        Undo(listOf(before))
+        Undo(listOf(before), emptyList(), ledger)
     }
 
     /**
      * Replace everything with a backup's contents (Backup.read). Really
      * replaced, not marked as deleted: a recurring entry or an SMS from after
-     * the backup can be added again. Throws when the phone has no room.
+     * the backup can be added again. `keep` gets what is replaced first, and
+     * nothing is recorded in between. Throws when the phone has no room.
      */
-    suspend fun restore(backup: Backup.Read.Ok) = withContext(Dispatchers.Default) {
+    suspend fun restore(backup: Backup.Read.Ok, keep: (LedgerData) -> Unit = {}) = withContext(Dispatchers.Default) {
         synchronized(this@Repository) {
+            keep(current)
             val records = backup.data.records().map { it.stamped(clock.next(), device) }
-            store.replaceAll(records)
+            try {
+                store.replaceAll(records)
+            } catch (_: SQLiteDatabaseCorruptException) {
+                store.setAside()
+            }
+            // As in `save`: a new file was begun, and the messages go into it too.
+            if (store.begunAfresh) store.begin(records, inbox.value, skipped)
+            ledger++
             missing.value = 0
             state.value = LedgerData().withRecords(records)
             store.deleteDamaged()
@@ -291,6 +355,7 @@ class Repository(context: Context, val preferences: Preferences, private val sto
     fun wipe(then: () -> Unit = {}) {
         store.wipe()
         wipes++
+        ledger++
         store.deleteDamaged()
         then()
         skipped = emptySet()
@@ -343,7 +408,7 @@ class Repository(context: Context, val preferences: Preferences, private val sto
                                 commit(it.records)
                                 // What this one was recorded on counts for the ones after it.
                                 val entries = it.records.filterIsInstance<Transaction>()
-                                remembered = if (entries.isEmpty()) known else known + SmsImport.rememberedAccounts(LedgerData(transactions = entries), Dates.today())
+                                remembered = if (entries.isEmpty()) known else known + SmsImport.rememberedAccounts(LedgerData(accounts = current.accounts, transactions = entries), Dates.today())
                             }
                         }
                     } catch (e: Throwable) {
@@ -366,6 +431,8 @@ class Repository(context: Context, val preferences: Preferences, private val sto
                     outcome
                 }
                 progress(done + 1)
+                // Android gives the lock to whoever is quickest, and that would be this again: what the person does meanwhile gets its turn.
+                if (done < messages.lastIndex) Thread.sleep(1)
             }
         } finally {
             if (sorted) showWaiting()
@@ -418,13 +485,15 @@ class Repository(context: Context, val preferences: Preferences, private val sto
         result to undo
     } catch (e: SQLiteException) {
         Log.e("Hisab", "A message wasn't saved", e)
-        SmsResult(SmsStatus.ERROR, error = NOT_SAVED) to Undo(emptyList())
+        SmsResult(SmsStatus.ERROR, error = NOT_SAVED) to nothing()
     }
 
     /** Record the balance a message reports (one added before, or one that only reports a balance). */
     @Synchronized
     fun saveSmsBalance(text: String, accountId: String, amount: Long, reportedAt: ReceivedAt?): Outcome = refusing {
-        val (saved, records) = SmsImport.saveBalance(current, text, accountId, amount, reportedAt, clockOf(text))
+        val came = waitingFor(text)?.let { Clock.at(it.receivedAt) }
+        val clock = if (came == null) Clock.now() else if (reportedAt == null) came else SmsImport.heldAt(reportedAt, came)
+        val (saved, records) = SmsImport.saveBalance(current, text, accountId, amount, reportedAt, clock)
         if (!saved) throw EditError("That message's transaction isn't in your ledger.")
         commit(records).also { added(text) }
     }

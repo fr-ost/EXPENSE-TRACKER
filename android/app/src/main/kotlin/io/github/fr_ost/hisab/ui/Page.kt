@@ -31,6 +31,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,11 +49,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.HIconButton
 import io.github.fr_ost.hisab.ui.kit.Hairline
@@ -105,7 +109,9 @@ fun Page(
 ) {
     val c = Hisab.colors
     val nav = LocalNav.current
-    val titleGone by remember(list) { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 90 } }
+    // Its first line, on any screen and at any size of letters.
+    val height = with(LocalDensity.current) { Hisab.type.title.lineHeight.toPx() }
+    val titleGone by remember(list, height) { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > height } }
     val scrolled by remember(list) { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 8 } }
 
     // Its tab tapped again: to the top.
@@ -173,5 +179,10 @@ private fun PageBar(title: String, titleGone: Boolean, scrolled: Boolean, action
     }
 }
 
+/** A page's name in its bar. Beside the bar's buttons large letters shrink again, to their usual size at most, before the name is cut. */
 @Composable
-private fun BarText(text: String) = Text(text, style = Hisab.type.bodyStrong, color = Hisab.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun BarText(text: String) {
+    val style = Hisab.type.bodyStrong
+    val usual = with(LocalDensity.current) { minOf(style.fontSize.toPx(), style.fontSize.value.dp.toPx()).toSp() }
+    BasicText(text, style = style.copy(color = Hisab.colors.text), maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(minFontSize = usual, maxFontSize = style.fontSize, stepSize = 0.5.sp))
+}

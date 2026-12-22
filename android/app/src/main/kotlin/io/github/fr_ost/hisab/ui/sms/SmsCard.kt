@@ -83,6 +83,7 @@ import io.github.fr_ost.hisab.ui.kit.NoteTone
 import io.github.fr_ost.hisab.ui.kit.NoticeKind
 import io.github.fr_ost.hisab.ui.kit.Tag
 import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
+import io.github.fr_ost.hisab.ui.kit.alreadySaid
 import io.github.fr_ost.hisab.ui.kit.framed
 import io.github.fr_ost.hisab.ui.scopeColor
 import io.github.fr_ost.hisab.ui.theme.Hisab
@@ -352,7 +353,7 @@ private fun Fact(
             Spacer(Modifier.width(7.dp))
         }
         // Two accounts of one bank differ at the end of their names.
-        Text(text, style = Hisab.type.label, color = if (missing) c.warningText else c.text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        Text(text, style = Hisab.type.label, color = if (missing) c.warningText else c.text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).alreadySaid())
         if (opens) {
             Spacer(Modifier.width(5.dp))
             Icon(Lucide.ChevronDown, contentDescription = null, tint = if (missing) c.warningText else c.textTertiary, modifier = Modifier.size(14.dp))
@@ -563,11 +564,12 @@ private fun ColumnScope.BalanceOnly(message: ListedSms, on: SmsCardActions) {
     }
     Remarks(message, on)
     Gap(8)
-    Sentence("Set ${account.name} balance to ", amount)
+    Sentence("Set ${account.name} balance ${message.heldOn?.let { "${Words.within(it, book.today)} " }.orEmpty()}to ", amount)
     val now = book.summary(account.id)?.balance
     Text(
         when {
             message.older -> "It's older than ${account.name}'s latest balance, which stays current."
+            message.heldOn != null -> "What is recorded after that day still counts."
             now == balance -> "That is what Hisab shows now."
             now != null -> "Replaces ${book.money(now, account.currency, alwaysDecimals = true)}, what Hisab shows now."
             else -> ""

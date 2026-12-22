@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import io.github.fr_ost.hisab.AppLock
 import io.github.fr_ost.hisab.HisabApplication
 import io.github.fr_ost.hisab.ui.LocalApp
 import io.github.fr_ost.hisab.ui.icons.Lucide
@@ -40,9 +41,13 @@ private const val SCREEN_LOCK = "lock.screenLock"
  */
 internal fun rememberScreenLock(app: HisabApplication) = app.preferences.remember(SCREEN_LOCK, if (app.lock.deviceLockAvailable()) "yes" else "no")
 
-/** Seen without a screen lock while the PIN is still to be entered: one that comes later proves nothing. */
+/**
+ * Seen without a screen lock while Hisab has a PIN: one that comes later
+ * proves nothing. Looked at whenever Hisab runs, also unseen for a message,
+ * since the phone can be without one for a while before Hisab is opened.
+ */
 internal fun missesScreenLock(app: HisabApplication) {
-    if (!app.lock.deviceLockAvailable()) app.preferences.remember(SCREEN_LOCK, "no")
+    if (app.lock.method == AppLock.Method.PIN && !app.lock.deviceLockAvailable()) app.preferences.remember(SCREEN_LOCK, "no")
 }
 
 /** What helps with a forgotten PIN, truthfully. `onOpened`: the owner has shown who they are, and the PIN is replaced or gone. */
@@ -95,7 +100,8 @@ fun ForgottenPin(onClose: () -> Unit, onOpened: () -> Unit) {
             }
         }
     }
-    if (choosing) PinSheet("Choose a new PIN", prove = false, choose = true, onDone = { app.lock.unlockedByDevice(); opened() }, onClose = { choosing = false }, name = "new")
+    // Leaving Hisab takes the proof back: whoever comes next has to show it's them before they choose one.
+    if (choosing && entry.proved) PinSheet("Choose a new PIN", prove = false, choose = true, onDone = { app.lock.unlockedByDevice(); opened() }, onClose = { choosing = false }, name = "new")
 }
 
 @Composable

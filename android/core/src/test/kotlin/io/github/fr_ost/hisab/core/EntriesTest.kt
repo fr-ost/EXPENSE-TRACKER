@@ -41,6 +41,87 @@ class EntriesTest {
     }
 
     @Test
+    fun choosingWhereATransferGoesDoesNotPickWhereItComesFrom() {
+        val f = Fixture()
+        val bank = f.account("City Bank", type = AccountType.BANK)
+        val cash = f.account("Cash")
+        val bkash = f.account("bKash", type = AccountType.MOBILE_WALLET)
+        val start = StartAccounts(f.data) { if (it == EntryType.INCOME) bank else null }
+        val transfer = EntryDraft.start(start, today).withType(EntryType.TRANSFER, start)
+        assertEquals(cash to bank, transfer.accountId to transfer.toAccountId)
+        // Only the other side was chosen: as income it still starts on the usual account.
+        assertEquals(bank, transfer.withToAccount(bkash).withType(EntryType.INCOME, start).accountId)
+        // Choosing the account it comes from as the destination swaps the two: that is a choice of both.
+        val swapped = transfer.withToAccount(cash)
+        assertEquals(bank to cash, swapped.accountId to swapped.toAccountId)
+        assertEquals(bank, swapped.withType(EntryType.EXPENSE, start).accountId)
+        assertEquals(bkash, transfer.withAccount(bkash).withToAccount(cash).withType(EntryType.INCOME, start).accountId)
+    }
+
+    @Test
+    fun anEarlierEntryFillsInTheRestAndNotWhatWasPicked() {
+        val f = Fixture()
+        val bank = f.account("City Bank", type = AccountType.BANK)
+        val cash = f.account("Cash")
+        val bkash = f.account("bKash", type = AccountType.MOBILE_WALLET)
+        fun earlier(id: String) = f.data.transactions.first { it.id == id }
+        val rickshaw = earlier(f.expense(cash, tk("60"), "2026-09-20", scope = ExpenseScope.FAMILY))
+        val withdrawal = earlier(f.transfer(bank, cash, tk("5000"), "2026-09-21"))
+        val start = StartAccounts(f.data) { bank }
+
+        val filled = EntryDraft.start(start, today).like(rickshaw, f.data)
+        assertEquals(listOf(cash, f.food, ExpenseScope.FAMILY), listOf(filled.accountId, filled.expenseCategoryId, filled.scope))
+        // Opened from bKash's page, or bKash picked by hand: it is paid from there.
+        val onBkash = EntryDraft.start(start, today, accountId = bkash)
+        assertEquals(bkash, onBkash.like(rickshaw, f.data).accountId)
+        assertEquals(listOf(bkash, f.food, ExpenseScope.FAMILY), EntryDraft.start(start, today).withAccount(bkash).like(rickshaw, f.data).let { listOf(it.accountId, it.expenseCategoryId, it.scope) })
+
+        // Another suggestion instead brings its own: nothing of the first one was picked.
+        assertEquals(cash to ExpenseScope.PERSONAL, filled.like(rickshaw.copy(id = "tea", scope = ExpenseScope.PERSONAL, description = "Tea"), f.data).let { it.accountId to it.scope })
+        assertEquals(bkash, filled.like(rickshaw.copy(id = "tea", accountId = bkash, description = "Tea"), f.data).accountId)
+
+        // So do the category and who it is for; the same category as then brings who it was for.
+        val food = f.data.categories.first { it.id == f.food }
+        val gift = food.copy(id = "gift", name = "Gift", defaultScope = null)
+        val live = f.data.copy(categories = f.data.categories + gift)
+        val picked = EntryDraft.start(start, today).withCategory(gift).like(rickshaw, live)
+        assertEquals("gift" to ExpenseScope.PERSONAL, picked.expenseCategoryId to picked.scope)
+        assertEquals(f.food to ExpenseScope.FAMILY, EntryDraft.start(start, today).withCategory(food).like(rickshaw, live).let { it.expenseCategoryId to it.scope })
+        assertEquals(f.food to ExpenseScope.PERSONAL, EntryDraft.start(start, today).withScope(ExpenseScope.PERSONAL).like(rickshaw, live).let { it.expenseCategoryId to it.scope })
+        // A category of the other kind says nothing about this one.
+        val wage = earlier(f.income(bank, tk("50000"), "2026-09-22"))
+        assertEquals(listOf(EntryType.INCOME, f.salary, "gift"), EntryDraft.start(start, today).withCategory(gift).like(wage, live).let { listOf(it.type, it.incomeCategoryId, it.expenseCategoryId) })
+
+        // A transfer keeps its way, unless an account that was picked isn't on it.
+        fun way(draft: EntryDraft) = draft.like(withdrawal, f.data).let { it.accountId to it.toAccountId }
+        assertEquals(bank to cash, way(EntryDraft.start(start, today)))
+        assertEquals(bank to cash, way(EntryDraft.start(start, today, accountId = cash)))
+        assertEquals(bkash to cash, way(onBkash))
+        val transfer = EntryDraft.start(start, today, EntryType.TRANSFER)
+        assertEquals(bank to bkash, way(transfer.withToAccount(bkash)))
+        assertEquals(cash to bank, way(transfer.withToAccount(bank)))
+        assertEquals(bkash to cash, way(transfer.withAccount(bkash).withToAccount(cash)))
+    }
+
+    @Test
+    fun anEarlierTransferWithAnAccountPutAwayAsksForThatOne() {
+        val f = Fixture()
+        val bank = f.account("City Bank", type = AccountType.BANK)
+        val cash = f.account("Cash")
+        val old = f.account("Old wallet", type = AccountType.MOBILE_WALLET)
+        val into = f.transfer(bank, old, tk("500"), "2026-09-20")
+        val out = f.transfer(old, cash, tk("500"), "2026-09-21")
+        f.data = f.data.copy(accounts = f.data.accounts.map { if (it.id == old) it.copy(isActive = false) else it })
+        fun again(id: String): Pair<String?, String?> {
+            val start = StartAccounts(f.data) { null }
+            return EntryDraft.start(start, today, EntryType.TRANSFER).like(f.data.transactions.first { it.id == id }, f.data).let { it.accountId to it.toAccountId }
+        }
+        // Started from Cash to City Bank: never from an account to itself.
+        assertEquals(bank to null, again(into))
+        assertEquals(null to cash, again(out))
+    }
+
+    @Test
     fun theFormSaysEverythingThatIsWrongAtOnce() {
         val f = Fixture()
         val empty = EntryDraft(date = today)

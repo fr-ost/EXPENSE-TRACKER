@@ -55,6 +55,45 @@ class RepositoryTest : PhoneTest() {
         assertEquals(before.words(), stored().words())
     }
 
+    /** On Import SMS an Undo stays for hours: it must never take back what the person did after it. */
+    @Test
+    fun whatWasChangedAgainSinceIsNotTakenBack() {
+        begin()
+        fun lunch() = live.transactions.first { it.id == "lunch" }
+        val timed = repository.edit { listOf(lunch().copy(time = "12:00")) }.undo()
+        val described = repository.edit { listOf(lunch().copy(description = "Lunch with Karim")) }.undo()
+        val refused = repository.undo(timed)
+        assertEquals(Outcome.Refused("It was changed again after that, so it can't be undone."), refused)
+        assertEquals("Lunch with Karim" to "12:00", lunch().let { it.description to it.time })
+        // The later change taken back, it is as this one left it.
+        assertTrue(repository.undo(described) is Outcome.Done)
+        assertTrue(repository.undo(timed) is Outcome.Done)
+        assertEquals("Lunch" to null, lunch().let { it.description to it.time })
+    }
+
+    @Test
+    fun whatWasDeletedSinceStaysDeleted() {
+        begin()
+        val timed = repository.edit { data -> data.live().transactions.filter { it.id != "move" }.map { it.copy(time = "12:00") } }.undo()
+        repository.edit { data -> Edits.deleteTransaction(data, "lunch") }
+        assertTrue(repository.undo(timed) is Outcome.Done)
+        assertEquals(mapOf("rice" to null, "move" to null), live.transactions.associate { it.id to it.time })
+    }
+
+    /** An SMS may come between "bKash added" and its Undo: what it added must not be left without its account. */
+    @Test
+    fun anAccountThatIsUsedByNowIsNotTakenBack() {
+        begin()
+        val added = repository.edit { data -> listOf(data.accounts.first().copy(id = "nagad", name = "Nagad")) }.undo()
+        val category = repository.edit { data -> listOf(data.categories.first { it.kind == CategoryKind.EXPENSE }.copy(id = "gifts", name = "Presents")) }.undo()
+        val used = repository.edit { listOf(entry("Tea", account = "nagad").copy(categoryId = "gifts")) }.undo()
+        assertTrue(repository.undo(added).let { it is Outcome.Refused && it.message.startsWith("This account has 1 transaction.") })
+        assertTrue(repository.undo(category).let { it is Outcome.Refused && it.message.startsWith("Presents is used by 1 entry.") })
+        assertEquals("Nagad" to "Presents", live.accounts.first { it.id == "nagad" }.name to live.categories.first { it.id == "gifts" }.name)
+        for (undo in listOf(used, category, added)) assertTrue(repository.undo(undo) is Outcome.Done)
+        assertTrue(live.accounts.none { it.id == "nagad" } && live.categories.none { it.id == "gifts" })
+    }
+
     @Test
     fun twoAtOnceLoseNothing() {
         begin()
@@ -119,6 +158,15 @@ class RepositoryTest : PhoneTest() {
         runBlocking { again.loaded() }
         again.newDay()
         assertEquals(4, again.data.value!!.live().transactions.count { it.recurringId == "rent" })
+    }
+
+    /** One that came with a backup file somebody changed, say: Hisab would close at every start. */
+    @Test
+    fun aRuleWithoutDatesDoesNotKeepHisabFromOpening() {
+        begin(small().copy(recurring = listOf(rent(Dates.addDays(today, -7)).copy(frequency = Frequency.YEARLY, occurrenceIndex = 2_000_000_000))))
+        repository.newDay()
+        assertNull(repository.overdue.value)
+        assertEquals(3, live.transactions.size)
     }
 
     /** The rent was paid twice since the backup was made: going back to it must not lose them, nor add one twice. */

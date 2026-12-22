@@ -322,6 +322,37 @@ class EntrySheetTest : ScreenTest() {
     }
 
     @Test
+    fun theAccountItWasOnStaysOnOfferWhenThatIsInactive() {
+        val ledger = entryLedger(recorded("old", amount = 100_00, daysAgo = 3, account = "bank")).let { l -> l.copy(accounts = l.accounts.map { if (it.id == "bank") it.copy(isActive = false) else it }) }
+        open(ledger, entry = "old")
+        press("Paid from, City Bank")
+        tap("Cash")
+        press("Paid from, Cash")
+        // Not Cash after all.
+        tap("City Bank")
+        assertTrue(shows("Paid from, City Bank"))
+        type("Amount", "120")
+        press("Save changes")
+        closed()
+        assertEquals("bank" to 120_00L, transactions.single().let { it.accountId to it.amount })
+        // A new one can't be put there.
+        go("new")
+        rule.waitUntil(20_000) { shows("Paste it instead") }
+        press("Paid from", exact = false)
+        assertFalse(shows("City Bank", exact = true))
+    }
+
+    @Test
+    fun aNoteCanBeWrittenAnew() {
+        open(entryLedger(recorded("kfc", amount = 850_00, daysAgo = 1, words = "KFC", notes = "Two buckets")), entry = "kfc")
+        type("Notes", "")
+        type("Notes", "Three buckets")
+        press("Save changes")
+        closed()
+        assertEquals("Three buckets", transactions.single().notes)
+    }
+
+    @Test
     fun deletesWithItsBalanceAndBringsBothBack() {
         val message = recorded("sms", amount = 500_00, daysAgo = 2, words = "Shop", sms = "sms:x:0", time = "13:05")
         val fee = recorded("fee", amount = 5_00, daysAgo = 2, words = "Fee", sms = "sms:x:1", time = "13:05")
@@ -385,6 +416,24 @@ class EntrySheetTest : ScreenTest() {
     }
 
     @Test
+    fun whatWasChosenByHandStaysWhenAnEarlierOneFillsInTheRest() {
+        start(entryLedger(recorded("kfc", amount = 850_00, daysAgo = 6, account = "cash", words = "KFC, Dhanmondi")), open = "accounts")
+        tap("City Bank")
+        tap("Transaction")
+        rule.waitUntil(20_000) { shows("Paste it instead") }
+        assertTrue("started from the bank's own page", shows("Paid from, City Bank"))
+        type("Amount", "640")
+        type("Description", "KFC")
+        rule.waitUntil(20_000) { shows("KFC, Dhanmondi") }
+        press("KFC, Dhanmondi")
+        assertTrue("it is still paid from there", shows("Paid from, City Bank"))
+        press("Add expense · ৳640")
+        closed()
+        val t = transactions.single { it.id != "kfc" }
+        assertEquals(listOf("KFC, Dhanmondi", "bank", "food"), listOf(t.description, t.accountId, t.categoryId))
+    }
+
+    @Test
     fun worksOutTheAmountOfASum() {
         open()
         type("Amount", "1200")
@@ -440,6 +489,15 @@ class EntrySheetTest : ScreenTest() {
         press("Paid from", exact = false)
         tap("City Bank")
         assertFalse("another account has its own balance", shows(told))
+    }
+
+    @Test
+    fun anEntryRecordedRightAfterABalanceUpdateChangedTheBalance() {
+        val update = Checkpoint("balance", "cash", today, loggedTime = "00:00:20", balance = 4_000_00, createdAt = 5)
+        val after = recorded("tea", amount = 30_00, daysAgo = 0, words = "Tea").copy(loggedTime = "00:00:40")
+        open(entryLedger(after).copy(checkpoints = listOf(update)), "tea")
+        assertEquals(3_970_00L, app.repository.book.value!!.summary("cash")!!.balance)
+        assertFalse(shows("already includes this date"))
     }
 
     @Test

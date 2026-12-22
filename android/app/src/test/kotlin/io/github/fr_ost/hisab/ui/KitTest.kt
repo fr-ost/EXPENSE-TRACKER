@@ -12,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -40,6 +41,7 @@ import io.github.fr_ost.hisab.ui.kit.ChartLine
 import io.github.fr_ost.hisab.ui.kit.ChartRow
 import io.github.fr_ost.hisab.ui.kit.ChartTip
 import io.github.fr_ost.hisab.ui.kit.Chip
+import io.github.fr_ost.hisab.ui.kit.DatePick
 import io.github.fr_ost.hisab.ui.kit.FigureLine
 import io.github.fr_ost.hisab.ui.kit.Gap
 import io.github.fr_ost.hisab.ui.kit.HButton
@@ -177,6 +179,20 @@ class KitTest {
         for (one in listOf("account", "category", "currency", "month")) {
             which = one
             shoot("pick-$one")
+        }
+    }
+
+    /** A rule until 2099 from a backup, or a phone whose date is years behind after its battery ran out. */
+    @Test
+    fun aDateFarFromTodayCanBeChangedInTheCalendar() {
+        var date by mutableStateOf("2099-12-31")
+        var picked = ""
+        rule.setContent { HisabTheme(false) { key(date) { DatePick(date, onPick = { picked = it }, onDismiss = {}) } } }
+        for (far in listOf("2099-12-31", "1969-02-28")) {
+            date = far
+            rule.onNodeWithText("Choose").performClick()
+            rule.waitForIdle()
+            assertEquals(far, picked)
         }
     }
 

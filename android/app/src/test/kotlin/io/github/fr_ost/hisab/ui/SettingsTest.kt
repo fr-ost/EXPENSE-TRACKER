@@ -156,6 +156,19 @@ class SettingsTest : ScreenTest() {
     }
 
     @Test
+    fun aRateIsReadTheWayTheRatesPageReadsIt() {
+        open()
+        tap("Main currency, BDT", exact = false)
+        tap("US dollar", exact = false)
+        field("1 GBP").performTextInput("1,225")
+        assertTrue("A pasted comma groups the digits: 1,225 isn't 1.225", shows("1225"))
+        field("1 GBP").performTextReplacement("2.")
+        tap("Use USD from now on")
+        rule.waitUntil(20_000) { book.base == "USD" }
+        assertEquals("A point with nothing after it is no mistake", "2", book.fx.rates["GBP"])
+    }
+
+    @Test
     fun theRatesAreOneTapAway() {
         open()
         tap("Exchange rates")

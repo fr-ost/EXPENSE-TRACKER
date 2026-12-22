@@ -66,6 +66,7 @@ class SpeedTest : PhoneTest() {
             longest = maxOf(longest, (System.nanoTime() - began) / 1_000_000)
             Thread.sleep(20)
         }
+        println("the longest wait of a tap: $longest ms, of $changes")
         assertTrue("A tap waited $longest ms", longest < 1_500)
         assertTrue("$changes changes went through", changes >= 10)
     }

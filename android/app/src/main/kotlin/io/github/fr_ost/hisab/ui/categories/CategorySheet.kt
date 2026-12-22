@@ -84,6 +84,8 @@ fun CategorySheet(sheet: Sheet, onClose: () -> Unit) {
     val createdAt = rememberSaveable { System.currentTimeMillis() }
     val problems = rememberProblems()
     var done by rememberSaveable { mutableStateOf(false) }
+    // Turned while it was closing.
+    LaunchedEffect(Unit) { if (done) onClose() }
     var deleting by rememberSaveable { mutableStateOf(false) }
     val color = c.palette(form.color)
     val entries = remember(book, id) { book.live.transactions.count { it.categoryId == id } }

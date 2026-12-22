@@ -48,6 +48,18 @@ class RecurringsTest {
         assertEquals(3, Recurrings.firstIndexOnOrAfter("2026-01-05", Frequency.MONTHLY, "2026-01-01", "2026-03-05"))
     }
 
+    /** A backup may hold any date there is as the next one: looking for it ends with the calendar. */
+    @Test
+    fun theSearchForAnOccurrenceEnds() {
+        for (frequency in Frequency.entries) {
+            assertTrue(Recurrings.firstIndexOnOrAfter("2026-01-05", frequency, "9999-12-31") > 0)
+            assertTrue(Recurrings.firstIndexOnOrAfter("2026-01-05", frequency, "2026-09-28", after = "9999-12-31") > 0)
+        }
+        save(Recurrings.create(data, rent.copy(frequency = Frequency.YEARLY), "2026-09-28", backfill = false))
+        save(listOf(rule().copy(nextOccurrence = "9999-12-31")))
+        assertEquals(emptyList(), Recurrings.upcoming(data, "2026-09-28"))
+    }
+
     @Test
     fun doesNotPostThePastUnlessAskedToBackFill() {
         save(Recurrings.create(data, rent, "2026-09-28", backfill = false))
@@ -159,6 +171,32 @@ class RecurringsTest {
         assertFailsWith<EditError> { Recurrings.create(data, rent.copy(endDate = "2026-01-01"), "2026-09-28", backfill = false) }
         assertFailsWith<EditError> { Recurrings.create(data, rent.copy(categoryId = null), "2026-09-28", backfill = false) }
         assertFailsWith<EditError> { Recurrings.create(data, rent.copy(type = EntryType.TRANSFER, toAccountId = bank, categoryId = null, scope = null), "2026-09-28", backfill = false) }
+    }
+
+    @Test
+    fun aBalanceKnownOnThePaymentsDayHasThePaymentInIt() {
+        save(Recurrings.create(data, rent.copy(startDate = "2026-10-03"), "2026-09-28", backfill = false))
+        save(Recurrings.postAllDue(data, "2026-10-03"))
+        assertEquals(7_800_000, Ledger(data).balance(bank, "2026-10-03"))
+        // What the account's page shows is what the balance sheet compares with, and what is typed there is what the page shows then.
+        val clock = Clock("2026-10-03", "20:00:00")
+        assertEquals(7_800_000, Ledger(data).recordedAt(bank, "2026-10-03", null, clock).balance)
+        val result = Edits.setBalance(data, bank, 7_800_000, "2026-10-03", null, clock)
+        assertEquals(0, result.difference)
+        save(result.records)
+        assertEquals(7_800_000, Ledger(data).balance(bank, "2026-10-03"))
+    }
+
+    @Test
+    fun aRuleMadeTodayCountsFromNowLikeAnyEntry() {
+        val now = 1_790_000_000_000
+        val (today, time) = Clock.at(now)
+        // The balance was checked first: what is planned after that comes out of it.
+        save(Edits.setBalance(data, bank, 9_000_000, today, null, Clock(today, "00:00:01")).records)
+        val rule = Recurring("rule", rent.type, rent.amount, bank, categoryId = rent.categoryId, scope = rent.scope, frequency = rent.frequency, startDate = today, nextOccurrence = today, createdAt = now)
+        save(Recurrings.postDue(data, rule, today, now))
+        assertEquals(time, posted().single().loggedTime)
+        assertEquals(6_800_000, Ledger(data).balance(bank, today))
     }
 
     @Test

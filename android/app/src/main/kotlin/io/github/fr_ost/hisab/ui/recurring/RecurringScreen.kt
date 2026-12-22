@@ -224,7 +224,7 @@ private fun RuleRow(rule: Recurring, added: Int, menuOpen: Boolean, onMenu: (Boo
         Column(Modifier.weight(1f)) {
             WordsAndAmount(
                 Modifier.padding(end = 12.dp),
-                words = { Text(name, style = Hisab.type.bodyStrong, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                words = { Text(name, style = Hisab.type.bodyStrong, color = c.text, maxLines = 4, overflow = TextOverflow.Ellipsis) },
                 amount = { RuleAmount(rule) },
             )
             FlowRow(Modifier.padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
@@ -365,7 +365,7 @@ private fun Coming(coming: List<Pair<Recurring, String>>, unfolded: Boolean, onF
         val stacked = density.fontScale > 1.15f
         (if (unfolded || coming.size <= SHOWN + 1) coming else coming.take(SHOWN)).forEach { (rule, date) ->
             Row(
-                Modifier.fillMaxWidth().clickable(onClickLabel = "Edit", role = Role.Button) { onOpen(rule) }.heightIn(min = 44.dp).padding(horizontal = 18.dp, vertical = 5.dp),
+                Modifier.fillMaxWidth().clickable(onClickLabel = "Edit", role = Role.Button) { onOpen(rule) }.heightIn(min = 48.dp).padding(horizontal = 18.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val day: @Composable (Modifier) -> Unit = { Text(comingDay(date, book.today), style = Hisab.type.small, color = c.textTertiary, modifier = it) }

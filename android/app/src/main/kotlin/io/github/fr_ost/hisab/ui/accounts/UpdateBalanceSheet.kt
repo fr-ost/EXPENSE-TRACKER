@@ -99,6 +99,8 @@ fun UpdateBalanceSheet(accountId: String, onClose: () -> Unit) {
     val newCategory = rememberSaveable { "balance-category-$accountId" }
     val problems = rememberProblems()
     var done by rememberSaveable { mutableStateOf(false) }
+    // Turned while it was closing.
+    LaunchedEffect(Unit) { if (done) onClose() }
     var pickingCategory by rememberSaveable { mutableStateOf(false) }
 
     val date = form.date ?: book.today
@@ -110,11 +112,11 @@ fun UpdateBalanceSheet(accountId: String, onClose: () -> Unit) {
     val kind = if ((difference ?: 0) < 0) CategoryKind.EXPENSE else CategoryKind.INCOME
     val category = book.category(form.categoryId)?.takeIf { it.kind == kind }
 
-    // A category made just now, for this.
+    // A category made just now, for this: who it is usually for comes with it.
     val made = nav.results[newCategory]
     LaunchedEffect(made) {
         if (made != null) {
-            form = form.copy(categoryId = made)
+            form = form.copy(categoryId = made, scope = null)
             problems.drop("categoryId")
             nav.results.remove(newCategory)
         }
@@ -262,7 +264,7 @@ private fun Compared(known: RecordedBalance, difference: Long?, account: Account
                 Column {
                     Text("Difference", style = Hisab.type.small, color = c.textTertiary)
                     when (difference) {
-                        null -> Text("—", style = Hisab.type.figure, color = c.textQuaternary)
+                        null -> Text("—", style = Hisab.type.figure, color = c.textTertiary)
                         0L -> Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Lucide.CircleCheck, contentDescription = null, tint = c.positiveText, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(7.dp))

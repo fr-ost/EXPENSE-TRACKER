@@ -46,7 +46,8 @@ class HomeWidgetTest : PhoneTest() {
 
     private val alarms get() = alarms(HomeWidget::class.java)
 
-    private fun text(view: Int): String = widgets.getViewFor(id).findViewById<TextView>(view).text.toString()
+    /** Never read while it is being painted: one line would be new and the next one still from before. */
+    private fun text(view: Int): String = synchronized(HomeWidget) { widgets.getViewFor(id).findViewById<TextView>(view).text.toString() }
     private val total get() = text(R.id.widget_total)
     private val month get() = text(R.id.widget_month)
     private val name get() = Words.month(Dates.monthOf(Dates.today())).substringBefore(' ')

@@ -38,6 +38,7 @@ import io.github.fr_ost.hisab.ui.Screen
 import io.github.fr_ost.hisab.ui.backup.BY_HAND
 import io.github.fr_ost.hisab.ui.backup.Made
 import io.github.fr_ost.hisab.ui.backup.asksAboutDamage
+import io.github.fr_ost.hisab.ui.entry.chipRows
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.HButton
@@ -119,7 +120,8 @@ internal fun rememberAttention(changedAt: Long): AttentionState {
     @Composable
     fun putOff(key: String): Pair<Boolean, () -> Unit> {
         var until by remember { mutableStateOf(app.preferences.recall(key)) }
-        return until.let { it != null && it > book.today } to { until = Dates.addDays(book.today, 14).also { app.preferences.remember(key, it) } }
+        // Further off than that, it was put off while the phone's date was wrong.
+        return until.let { it != null && it > book.today && it <= Dates.addDays(book.today, 14) } to { until = Dates.addDays(book.today, 14).also { app.preferences.remember(key, it) } }
     }
     val (smsPutOff, smsLater) = putOff(SMS_LATER)
     val (backupPutOff, backupLater) = putOff(BACKUP_LATER)
@@ -236,7 +238,7 @@ private fun AttentionRow(icon: ImageVector, tone: NoteTone, title: String, text:
             Text(title, style = Hisab.type.bodyStrong, color = c.text)
             if (text != null) Text(text, style = Hisab.type.small, color = c.textTertiary)
             if (actions.isNotEmpty()) {
-                FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = chipRows()) {
                     actions.forEachIndexed { i, (label, act) -> HButton(label, act, kind = if (i == 0) ButtonKind.SOFT else ButtonKind.GHOST, compact = true, busy = busy && i == 0, enabled = !busy) }
                 }
             }

@@ -30,20 +30,23 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DatePickerState
+import androidx.compose.material3.DisplayMode
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerDialog
 import androidx.compose.material3.getSelectedDate
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -59,11 +62,16 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -86,18 +94,20 @@ import io.github.fr_ost.hisab.core.Words
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import java.time.LocalDate
+import java.util.Locale
 
 // Everything a person types into or picks from. A label sits above its field,
 // a hint or what is wrong under it, as on the website.
 
 @Composable
-private fun FieldLabel(label: String?, optional: Boolean, end: (@Composable () -> Unit)? = null) {
+private fun FieldLabel(label: String?, optional: Boolean, end: (@Composable () -> Unit)? = null, said: Boolean = false) {
     if (label == null) return
     val words = @Composable {
         // As one word: with large letters it goes on a line of its own.
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(label, style = Hisab.type.label, color = Hisab.colors.text)
-            if (optional) Text("(optional)", style = Hisab.type.small, color = Hisab.colors.textTertiary)
+            Text(label, style = Hisab.type.label, color = Hisab.colors.text, modifier = if (said) Modifier.alreadySaid() else Modifier)
+            // As high as the label itself, or a field beside one without it would stand lower.
+            if (optional) Text("(optional)", style = Hisab.type.small.copy(lineHeight = Hisab.type.label.lineHeight), color = Hisab.colors.textTertiary)
         }
     }
     if (end == null) {
@@ -115,8 +125,14 @@ private fun FieldLabel(label: String?, optional: Boolean, end: (@Composable () -
 private fun FieldNote(hint: String?, error: String?) {
     val c = Hisab.colors
     val text = error ?: hint ?: return
-    Text(text, style = Hisab.type.small, color = if (error != null) c.negativeText else c.textTertiary, modifier = Modifier.padding(top = 5.dp))
+    Text(text, style = Hisab.type.small, color = if (error != null) c.negativeText else c.textTertiary, modifier = Modifier.padding(top = 5.dp).then(if (error != null) Modifier.announced() else Modifier))
 }
+
+/** What is wrong is read out as it appears: the button that found it is where a screen reader still is. */
+fun Modifier.announced(): Modifier = semantics { liveRegion = LiveRegionMode.Polite }
+
+/** For words that are in the description of what they stand in, or beside: a screen reader would read them twice. */
+fun Modifier.alreadySaid(): Modifier = semantics { hideFromAccessibility() }
 
 /** A field to type in. The keyboard only opens when it is tapped. */
 @Composable
@@ -182,7 +198,7 @@ fun TextInput(
                         Spacer(Modifier.width(6.dp))
                     }
                     Box(Modifier.weight(1f).then(room)) {
-                        if (value.isEmpty() && placeholder != null) Text(placeholder, style = style, color = c.textTertiary.copy(alpha = 0.75f), maxLines = if (singleLine) 1 else 4, overflow = TextOverflow.Ellipsis)
+                        if (value.isEmpty() && placeholder != null) Text(placeholder, style = style, color = c.textTertiary, maxLines = if (singleLine) 1 else 4, overflow = TextOverflow.Ellipsis)
                         field()
                     }
                     if (suffix != null) {
@@ -193,6 +209,16 @@ fun TextInput(
                 FieldNote(hint, error)
             }
         },
+    )
+}
+
+/** Looks through what is under it. `label` is its name for a screen reader: the placeholder says it only until something is typed. */
+@Composable
+fun SearchInput(value: String, onValueChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, label: String = placeholder) {
+    val focus = LocalFocusManager.current
+    TextInput(
+        value, onValueChange, modifier.semantics { if (value.isNotEmpty() || label != placeholder) contentDescription = label }, placeholder = placeholder, icon = Lucide.Search,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
     )
 }
 
@@ -342,7 +368,7 @@ fun AmountHero(
                         visualTransformation = GroupedAmount(grouping),
                         decorationBox = { field ->
                             Box {
-                                if (value.isEmpty()) Text("0", style = style, color = c.textQuaternary, maxLines = 1)
+                                if (value.isEmpty()) Text("0", style = style, color = c.textTertiary.copy(alpha = 0.75f), maxLines = 1)
                                 field()
                             }
                         },
@@ -351,7 +377,7 @@ fun AmountHero(
             }
             if (trailing != null || signed) Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { trailing?.invoke() }
         }
-        if (error != null) Text(error, style = Hisab.type.small, color = c.negativeText, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+        if (error != null) Text(error, style = Hisab.type.small, color = c.negativeText, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp).announced())
     }
 }
 
@@ -379,7 +405,8 @@ fun SelectInput(
     val c = Hisab.colors
     val focus = LocalFocusManager.current
     Column(modifier.fillMaxWidth()) {
-        FieldLabel(label, optional, labelEnd)
+        // The field says its name itself. Before quick choices the label tells what they are for.
+        FieldLabel(label, optional, labelEnd, said = labelEnd == null && !optional)
         Row(
             Modifier
                 .fillMaxWidth()
@@ -409,11 +436,11 @@ fun SelectInput(
                 color = if (value == null) c.textTertiary else c.text,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).alreadySaid(),
             )
             if (detail != null) {
                 Spacer(Modifier.width(8.dp))
-                Text(detail, style = Hisab.type.smallAmount, color = c.textTertiary, maxLines = 1)
+                Text(detail, style = Hisab.type.smallAmount, color = c.textTertiary, maxLines = 1, modifier = Modifier.alreadySaid())
             }
             Spacer(Modifier.width(8.dp))
             if (onClear != null && value != null) {
@@ -440,12 +467,40 @@ fun DateInput(value: String?, onChange: (String) -> Unit, today: String, modifie
     if (open) DatePick(value ?: today, onPick = { onChange(it); open = false }, onDismiss = { open = false }, latest = latest)
 }
 
+/**
+ * The calendar in the phone's language, with the figures its number keys type:
+ * on a phone in Bangla a date typed as 15/08/2024 is read in Bangla figures
+ * otherwise, and refused.
+ */
+@Composable
+private fun rememberCalendar(start: LocalDate, years: IntRange, offered: SelectableDates): DatePickerState {
+    val phone = LocalLocale.current.platformLocale
+    val locale = remember(phone) { runCatching { Locale.Builder().setLocale(phone).setUnicodeLocaleKeyword("nu", "latn").build() }.getOrDefault(phone) }
+    return rememberSaveable(
+        saver = listSaver(
+            save = { listOf(it.selectedDateMillis, it.displayedMonthMillis, if (it.displayMode == DisplayMode.Input) 1L else 0L) },
+            restore = { (picked, month, typing) -> DatePickerState(locale, picked, month, years, if (typing == 1L) DisplayMode.Input else DisplayMode.Picker, offered) },
+        ),
+    ) { DatePickerState(locale, start, yearRange = years, selectableDates = offered) }
+}
+
+/** A day in milliseconds, as the calendar counts them. */
+private const val DAY = 86_400_000L
+
+/** A calendar to pick from. Days after `latest` are greyed: they can't be chosen. */
 @Composable
 fun DatePick(initial: String, onPick: (String) -> Unit, onDismiss: () -> Unit, latest: String? = null) {
     val c = Hisab.colors
     val start = remember(initial) { runCatching { LocalDate.parse(initial) }.getOrDefault(LocalDate.now()) }
     val last = latest?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-    val state = rememberDatePickerState(initialSelectedDate = start, yearRange = 1970..(LocalDate.now().year + 10))
+    val offered = remember(last) {
+        object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = last == null || utcTimeMillis <= last.toEpochDay() * DAY
+            override fun isSelectableYear(year: Int) = last == null || year <= last.year
+        }
+    }
+    // The date it has is always one to choose from: a rule from a backup may end in 2099, and a phone's clock may be years behind.
+    val state = rememberCalendar(start, minOf(1970, start.year)..maxOf(LocalDate.now().year + 10, start.year), offered)
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
@@ -482,7 +537,7 @@ fun TimePick(initial: String, onPick: (String) -> Unit, onDismiss: () -> Unit, t
     val state = rememberTimePickerState(initialHour = initial.take(2).toIntOrNull() ?: 12, initialMinute = initial.drop(3).take(2).toIntOrNull() ?: 0, is24Hour = false)
     TimePickerDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title, style = Hisab.type.section, color = Hisab.colors.text, modifier = Modifier.padding(bottom = 16.dp)) },
+        title = { Text(title, style = Hisab.type.section, color = Hisab.colors.text, modifier = Modifier.padding(bottom = 16.dp).semantics { heading() }) },
         confirmButton = { HButton("Choose", { onPick(Dates.time(state.hour, state.minute)) }, compact = true) },
         dismissButton = { HButton("Cancel", onDismiss, kind = ButtonKind.GHOST, compact = true) },
         containerColor = Hisab.colors.surface,

@@ -43,8 +43,12 @@ object Recurrings {
             val days = Dates.daysBetween(date, startDate)
             index = maxOf(0, (days / (when (frequency) { Frequency.WEEKLY -> 7; Frequency.MONTHLY -> 31; Frequency.YEARLY -> 366 })).toInt() - 1)
         }
-        while (occurrenceDate(startDate, frequency, index) < date || (after != null && occurrenceDate(startDate, frequency, index) <= after)) index++
-        return index
+        while (true) {
+            val at = occurrenceDate(startDate, frequency, index)
+            // After 9999-12-31 ("+10000-01-01") no day counts as later: a file may hold any, and looking on would never end.
+            if (at.length > 10 || (at >= date && (after == null || at > after))) return index
+            index++
+        }
     }
 
     private fun schedule(rule: Recurring, index: Int): Recurring {
@@ -151,12 +155,18 @@ object Recurrings {
     /** The id an occurrence gets: the same on every phone. */
     fun occurrenceId(ruleId: String, date: String) = Ids.stable("recurring", ruleId, date)
 
-    /** Post every due occurrence of one rule (the rule, changed, comes first in the result). */
-    fun postDue(data: LedgerData, rule: Recurring, today: String, now: Long = System.currentTimeMillis()): List<Synced> {
+    /**
+     * Post every due occurrence of one rule (the rule, changed, comes first in
+     * the result). `planned`: it came due by itself and counts from the start
+     * of its day; for a rule made or resumed just now, today's counts from now,
+     * like any entry.
+     */
+    fun postDue(data: LedgerData, rule: Recurring, today: String, now: Long = System.currentTimeMillis(), planned: Boolean = false): List<Synced> {
         val next = rule.nextOccurrence
         if (!rule.isActive || next == null || next > today) return listOf(rule)
         val posted = mutableListOf<Synced>()
         var working = data.withRecords(listOf(rule))
+        val clock = Clock.at(now).takeIf { it.today == today } ?: Clock(today)
         var index = rule.occurrenceIndex
         var pause = false
         while (posted.size < MAX_POSTS) {
@@ -167,8 +177,9 @@ object Recurrings {
             val known = working.transactions.any { it.id == id || (!it.deleted && it.recurringId == rule.id && it.occurrenceDate == date) }
             if (!known) {
                 val transaction = try {
-                    // Checked as a brand-new entry, at the end of its day.
-                    Edits.resolve(working, entry(rule, date), Clock(today), id, now).copy(recurringId = rule.id, occurrenceDate = date)
+                    // Checked as a brand-new entry.
+                    val entry = Edits.resolve(working, entry(rule, date), clock, id, now).copy(recurringId = rule.id, occurrenceDate = date)
+                    if (planned) entry.copy(loggedTime = Ledger.START_OF_DAY) else entry
                 } catch (_: EditError) {
                     pause = true
                     null
@@ -220,7 +231,7 @@ object Recurrings {
         var working = data
         val changed = mutableListOf<Synced>()
         for (rule in data.live().recurring.filter { it.isActive && it.nextOccurrence != null && it.nextOccurrence <= today }) {
-            val records = postDue(working, rule, today, now)
+            val records = postDue(working, rule, today, now, planned = true)
             if (records.size == 1 && records[0] == rule) continue
             changed += records
             working = working.withRecords(records)

@@ -35,10 +35,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.fr_ost.hisab.AppLock
 import io.github.fr_ost.hisab.ui.LocalApp
 import io.github.fr_ost.hisab.ui.Page
+import io.github.fr_ost.hisab.ui.entry.chipRows
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.CardTitle
@@ -87,6 +89,11 @@ fun LockSettingsScreen() {
         onPauseOrDispose { }
     }
 
+    // A PIN in place of the phone's screen lock is for whoever has just shown they can open it, not for whoever comes back to Hisab later.
+    LifecycleStartEffect(Unit) {
+        onStopOrDispose { if (task == PinTask.SET && lock.method == AppLock.Method.DEVICE && available && activity?.isChangingConfigurations != true) task = null }
+    }
+
     fun said() = notices.show(if (lock.method == AppLock.Method.NONE) "App lock is off" else "App lock is on")
 
     /** With the phone's screen lock in force that is what shows who asks; if the phone has none any more there is nothing left to ask. */
@@ -133,7 +140,7 @@ fun LockSettingsScreen() {
         }
         if (method != AppLock.Method.NONE) {
             item {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     HButton("Lock now", { lock.lockNow() }, kind = ButtonKind.SECONDARY, icon = Lucide.LockKeyhole)
                     if (method == AppLock.Method.PIN) HButton("Change PIN", { task = PinTask.CHANGE }, kind = ButtonKind.SECONDARY, icon = Lucide.KeyRound)
                 }
@@ -142,7 +149,7 @@ fun LockSettingsScreen() {
                 HCard {
                     CardTitle("When to lock", "How long after you leave Hisab. If Android closes it in the meantime, it always opens locked.")
                     Gap(10)
-                    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = chipRows()) {
                         DELAYS.forEach { (minutes, words) -> Chip(words, delay == minutes, { lock.delay.value = minutes }) }
                     }
                 }

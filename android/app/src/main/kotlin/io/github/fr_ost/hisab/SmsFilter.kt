@@ -21,13 +21,10 @@ object SmsFilter {
     private val PERSON = Regex("""^\+?\d{8,15}$""")
     private val SEPARATORS = Regex("""[\s\-().]""")
 
-    private const val CURRENCY = """(?:৳|টাকা|(?<![A-Za-z])(?:tk|bdt|taka|usd|inr|rs|eur|gbp|aed|sar|myr|sgd|cad|aud)(?![A-Za-z]))"""
+    private const val CURRENCY = """(?:৳|টাকা|[$€£₹]|(?<![A-Za-z])(?:tk|bdt|taka|usd|inr|rs|eur|gbp|aed|sar|myr|sgd|cad|aud|pkr)(?![A-Za-z]))"""
     private const val AMOUNT = """\d[\d,]*(?:\.\d{1,2})?"""
     private val MONEY = Regex("""(?i)$CURRENCY\.?\s*[:.]?\s*$AMOUNT|$AMOUNT\s*(?:/-)?\s*$CURRENCY""")
     private val BALANCE = Regex("""(?i)(?<![A-Za-z])(?:balance|bal|avl)(?![A-Za-z]).{0,24}?\d""")
-    private val CODE = Regex(
-        """(?i)(?<![A-Za-z])(?:(?:pin|password|your\s+code)\s*(?:is)?\s*[:=-]?\s*\d{3,8}(?!\d)|otp|one[\s-]?time\s*(?:pass(?:word|code)?|pin|code)|verification\s*code|security\s*code|passcode|auth(?:entication)?\s*code)(?![A-Za-z])|ওটিপি|ভেরিফিকেশন""",
-    )
 
     fun isBusinessSender(sender: String): Boolean {
         val compact = sender.replace(SEPARATORS, "")
@@ -43,9 +40,7 @@ object SmsFilter {
         val text = body.trim()
         if (text.isEmpty() || text.length > MAX_TEXT || !isBusinessSender(sender)) return false
         val plain = asciiDigits(text)
-        // "Never share your OTP or PIN" under a payment isn't a code.
-        if (CODE.containsMatchIn(SmsCheck.body(plain))) return false
-        return MONEY.containsMatchIn(plain) || BALANCE.containsMatchIn(plain)
+        return (MONEY.containsMatchIn(plain) || BALANCE.containsMatchIn(plain)) && !SmsCheck.givesCode(text)
     }
 
     /**

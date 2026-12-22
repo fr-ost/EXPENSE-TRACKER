@@ -1,6 +1,7 @@
 package io.github.fr_ost.hisab.phone
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
@@ -26,6 +27,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 
 /** What Hisab says while it isn't open: how much it gives away, where a tap leads, and Undo. */
 class NotifierTest : PhoneTest() {
@@ -94,6 +96,26 @@ class NotifierTest : PhoneTest() {
         manager.cancelAll()
         receive(cashOut(3, amount = 800))
         assertTrue("$titles", "৳800" in titles.single()!!)
+    }
+
+    /** Said while Hisab was open, before the lock was turned on or the amounts were hidden: it is still on the screen. */
+    @Test
+    fun whatWasSaidWithAmountsGoesWhenTheyAreHidden() {
+        begin()
+        fun goesWith(id: Int, name: String, hide: () -> Unit) {
+            settle()
+            receive(cashOut(id, amount = 650 + id))
+            Notifier(app).waiting(2)
+            Notifier(app).budget(10, "Personal budget is 90% used", "৳900 of ৳1,000")
+            assertTrue(name, shown.any { "৳${650 + id}" in it.extras.toString() } && shown.any { "৳900" in it.extras.toString() })
+            hide()
+            until(name) { shown.map { it.title } == listOf("2 SMS need a look") }
+        }
+        goesWith(1, "the eye") { app.preferences.hideAmounts.value = true }
+        app.preferences.hideAmounts.value = false
+        goesWith(2, "a lock") { app.lock.setPin("2468") }
+        app.preferences.notifyDetails.value = true
+        goesWith(3, "the switch on the lock's page") { app.preferences.notifyDetails.value = false }
     }
 
     @Test
@@ -195,6 +217,57 @@ class NotifierTest : PhoneTest() {
         assertEquals(0, titles.size)
     }
 
+    /** Whoever holds the phone can tap it, and Hisab's lock isn't asked. */
+    @Test
+    fun withALockOnHisabNothingIsTakenBackOutsideIt() {
+        begin()
+        app.lock.setPin("2468")
+        receive(cashOut(1))
+        app.preferences.notifyDetails.value = true
+        receive(cashOut(2, amount = 700))
+        assertEquals(2, titles.size)
+        assertEquals(0, shown.count { it.actions != null })
+        assertTrue("A tap still leads to it, behind the lock", shown.first { it.title!!.contains("700") }.opens!!.startsWith("entry:"))
+    }
+
+    /** The notification is older than the lock. */
+    @Test
+    fun aLockTurnedOnLaterIsAskedToo() {
+        begin()
+        app.preferences.notifyDetails.value = true
+        receive(cashOut())
+        val notification = shown.single { it.actions != null }
+        app.lock.setPin("2468")
+        tapUndo(notification)
+        assertEquals(4_000_00L, app.repository.bookNow().summary("bkash")!!.balance)
+        assertEquals("It's still told of", 1, titles.size)
+    }
+
+    /** The phone's own lock screen shows notifications to anyone, with their buttons. */
+    @Test
+    fun aLockedPhoneIsUnlockedBeforeUndo() {
+        begin()
+        receive(cashOut())
+        assertTrue(shown.single { it.actions != null }.actions.single().isAuthenticationRequired)
+    }
+
+    /** Before Android 12 a notification can't ask for that. */
+    @Test
+    @Config(sdk = [26])
+    fun onALockedOlderPhoneUndoDoesNothingYet() {
+        begin()
+        receive(cashOut())
+        val notification = shown.single { it.actions != null }
+        val phone = shadowOf(app.getSystemService(KeyguardManager::class.java))
+        phone.setIsDeviceLocked(true)
+        tapUndo(notification)
+        assertEquals("It's still told of, and still there", 1, titles.size)
+        assertEquals(4_000_00L, app.repository.bookNow().summary("bkash")!!.balance)
+        phone.setIsDeviceLocked(false)
+        tapUndo(notification)
+        assertEquals(emptyList<Notification>(), shown)
+    }
+
     // ---- When Hisab is opened ------------------------------------------------------------------
 
     @Test
@@ -244,7 +317,7 @@ class NotifierTest : PhoneTest() {
         settle()
     }
 
-    /** Until what follows a change (the widget, the budgets) has followed it. */
+    /** Until what follows a change (the widget, the budgets, the notifications) has followed it. */
     private fun settle() {
         until("the book") { app.repository.book.value?.all === app.repository.data.value }
         Thread.sleep(150)

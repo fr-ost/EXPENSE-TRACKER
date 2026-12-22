@@ -110,6 +110,10 @@ abstract class ScreenTest {
         dir.mkdirs()
         val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        if (System.getenv("HISAB_FAULTS") != null) runCatching {
+            File(dir, "$name.faults").writeText(faults().joinToString("\n"))
+            File(dir, "$name.stops").writeText(stops().joinToString("\n"))
+        }.onFailure { File(dir, "$name.faults").writeText("INSPECTION FAILED $it ${it.stackTrace.take(6)}") }
     }
 
     /** The last thing on the screen with this text (or spoken label): what an open sheet shows is after the page under it. */

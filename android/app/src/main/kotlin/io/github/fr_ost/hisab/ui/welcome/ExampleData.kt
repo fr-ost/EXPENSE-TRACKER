@@ -11,6 +11,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import io.github.fr_ost.hisab.HisabApplication
 import io.github.fr_ost.hisab.core.Ids
 import io.github.fr_ost.hisab.data.Book
@@ -45,7 +47,7 @@ fun ExampleCard(modifier: Modifier = Modifier) {
     HCard(modifier) {
         IconBadge(Lucide.Sparkles, c.palette("violet"))
         Gap(12)
-        Text("This is example data", style = Hisab.type.section, color = c.text)
+        Text("This is example data", style = Hisab.type.section, color = c.text, modifier = Modifier.semantics { heading() })
         Gap(4)
         Text("A year of an invented person's money, to look around in and try things out. When you have seen enough, start with your own.", style = Hisab.type.body, color = c.textSecondary)
         Gap(14)

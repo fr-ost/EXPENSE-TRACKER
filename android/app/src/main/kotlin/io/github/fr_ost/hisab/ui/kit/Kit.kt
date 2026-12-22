@@ -103,15 +103,15 @@ fun HCard(
 @Composable
 fun ListCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = HCard(modifier, padding = PaddingValues(vertical = 6.dp), content = content)
 
-/** What a card is about, with a quiet line under it and maybe a link at the end. */
+/** What a card is about, maybe with a link at the end of that line, and a quiet line under both. */
 @Composable
 fun CardTitle(title: String, subtitle: String? = null, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = Hisab.type.section, color = Hisab.colors.text, modifier = Modifier.semantics { heading() })
-            if (!subtitle.isNullOrEmpty()) Text(subtitle, style = Hisab.type.small, color = Hisab.colors.textTertiary)
+    Column(modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.Top) {
+            Text(title, style = Hisab.type.section, color = Hisab.colors.text, modifier = Modifier.weight(1f).semantics { heading() })
+            action?.invoke()
         }
-        action?.invoke()
+        if (!subtitle.isNullOrEmpty()) Text(subtitle, style = Hisab.type.small, color = Hisab.colors.textTertiary)
     }
 }
 
@@ -138,7 +138,7 @@ fun EmptyState(icon: ImageVector, title: String, text: String, modifier: Modifie
             Icon(icon, contentDescription = null, tint = c.textTertiary, modifier = Modifier.size(24.dp))
         }
         Spacer(Modifier.height(14.dp))
-        Text(title, style = Hisab.type.section, color = c.text, textAlign = TextAlign.Center)
+        Text(title, style = Hisab.type.section, color = c.text, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(4.dp))
         Text(text, style = Hisab.type.body, color = c.textTertiary, textAlign = TextAlign.Center)
         if (action != null) {
@@ -161,7 +161,8 @@ fun Note(text: String, tone: NoteTone = NoteTone.PLAIN, icon: ImageVector? = nul
         NoteTone.NEGATIVE -> c.negativeSoft to c.negativeText
         NoteTone.PLAIN -> c.surfaceMuted to c.textSecondary
     }
-    Row(modifier.fillMaxWidth().clip(Hisab.control).background(soft).padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.Top) {
+    val said = if (tone == NoteTone.NEGATIVE) Modifier.announced() else Modifier
+    Row(modifier.fillMaxWidth().clip(Hisab.control).background(soft).padding(horizontal = 14.dp, vertical = 11.dp).then(said), verticalAlignment = Alignment.Top) {
         if (icon != null) {
             Icon(icon, contentDescription = null, tint = strong, modifier = Modifier.padding(top = 2.dp).size(16.dp))
             Spacer(Modifier.width(10.dp))
@@ -196,6 +197,7 @@ fun ColorDot(color: Color, modifier: Modifier = Modifier, size: Dp = 8.dp) {
 
 enum class ButtonKind { PRIMARY, SECONDARY, SOFT, GHOST, DANGER }
 
+/** `label`: what a screen reader says when `text` is short. */
 @Composable
 fun HButton(
     text: String,
@@ -206,6 +208,7 @@ fun HButton(
     enabled: Boolean = true,
     busy: Boolean = false,
     compact: Boolean = false,
+    label: String? = null,
 ) {
     val c = Hisab.colors
     val (back, front) = when (kind) {
@@ -224,6 +227,7 @@ fun HButton(
             .background(back)
             .then(if (kind == ButtonKind.SECONDARY) Modifier.border(1.dp, c.borderStrong, shape) else Modifier)
             .clickable(enabled = enabled && !busy, role = Role.Button, onClick = onClick)
+            .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
             .defaultMinSize(minHeight = if (compact) 36.dp else 48.dp)
             .padding(horizontal = if (compact) 13.dp else 18.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.Center,
@@ -236,7 +240,7 @@ fun HButton(
             Icon(icon, contentDescription = null, tint = front, modifier = Modifier.size(if (compact) 15.dp else 17.dp))
             Spacer(Modifier.width(if (compact) 7.dp else 9.dp))
         }
-        Text(text, style = if (compact) Hisab.type.label else Hisab.type.button, color = front, textAlign = TextAlign.Center)
+        Text(text, style = if (compact) Hisab.type.label else Hisab.type.button, color = front, textAlign = TextAlign.Center, modifier = if (label != null) Modifier.alreadySaid() else Modifier)
     }
 }
 
@@ -269,7 +273,7 @@ fun BarAction(text: String, onClick: () -> Unit, icon: ImageVector = Lucide.Plus
     if (cramped()) {
         HIconButton(icon, label, onClick, tint = Hisab.colors.text)
     } else {
-        HButton(text, onClick, Modifier.padding(end = 8.dp).then(if (label == text) Modifier else Modifier.semantics { contentDescription = label }), kind = kind, icon = icon, compact = true)
+        HButton(text, onClick, Modifier.padding(end = 8.dp), kind = kind, icon = icon, compact = true, label = label.takeIf { it != text })
     }
 }
 
@@ -453,7 +457,7 @@ fun NavRow(title: String, icon: ImageVector, onClick: () -> Unit, modifier: Modi
     HRow(
         title = title,
         subtitle = subtitle,
-        subtitleLines = 2,
+        subtitleLines = 4,
         modifier = modifier,
         leading = {
             Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(c.surfaceMuted), contentAlignment = Alignment.Center) {
@@ -547,9 +551,9 @@ fun Modifier.framed(): Modifier = border(1.dp, Hisab.colors.border, Hisab.contro
 
 /**
  * Words at the start and an amount at the end of one line. An amount is
- * never cut: when the two don't fit side by side (large letters, a narrow
- * phone), or no word would fit beside it, it goes on its own line under the
- * words.
+ * never cut and a word never broken: when the two don't fit side by side
+ * (large letters, a narrow phone), the amount goes on its own line under the
+ * words. So it does when long words would be squeezed beside it.
  */
 @Composable
 fun WordsAndAmount(modifier: Modifier = Modifier, words: @Composable () -> Unit, amount: @Composable () -> Unit) {
@@ -559,12 +563,17 @@ fun WordsAndAmount(modifier: Modifier = Modifier, words: @Composable () -> Unit,
         val figures = amountParts.map { it.measure(Constraints(maxWidth = room)) }
         val figuresWidth = figures.maxOfOrNull { it.width } ?: 0
         val figuresHeight = figures.sumOf { it.height }
-        val beside = figuresWidth == 0 || (figuresWidth + gap <= room * 0.58f && room - figuresWidth - gap >= 80.sp.roundToPx())
-        val wordsWidth = if (figuresWidth == 0 || !beside) room else room - figuresWidth - gap
+        val longestWord = wordParts.maxOfOrNull { it.minIntrinsicWidth(Constraints.Infinity) } ?: 0
+        val left = room - figuresWidth - gap
+        fun high(width: Int) = wordParts.sumOf { it.minIntrinsicHeight(width) }
+        // Squeezed: more than a line higher than with all of the width, the amount under them included.
+        fun squeezed() = wordParts.any { it.maxIntrinsicWidth(Constraints.Infinity) > left } && high(left) > high(room) + figuresHeight + 20.sp.roundToPx()
+        val beside = figuresWidth == 0 || (figuresWidth + gap <= room * 0.58f && left >= maxOf(longestWord, 80.sp.roundToPx()) && !squeezed())
+        val wordsWidth = if (figuresWidth == 0 || !beside) room else left
         val texts = wordParts.map { it.measure(Constraints(maxWidth = wordsWidth)) }
         val textsHeight = texts.sumOf { it.height }
-        val height = if (beside) maxOf(textsHeight, figuresHeight) else textsHeight + 2.dp.roundToPx() + figuresHeight
-        layout(room, height.coerceAtLeast(constraints.minHeight)) {
+        val height = (if (beside) maxOf(textsHeight, figuresHeight) else textsHeight + 2.dp.roundToPx() + figuresHeight).coerceAtLeast(constraints.minHeight)
+        layout(room, height) {
             var y = if (beside) (height - textsHeight) / 2 else 0
             texts.forEach { it.placeRelative(0, y); y += it.height }
             y = if (beside) (height - figuresHeight) / 2 else height - figuresHeight

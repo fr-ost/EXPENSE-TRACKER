@@ -25,6 +25,7 @@ import io.github.fr_ost.hisab.ui.Screen
 import io.github.fr_ost.hisab.ui.Tab
 import io.github.fr_ost.hisab.ui.budgets.BudgetSummary
 import io.github.fr_ost.hisab.ui.icons.Lucide
+import io.github.fr_ost.hisab.ui.kind
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.CardTitle
 import io.github.fr_ost.hisab.ui.kit.EmptyState
@@ -33,7 +34,6 @@ import io.github.fr_ost.hisab.ui.kit.HCard
 import io.github.fr_ost.hisab.ui.kit.ListCard
 import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
 import io.github.fr_ost.hisab.ui.theme.Hisab
-import io.github.fr_ost.hisab.ui.title
 
 // The lower half of the overview: budgets, the latest transactions, accounts.
 
@@ -101,7 +101,7 @@ private fun AccountLine(account: Account, onClick: () -> Unit) {
             words = {
                 Column {
                     Text(account.name, style = Hisab.type.bodyStrong, color = c.text)
-                    Text(account.type.title, style = Hisab.type.small, color = c.textTertiary)
+                    account.kind?.let { Text(it, style = Hisab.type.small, color = c.textTertiary) }
                 }
             },
             amount = { Text(book.money(balance, account.currency), style = Hisab.type.amount, color = c.balance(balance), maxLines = 1, softWrap = false) },

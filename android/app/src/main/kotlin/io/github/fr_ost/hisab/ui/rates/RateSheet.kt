@@ -6,6 +6,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +66,8 @@ fun RateSheet(currency: String, onClose: () -> Unit) {
     // "122." is on its way to a decimal, and a rate already.
     val entered = typed.removeSuffix(".")
     var done by rememberSaveable { mutableStateOf(false) }
+    // Turned while it was closing.
+    LaunchedEffect(Unit) { if (done) onClose() }
     val problems = rememberProblems()
     val conversion = known.conversion
 

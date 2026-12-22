@@ -51,6 +51,7 @@ import io.github.fr_ost.hisab.ui.TotalBalance
 import io.github.fr_ost.hisab.ui.hint
 import io.github.fr_ost.hisab.ui.iconKey
 import io.github.fr_ost.hisab.ui.icons.Lucide
+import io.github.fr_ost.hisab.ui.kind
 import io.github.fr_ost.hisab.ui.kit.BarAction
 import io.github.fr_ost.hisab.ui.kit.EmptyState
 import io.github.fr_ost.hisab.ui.kit.GroupTitle
@@ -140,9 +141,8 @@ internal fun AccountRow(summary: AccountSummary, modifier: Modifier = Modifier, 
             Modifier.weight(1f),
             words = {
                 Column {
-                    Text(account.name, style = Hisab.type.bodyStrong, color = if (account.isActive) c.text else c.textSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    // "Cash" that is cash says so once.
-                    val about = listOfNotNull(account.type.title.takeIf { !it.equals(account.name, ignoreCase = true) }, account.currency.takeIf { it != book.base }).joinToString(" · ")
+                    Text(account.name, style = Hisab.type.bodyStrong, color = if (account.isActive) c.text else c.textSecondary, maxLines = 5, overflow = TextOverflow.Ellipsis)
+                    val about = listOfNotNull(account.kind, account.currency.takeIf { it != book.base }).joinToString(" · ")
                     if (about.isNotEmpty()) Text(about, style = Hisab.type.small, color = c.textTertiary)
                     Text(summary.lastWords(book.today), style = Hisab.type.small, color = c.textTertiary)
                 }

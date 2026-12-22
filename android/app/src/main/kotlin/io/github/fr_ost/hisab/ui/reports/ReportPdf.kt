@@ -426,7 +426,9 @@ class ReportPdf(context: Context, private val book: Book, private val view: Repo
                 if (value <= 0) return@forEachIndexed
                 val start = centre - width * colors.size / 2 + series * width
                 val round = minOf(width / 2, 2f)
-                val bar = Path().apply { addRoundRect(RectF(start + 0.4f, height(value), start + width - 0.4f, bottom), floatArrayOf(round, round, round, round, 0f, 0f, 0f, 0f), Path.Direction.CW) }
+                // Beside a very large one a small one is still a thin line, as on the page.
+                val end = minOf(height(value), bottom - 0.75f)
+                val bar = Path().apply { addRoundRect(RectF(start + 0.4f, end, start + width - 0.4f, bottom), floatArrayOf(round, round, round, round, 0f, 0f, 0f, 0f), Path.Direction.CW) }
                 val color = fill(colors[series])
                 mark { it.drawPath(bar, color) }
             }

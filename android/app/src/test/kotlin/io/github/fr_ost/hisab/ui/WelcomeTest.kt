@@ -45,6 +45,7 @@ import io.github.fr_ost.hisab.phone.SmsReading
 import io.github.fr_ost.hisab.ui.welcome.EXAMPLE_SMS
 import io.github.fr_ost.hisab.ui.welcome.Welcoming
 import java.io.File
+import java.io.InputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPOutputStream
@@ -430,6 +431,21 @@ class WelcomeTest : ScreenTest() {
     }
 
     @Test
+    fun aFilmPickedByMistakeIsNoBackup() {
+        val film = Uri.parse("content://films/wedding.mp4")
+        shadowOf(app.contentResolver).registerInputStreamSupplier(film) {
+            object : InputStream() {
+                // More than this phone has room for in memory.
+                override fun read(): Int = throw OutOfMemoryError()
+            }
+        }
+        start(null)
+        activity { Welcoming.of(app).openBackup(film) }
+        waitFor("The file is too large to be a Hisab backup.")
+        assertFalse(Welcoming.of(app).busy)
+    }
+
+    @Test
     fun closedJustAsTheBackupWasBackOnlyTheLastStepIsLeft() {
         rule.waitUntil(20_000) { app.repository.data.value != null }
         app.preferences.welcoming.value = true
@@ -626,8 +642,7 @@ class WelcomeTest : ScreenTest() {
         start(null)
         waitFor("This phone's storage damaged what Hisab had recorded. It kept a copy by itself yesterday at")
         shoot("welcome-1-damaged")
-        // The example would take the copies with it when it goes.
-        assertFalse(shows("Look around with example data"))
+        assertFalse("Leaving the example would erase that copy with it", shows("Look around with example data"))
         tap("Restore that copy")
         waitFor("Restore this backup?")
         tap("Restore")

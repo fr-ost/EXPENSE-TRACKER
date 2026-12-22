@@ -131,6 +131,17 @@ def pin(phone: Phone, digits: str) -> None:
         phone.tap(digit, exact=True)
 
 
+def widget(phone: Phone) -> str:
+    """What Hisab says on the phone's home screen, on whichever of its pages the widget is. Nothing: there is none."""
+    phone.home()
+    for _ in range(5):
+        words = [n.text for n in phone.nodes() if n.text]
+        if "Total balance" in words:
+            return " | ".join(words[words.index("Total balance"):][:3])
+        phone.swipe_aside()
+    return ""
+
+
 def set_pin(phone: Phone, digits: str) -> None:
     """On the App lock page: choose a PIN, twice."""
     phone.tap("A PIN")
@@ -475,6 +486,58 @@ def keeps_copies(phone: Phone, apk: str) -> None:
 
 
 @story
+def home_screen(phone: Phone, apk: str) -> None:
+    """The widget, put on the home screen from Settings: it shows what there is, follows an SMS while Hisab is closed, and its button opens the form. So does the button among the quick settings."""
+    phone.open()
+    held = total(phone)
+    more(phone, "Settings")
+    phone.press("Add the widget", exact=True)
+    phone.agree()
+    said = widget(phone)
+    phone.shoot("widget")
+    if held not in said:
+        raise Problem(f"The widget says “{said}”, and there is {held}. On the home screen: {phone.words()}")
+    phone.close()
+    phone.sms("bKash", payment("Meena Bazar", "100.00", "2,318.00", "CLM8W2Y6BJ"))
+    phone.wait_for_notification("Meena Bazar")
+    until = time.time() + 30
+    while (now := widget(phone)) == said and time.time() < until:
+        time.sleep(1)
+    print(f"    before: {said}\n    after an SMS: {now}")
+    phone.tap("New transaction", exact=True)
+    phone.wait("Add expense")
+    leave(phone)
+    held = total(phone)
+    if held not in now or now == said:
+        raise Problem(f"The widget said “{now}” after the SMS, and there is {held}")
+    tile = f"{PACKAGE}/.phone.QuickTile"
+    if phone.api >= 33:
+        more(phone, "Settings")
+        phone.press("Add the button", exact=True)
+        phone.tap("id:button1")
+    else:
+        phone.shell(f"cmd statusbar add-tile {tile}")
+    phone.home()
+    phone.shell("cmd statusbar expand-settings")
+    time.sleep(2)
+    phone.shoot("quick-settings")
+    phone.shell(f"cmd statusbar click-tile {tile}", check=False)
+    try:
+        phone.wait("Add expense", seconds=12)
+    except Problem:
+        # Not every phone's quick settings know that command: with a finger, then, on whichever of their pages it is.
+        phone.shell("cmd statusbar expand-settings")
+        time.sleep(2)
+        for _ in range(4):
+            if phone.shows("New transaction", exact=True):
+                break
+            phone.swipe_aside()
+        phone.tap("New transaction", exact=True)
+        phone.wait("Add expense")
+    leave(phone)
+
+
+@story
 def locked(phone: Phone, apk: str) -> None:
     """A PIN: set twice, asked for, a wrong one refused, and what a notification then keeps to itself."""
     phone.open()
@@ -489,10 +552,13 @@ def locked(phone: Phone, apk: str) -> None:
     phone.wait("Incorrect PIN")
     print("    " + phone.words()[:160])
     phone.close()
-    phone.sms("bKash", payment("Daraz", "640.00", "1,778.00", "CLM9Y5Z1BG"))
+    phone.sms("bKash", payment("Daraz", "640.00", "1,678.00", "CLM9Y5Z1BG"))
     said = phone.wait_for_notification("A transaction was added from an SMS")
     if "Daraz" in said or "640" in said:
         raise Problem(f"The notification gives it away although Hisab is locked: {said}")
+    said = widget(phone)
+    if re.search(r"৳\s?\d", said):
+        raise Problem(f"The widget gives it away although Hisab is locked: {said}")
     phone.open()
     phone.wait("Hisab is locked")
     pin(phone, "2580")
@@ -506,7 +572,7 @@ def locked(phone: Phone, apk: str) -> None:
 def restarted(phone: Phone, apk: str) -> None:
     """The phone is switched off and on. Nobody opens Hisab, and an SMS is recorded all the same."""
     phone.restart()
-    phone.sms("bKash", payment("Shajgoj", "480.00", "1,298.00", "CLM2Q7H4DU"))
+    phone.sms("bKash", payment("Shajgoj", "480.00", "1,198.00", "CLM2Q7H4DU"))
     phone.wait_for_notification("A transaction was added from an SMS", seconds=120)
 
 
@@ -733,6 +799,30 @@ def monkey(phone: Phone, apk: str) -> None:
     said = phone.shell(f"monkey -p {PACKAGE} --throttle 40 --pct-syskeys 0 --pct-appswitch 4 --pct-rotation 2 -s 7 -v 5000", check=False, timeout=600)
     if "Monkey finished" not in said:
         raise Problem(f"The random taps stopped Hisab: {said[-1500:]}")
+
+
+@story
+def reminder(phone: Phone, apk: str) -> None:
+    """The evening's reminder, turned on in Settings: the next day at 9 it comes, though Hisab isn't running. (The phone's clock is put forward for that.)"""
+    phone.install(apk)
+    phone.open()
+    phone.tap("Look around with example data")
+    phone.wait("This is example data", seconds=40)
+    more(phone, "Settings")
+    phone.press("Remind me to record the day")
+    if phone.api >= 33:
+        phone.allow()
+    phone.reach("9:00 pm")
+    phone.shoot("reminder")
+    leave(phone)
+    phone.close()
+    phone.root()
+    evening = datetime.datetime.combine(day(-1), datetime.time(21, 25), DHAKA)
+    try:
+        print(f"    the phone's clock: {phone.set_clock(evening.timestamp())}")
+        phone.wait_for_notification("Record today's spending", seconds=90)
+    finally:
+        phone.set_clock(time.time())
 
 
 def main(apk: str, folder: str, *wanted: str) -> int:

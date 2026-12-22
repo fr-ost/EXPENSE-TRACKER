@@ -122,6 +122,63 @@ class BackupTest {
     }
 
     @Test
+    fun whatIsLostTwiceIsRecoveredUnderTwoNames() {
+        // A category was lost, and its entries came back from a backup as "Recovered 1"; now another one is.
+        val f = Fixture()
+        val cash = f.account("Cash", 100_000)
+        f.category("recovered 1", CategoryKind.EXPENSE)
+        f.expense(cash, 10_000, "2026-09-01")
+        f.income(cash, 5_000, "2026-09-02")
+        val broken = f.data.copy(categories = f.data.categories.filter { it.id != f.food && it.id != f.salary })
+        val read = ok(Backup.write(broken, "2026-09-28", 1_790_000_000_000, "test"))
+        assertEquals(listOf("recovered 1", "Recovered 2", "Recovered 3"), read.data.categories.map { it.name })
+        assertEquals(2, read.data.transactions.size)
+    }
+
+    @Test
+    fun aDifferenceTooLargeForAnEntryIsNotRecordedAsOne() {
+        // Both balances can be; the entry between them couldn't, and no backup with it could be read again.
+        val f = Fixture()
+        val bank = f.account("Bank", -60_000_000_000_000L)
+        val refused = runCatching { Edits.setBalance(f.data, bank, 60_000_000_000_000L, "2026-09-28", null, Clock("2026-09-28", "10:00:00"), record = true, categoryId = f.salary) }.exceptionOrNull()
+        assertTrue(refused is EditError && refused.field == "balance", "$refused")
+        val update = Edits.setBalance(f.data, bank, 60_000_000_000_000L, "2026-09-28", null, Clock("2026-09-28", "10:00:00"))
+        assertEquals(60_000_000_000_000L, Ledger(ok(Backup.write(f.data.withRecords(update.records), "2026-09-28", 1_790_000_000_000, "test")).data).balance(bank, "2026-09-28"))
+    }
+
+    @Test
+    fun aRefusedFileIsStillKnownAsABackupWhenItIsAWholeOne() {
+        // Backups never writes over what is one, though this Hisab can't use it.
+        fun known(text: String) = (Backup.read(text) as Backup.Read.Bad).isBackup
+        assertTrue(known(websiteFile.replace("\"version\":1", "\"version\":2")))
+        assertTrue(known("""{"format":"hisab-backup","version":3,"ledger":{"rows":[]}}"""))
+        assertTrue(known("""{"format":"hisab-backup","version":1,"ledger":{"rows":[]}}"""))
+        assertTrue(known(websiteFile.replace("\"amount\":\"200.00\"", "\"amount\":\"lots\"")))
+        for (other in listOf("", "not json", """{"format":"something-else"}""", websiteFile.trimEnd().dropLast(1), websiteFile.take(500))) assertTrue(!known(other), other.take(60))
+    }
+
+    @Test
+    fun aFileAnEditorHasPutAMarkInFrontOfIsRead() {
+        // Notepad, for one, begins a file it saves with a byte order mark. The website reads such a file too.
+        assertEquals(ok(websiteFile).data, ok("\uFEFF$websiteFile").data)
+    }
+
+    @Test
+    fun aRuleThatLeavesTheCalendarIsRefused() {
+        fun with(frequency: String, index: Long) = websiteFile.replace(
+            "\"recurring\":[]",
+            """"recurring":[{"id":"rent","type":"EXPENSE","amount":"100.00","accountId":"cash1","toAccountId":null,"toAmount":null,"categoryId":"food","countAsExpense":false,"scope":"FAMILY",
+                "description":"Rent","notes":null,"frequency":"$frequency","startDate":"2026-01-01","endDate":null,"occurrenceIndex":$index,"nextOccurrence":"2026-09-01","isActive":true,"createdAt":"2026-01-01T00:00:00.000Z"}]""",
+        )
+        for ((frequency, index) in listOf("YEARLY" to 2_000_000_000L, "YEARLY" to 10_000L, "WEEKLY" to 1_000_000L)) {
+            val read = Backup.read(with(frequency, index))
+            assertTrue(read is Backup.Read.Bad && "recurring transaction 1" in read.message, "$frequency $index: $read")
+        }
+        val rule = ok(with("MONTHLY", 8)).data
+        assertEquals(1, Recurrings.due(rule, "2026-09-28")?.count)
+    }
+
+    @Test
     fun refusesFilesThatArentRightAndSaysWhy() {
         fun bad(text: String): String = when (val read = Backup.read(text)) {
             is Backup.Read.Bad -> read.message

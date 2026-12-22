@@ -70,9 +70,13 @@ internal class OverdueAnswer(private val app: HisabApplication, private val noti
         is Outcome.Refused -> notices.problem(outcome.message)
         is Outcome.Done -> notices.show(words, detail, action = "Undo") {
             app.scope.launch(Dispatchers.Default) {
-                repository.undo(outcome.undo)
-                takenBack()
-                notices.show("Undone", kind = NoticeKind.INFO)
+                when (val back = repository.undo(outcome.undo)) {
+                    is Outcome.Refused -> notices.problem(back.message)
+                    is Outcome.Done -> {
+                        takenBack()
+                        notices.show("Undone", kind = NoticeKind.INFO)
+                    }
+                }
             }
         }
     }

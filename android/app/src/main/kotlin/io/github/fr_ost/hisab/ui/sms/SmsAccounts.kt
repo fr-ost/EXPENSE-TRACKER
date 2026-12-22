@@ -8,8 +8,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.fr_ost.hisab.core.Words
 import io.github.fr_ost.hisab.core.defaultColor
@@ -60,7 +58,7 @@ internal fun SmsAccountsCard(found: List<FoundAccount>, first: Boolean, actions:
                             adding = suggestion.name
                             actions.run { addAccount(suggestion, account.currency).also { if (it?.kind == NoticeKind.PROBLEM) adding = null } }
                         },
-                        Modifier.semantics { contentDescription = "Add ${suggestion.name}" }, compact = true, busy = adding == suggestion.name, enabled = adding == null,
+                        compact = true, busy = adding == suggestion.name, enabled = adding == null, label = "Add ${suggestion.name}",
                     )
                 },
                 onClick = { onReview(account) },

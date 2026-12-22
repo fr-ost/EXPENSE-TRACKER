@@ -128,6 +128,11 @@ class ReportTest {
         assertTrue(runCatching { Edits.setBalance(f.data, cash, tk("900"), "2026-09-28", null, clock, record = true, categoryId = f.food) }.exceptionOrNull() is EditError)
         // Nothing to record when it agrees.
         assertNull(Edits.setBalance(f.data, cash, tk("800"), "2026-09-28", null, clock.copy(time = "17:00:00"), record = true).recorded)
+        // An entry can't hold more than an amount can (a backup with one in it couldn't be read back).
+        val owed = f.account("Loan", -Money.MAX_MINOR)
+        val tooLarge = runCatching { Edits.setBalance(f.data, owed, Money.MAX_MINOR, "2026-09-28", null, clock, record = true, categoryId = f.salary) }.exceptionOrNull()
+        assertEquals("balance", (tooLarge as? EditError)?.field)
+        assertEquals(2 * Money.MAX_MINOR, Edits.setBalance(f.data, owed, Money.MAX_MINOR, "2026-09-28", null, clock).difference)
     }
 
     @Test
@@ -148,6 +153,9 @@ class ReportTest {
         }
         assertEquals(5, files.keys.count { it.startsWith("xl/worksheets/") })
         assertTrue(files.getValue("xl/worksheets/sheet1.xml").contains("<v>${Money.decimal(report.summary.income)}</v>"))
+        // The page's own words, and the website's: a transfer is "counted as expense".
+        for (word in listOf("Spending (expenses + transfers counted as expense)", "   Transfers counted as expense")) assertTrue(files.getValue("xl/worksheets/sheet1.xml").contains(word), word)
+        assertTrue(files.getValue("xl/worksheets/sheet3.xml").contains(">Transactions<"))
         val entries = files.getValue("xl/worksheets/sheet5.xml")
         assertEquals(demo.live().transactions.count { it.date.startsWith("2026") } + 1, Regex("<row ").findAll(entries).count())
         assertTrue(entries.contains("state=\"frozen\"") && entries.contains("<autoFilter ref=\"A1:P1\"/>"))

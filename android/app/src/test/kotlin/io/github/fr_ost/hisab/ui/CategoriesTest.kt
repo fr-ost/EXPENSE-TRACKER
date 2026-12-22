@@ -164,4 +164,21 @@ class CategoriesTest : LedgerFormsTest() {
         val entry = saved.transactions.single()
         assertEquals(listOf(saved("Tips").id, ExpenseScope.FAMILY, 60_00L), listOf(entry.categoryId, entry.scope, entry.amount))
     }
+
+    @Test
+    fun aCategoryMadeInPlaceOfAnotherBringsItsOwnScope() {
+        host(small, Screen.Account("cash"), Sheet.UpdateBalance("cash"))
+        type("What it holds, ৳", "940")
+        press("Unrecorded spending")
+        press("Choose a category")
+        tap("Food")
+        press("Category", exact = false)
+        tap("New category")
+        type("Name", "Help for home")
+        press("Family")
+        tap("Add category")
+        press("Update balance ·", exact = false)
+        val entry = saved.transactions.single()
+        assertEquals(listOf(saved("Help for home").id, ExpenseScope.FAMILY), listOf(entry.categoryId, entry.scope))
+    }
 }

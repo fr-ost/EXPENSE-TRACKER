@@ -43,12 +43,15 @@ class WordsAndTypingTest {
 
     @Test
     fun shortNumbersForCharts() {
-        assertEquals("1.3L", Money.short(tk("125000")))
+        // Not the website's "1.3L": a balance that hardly moves has a line at 1.25L and the next at 1.3L.
+        assertEquals("1.25L", Money.short(tk("125000")))
         assertEquals("1.2Cr", Money.short(tk("12000000")))
         assertEquals("1.5M", Money.short(tk("1500000"), NumberFormat.INTERNATIONAL))
         assertEquals("20K", Money.short(tk("20000")))
         assertEquals("−12.5K", Money.short(tk("12500") * -1))
-        assertEquals("950", Money.short(tk("949.60")))
+        assertEquals("949.6", Money.short(tk("949.60")))
+        assertEquals("2.5", Money.short(tk("2.50")))
+        assertEquals("1.06M", Money.short(tk("1060000"), NumberFormat.INTERNATIONAL))
         assertEquals("0", Money.short(0))
         assertEquals("56.3%", Money.percent(56.31))
         assertEquals("40%", Money.percent(40.0))
@@ -146,6 +149,10 @@ class WordsAndTypingTest {
         assertTrue(now.includes("2026-09-27", null, today))
         // Entered as "now": it holds from the moment it was entered.
         assertTrue(KnownBalance.latest(account, update(today, null, "15:30:12")).includes(today, "12:00", today))
+        // What was recorded later in that very minute came after it, as in the ledger.
+        assertFalse(KnownBalance.latest(account, update(today, null, "15:30:12")).includes(today, "15:30:40", today))
+        assertTrue(KnownBalance.latest(account, update(today, null, "15:30:12")).includes(today, "15:30:05", today))
+        assertTrue(KnownBalance.latest(account, update(today, null, "15:30:12")).includes(today, "15:30", today))
 
         val endOfDay = KnownBalance.latest(account, update("2026-09-20", null))
         assertTrue(endOfDay.includes("2026-09-20", null, today))

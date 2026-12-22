@@ -104,6 +104,49 @@ class EditsTest {
     }
 
     @Test
+    fun theBalanceAnSmsReportedGoesWithItsEntryToAnotherAccount() {
+        val f = Fixture()
+        val wrong = f.account("City Bank", tk("80000"))
+        val right = f.account("City Bank Savings", tk("5350"))
+        val card = f.account("City Card", type = AccountType.CARD)
+        val dollars = f.account("Payoneer", tk("10"), currency = "USD")
+        // Added on the wrong account at 12:01, with "Balance Tk 5,000" in the message of 12:00.
+        f.add(Transaction("m", EntryType.EXPENSE, tk("350"), TODAY, "12:00", accountId = wrong, categoryId = f.food, scope = ExpenseScope.PERSONAL, smsKey = "sms:abc:0", createdAt = 1))
+        f.data = f.data.copy(
+            checkpoints = listOf(Checkpoint("b", wrong, TODAY, loggedTime = "12:01:00", balance = tk("5000"), source = CheckpointSource.SMS, smsKey = "sms:abc:b", messageDate = TODAY, messageTime = "12:00", createdAt = 1)),
+        )
+        f.expense(right, tk("100"), TODAY, "13:00")
+        assertEquals(tk("5000"), f.balance(wrong))
+        fun moved(input: EntryInput) = f.data.withRecords(Edits.changeTransaction(f.data, "m", input, Clock(TODAY, "18:00:00")))
+        val input = EntryInput(EntryType.EXPENSE, tk("350"), TODAY, "12:00", accountId = right, categoryId = f.food)
+
+        val after = Ledger(moved(input))
+        assertEquals(tk("80000"), after.balance(wrong, TODAY))
+        assertEquals(tk("4900"), after.balance(right, TODAY))
+        assertEquals("12:00", moved(input).checkpoints.single().time)
+        // A card's message tells of a limit, and what is in taka is no balance in dollars.
+        assertTrue(moved(input.copy(accountId = card)).checkpoints.single().deleted)
+        assertTrue(moved(input.copy(accountId = dollars)).checkpoints.single().deleted)
+        // It stays while the entry is still about its account.
+        assertEquals(listOf("m"), Edits.changeTransaction(f.data, "m", input.copy(amount = tk("360"), accountId = wrong), clock).map { it.id })
+        assertEquals(listOf("m"), Edits.changeTransaction(f.data, "m", EntryInput(EntryType.TRANSFER, tk("350"), TODAY, "12:00", accountId = right, toAccountId = wrong), clock).map { it.id })
+    }
+
+    @Test
+    fun theBalanceOfMoneyReceivedGoesWithTheAccountItWentTo() {
+        val f = Fixture()
+        val cash = f.account("Cash", tk("9000"))
+        val wrong = f.account("bKash", tk("300"))
+        val right = f.account("Nagad", tk("200"))
+        f.add(Transaction("m", EntryType.TRANSFER, tk("1000"), TODAY, "09:00", accountId = cash, toAccountId = wrong, smsKey = "sms:abc:0", createdAt = 1))
+        f.data = f.data.copy(
+            checkpoints = listOf(Checkpoint("b", wrong, TODAY, loggedTime = "09:00:30", balance = tk("1200"), source = CheckpointSource.SMS, smsKey = "sms:abc:b", messageDate = TODAY, messageTime = "09:00", createdAt = 1)),
+        )
+        val after = Ledger(f.data.withRecords(Edits.changeTransaction(f.data, "m", EntryInput(EntryType.TRANSFER, tk("1000"), TODAY, "09:00", accountId = cash, toAccountId = right), clock)))
+        assertEquals(listOf(tk("8000"), tk("300"), tk("1200")), listOf(cash, wrong, right).map { after.balance(it, TODAY) })
+    }
+
+    @Test
     fun severalGetACategoryWhereItIsMeantForThem() {
         val f = Fixture()
         val cash = f.account("Cash", tk("1000"))
@@ -211,6 +254,19 @@ class EditsTest {
         assertEquals("counted", update.note)
         f.data = f.data.copy(checkpoints = listOf(update))
         assertEquals(tk("4650"), f.balance(wallet))
+    }
+
+    @Test
+    fun aBalanceOfNowHasWhatWasPlannedForTodayInIt() {
+        val f = Fixture()
+        val bank = f.account("Bank", tk("60000"))
+        // Entered three days ahead.
+        val planned = Edits.addTransaction(f.data, EntryInput(EntryType.EXPENSE, tk("10000"), TODAY, accountId = bank, categoryId = f.food), Clock("2026-09-25", "10:00:00"))
+        f.data = f.data.withRecords(listOf(planned))
+        assertEquals(tk("50000"), f.balance(bank))
+        assertEquals(tk("50000"), Ledger(f.data).recordedAt(bank, TODAY, null, clock).balance)
+        f.data = f.data.withRecords(Edits.setBalance(f.data, bank, tk("49000"), TODAY, null, clock).records)
+        assertEquals(tk("49000"), f.balance(bank))
     }
 
     @Test

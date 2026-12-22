@@ -12,9 +12,12 @@ import io.github.fr_ost.hisab.core.Edits
 import io.github.fr_ost.hisab.core.EntryInput
 import io.github.fr_ost.hisab.core.EntryType
 import io.github.fr_ost.hisab.core.ExpenseScope
+import io.github.fr_ost.hisab.core.Frequency
 import io.github.fr_ost.hisab.core.Ids
 import io.github.fr_ost.hisab.core.Ledger
 import io.github.fr_ost.hisab.core.LedgerData
+import io.github.fr_ost.hisab.core.RecurringInput
+import io.github.fr_ost.hisab.core.Recurrings
 import io.github.fr_ost.hisab.core.Synced
 import io.github.fr_ost.hisab.core.Transaction
 import io.github.fr_ost.hisab.core.erased
@@ -323,6 +326,16 @@ class SmsBalanceTest {
         assertEquals(day to "10:05", update.messageDate to update.messageTime)
         // What Hisab had just before it: ৳5,500.
         assertEquals(550_000, update.balance - Ledger(book.data).corrections.single { it.checkpointId == update.id }.amount)
+    }
+
+    @Test
+    fun aPaymentThatCameDueThatDayIsIncludedToo() {
+        val rent = RecurringInput(EntryType.EXPENSE, 200_000, bkash, categoryId = food, scope = ExpenseScope.PERSONAL, frequency = Frequency.MONTHLY, startDate = day)
+        book.save(Recurrings.create(book.data, rent, "2026-10-01", backfill = false))
+        book.save(Recurrings.postAllDue(book.data, day))
+        assertEquals(300_000, balance())
+        received(50_000, 350_000, "10:05", clock = "10:05:30")
+        assertEquals(350_000, balance())
     }
 
     @Test

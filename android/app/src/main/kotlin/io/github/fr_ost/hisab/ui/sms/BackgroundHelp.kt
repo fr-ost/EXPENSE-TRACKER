@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
@@ -31,6 +32,7 @@ import io.github.fr_ost.hisab.ui.kit.HButton
 import io.github.fr_ost.hisab.ui.kit.HCard
 import io.github.fr_ost.hisab.ui.kit.HSheet
 import io.github.fr_ost.hisab.ui.kit.TextLink
+import io.github.fr_ost.hisab.ui.overview.ENDS_IN_LINK
 import io.github.fr_ost.hisab.ui.theme.Hisab
 
 /**
@@ -96,7 +98,7 @@ private fun UnusedApps() {
         onPauseOrDispose { }
     }
     if (!paused) return
-    HCard(Modifier.fillMaxWidth()) {
+    HCard(Modifier.fillMaxWidth(), padding = ENDS_IN_LINK) {
         Text("If you don't open Hisab for months", style = Hisab.type.bodyStrong, color = c.text)
         Text(
             "Android then takes its SMS access away. Turn off “Pause app activity if unused” (or “Remove permissions”) for Hisab, and it keeps it.",
@@ -104,7 +106,7 @@ private fun UnusedApps() {
         )
         TextLink("Open that setting", {
             runCatching { context.startActivity(IntentCompat.createManageUnusedAppRestrictionsIntent(context, context.packageName)) }.onSuccess { app.lock.expectReturn() }
-        }, Modifier.padding(top = 6.dp))
+        }, Modifier.padding(top = 6.dp).offset(x = (-4).dp))
     }
 }
 

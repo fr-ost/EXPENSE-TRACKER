@@ -40,6 +40,7 @@ import io.github.fr_ost.hisab.ui.LocalApp
 import io.github.fr_ost.hisab.ui.LocalBook
 import io.github.fr_ost.hisab.ui.LocalNav
 import io.github.fr_ost.hisab.ui.Sheet
+import io.github.fr_ost.hisab.ui.entry.chipRows
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.CardTitle
@@ -100,7 +101,7 @@ internal fun SmsReadingCard(access: SmsAccess, notifications: Access, lastAdded:
                 Gap(10)
                 Note("Android took back the permission to read SMS, so nothing is added by itself any more.", NoteTone.WARNING, Lucide.TriangleAlert)
                 Gap(8)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = chipRows()) {
                     HButton("Allow it again", { access.turnOn() }, compact = true)
                     HButton("Turn it off", { access.turnOff() }, kind = ButtonKind.GHOST, compact = true)
                 }

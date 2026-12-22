@@ -32,7 +32,7 @@ READS BANK AND WALLET SMS
 • Ignores messages from people, adverts and verification codes
 
 ALL YOUR MONEY IN ONE PLACE
-• Cash, bank accounts, cards and wallets, in any currency with your own rates
+• Cash, bank accounts, cards and wallets, in taka and 11 other currencies, at your own rates
 • Spending for yourself and for your family, each with its own budget
 • Bills, rent and salary that repeat record themselves
 • Search every entry by word or amount, filter by account, category and dates, and change several at once

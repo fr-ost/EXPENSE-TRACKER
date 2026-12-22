@@ -31,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -201,7 +200,7 @@ private fun Holds(summary: AccountSummary) {
         FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             HButton("Update balance", { nav.open(Sheet.UpdateBalance(account.id)) }, kind = ButtonKind.SECONDARY, icon = Lucide.Scale)
             if (account.isActive) {
-                HButton("Transaction", { nav.open(Sheet.NewEntry(accountId = account.id)) }, Modifier.semantics { contentDescription = "New transaction" }, kind = ButtonKind.SECONDARY, icon = Lucide.Plus)
+                HButton("Transaction", { nav.open(Sheet.NewEntry(accountId = account.id)) }, kind = ButtonKind.SECONDARY, icon = Lucide.Plus, label = "New transaction")
             }
         }
     }
@@ -342,7 +341,7 @@ private fun FlowCard(summary: AccountSummary) {
 @Composable
 private fun MovedLine(label: String, value: String, color: Color, note: String? = null, strong: Boolean = false, onClick: (() -> Unit)? = null) {
     val whole = if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = "Show the transactions", onClick = onClick) else Modifier.semantics(mergeDescendants = true) {}
-    Box(Modifier.fillMaxWidth().then(whole).padding(horizontal = 18.dp, vertical = 8.dp)) {
+    Box(Modifier.fillMaxWidth().then(whole).heightIn(min = 48.dp).padding(horizontal = 18.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
         FigureLine(label, value, strong = strong, valueColor = color, note = note)
     }
 }

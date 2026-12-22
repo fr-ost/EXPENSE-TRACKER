@@ -125,9 +125,9 @@ fun reportWorkbook(data: LedgerData, report: Report, createdAt: String): ByteArr
         listOf(Xlsx.Column("Report — ${report.label}", 50), Xlsx.Column(report.currency, 20)),
         buildList {
             add(listOf("Income", s.income))
-            add(listOf("Spending (expenses + transfers counted as spending)", s.expenses))
+            add(listOf("Spending (expenses + transfers counted as expense)", s.expenses))
             add(listOf("   Direct expenses", s.directExpenses))
-            add(listOf("   Transfers counted as spending", s.transferExpenses))
+            add(listOf("   Transfers counted as expense", s.transferExpenses))
             add(listOf("Net savings (income − spending)", s.netSavings))
             add(listOf("Savings rate", percent(s.savingsRate)))
             add(listOf("Transfers between accounts (not spending)", s.transfers))
@@ -153,7 +153,7 @@ fun reportWorkbook(data: LedgerData, report: Report, createdAt: String): ByteArr
     fun rows(kind: String, totals: List<CategoryTotal>) = totals.map { listOf(kind, Csv.safeText(it.category.name), it.total, percent(it.share), it.count) }
     val categories = Xlsx.Sheet(
         "Categories",
-        listOf(Xlsx.Column("Kind", 12), Xlsx.Column("Category", 24), Xlsx.Column("Amount", 16), Xlsx.Column("Share", 10), Xlsx.Column("Entries", 14)),
+        listOf(Xlsx.Column("Kind", 12), Xlsx.Column("Category", 24), Xlsx.Column("Amount", 16), Xlsx.Column("Share", 10), Xlsx.Column("Transactions", 14)),
         rows("Spending", report.categories) + rows("Income", report.incomeCategories),
     )
     val accounts = Xlsx.Sheet(

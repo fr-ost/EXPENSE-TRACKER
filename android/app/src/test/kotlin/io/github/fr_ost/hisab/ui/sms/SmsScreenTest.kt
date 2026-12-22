@@ -3,6 +3,7 @@ package io.github.fr_ost.hisab.ui.sms
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.pm.PackageManager
 import android.database.sqlite.SQLiteDatabase
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
+import io.github.fr_ost.hisab.IncomingSms
 import io.github.fr_ost.hisab.core.AccountInput
 import io.github.fr_ost.hisab.core.AccountType
 import io.github.fr_ost.hisab.core.CategoryKind
@@ -39,6 +41,7 @@ import io.github.fr_ost.hisab.core.Settings
 import io.github.fr_ost.hisab.core.Transaction
 import io.github.fr_ost.hisab.core.sms.SmsImport
 import io.github.fr_ost.hisab.data.WaitingSms
+import io.github.fr_ost.hisab.phone.FakeSms
 import io.github.fr_ost.hisab.phone.PhoneMaker
 import io.github.fr_ost.hisab.ui.LocalApp
 import io.github.fr_ost.hisab.ui.LocalBook
@@ -253,6 +256,52 @@ class SmsScreenTest : ScreenTest() {
         val data = app.repository.data.value!!
         val entry = entries.single()
         assertEquals(listOf("Cash", "Medical", ExpenseScope.FAMILY), listOf(data.accounts.first { it.id == entry.accountId }.name, data.categories.first { it.id == entry.categoryId }.name, entry.scope))
+    }
+
+    @Test
+    fun theMessagesOwnAccountStaysItsOwnWhenItIsSomethingElse() {
+        val cashIn = "Cash In Tk 5,000.00 from 01711000000 successful. Fee Tk 0.00. Balance Tk 25,410.00. TrxID BLN7X2K9QP at ${day(yesterday)} 10:15"
+        open(size = "w392dp-h1600dp", shared = cashIn)
+        assertTrue(shows("From, Cash") && shows("To, bKash") && shows("Update bKash balance to ৳25,410.00"))
+        tap("Edit")
+        until("Edit before adding")
+        // It wasn't the person's own cash: somebody paid it in. It came to bKash all the same.
+        tap("Income")
+        assertTrue(shows("Received in, bKash"))
+        assertTrue("its balance too", shows("Update bKash balance to ৳25,410.00"))
+        tap("Transfer")
+        assertTrue("and back", shows("From, Cash") && shows("To, bKash"))
+        tap("Income")
+        tap("Gifts")
+        tap("Add")
+        until("Transaction added")
+        val data = app.repository.data.value!!.live()
+        val bkash = data.accounts.first { it.name == "bKash" }.id
+        assertEquals(listOf(EntryType.INCOME, bkash), entries.single().let { listOf(it.type, it.accountId) })
+        assertEquals(bkash, data.checkpoints.single { it.smsKey != null }.accountId)
+    }
+
+    @Test
+    fun moneyThatCameInFromAnotherOwnAccountGoesToTheMessagesOwn() {
+        open(size = "w392dp-h1600dp", shared = received)
+        assertTrue(shows("Account, bKash") && shows("+৳5,000"))
+        tap("Edit")
+        until("Edit before adding")
+        tap("Transfer")
+        assertTrue(shows("To, bKash") && !shows("From, bKash"))
+        assertTrue(shows("Update bKash balance to ৳20,410.00"))
+    }
+
+    @Test
+    fun anAccountHisabCouldNotTellIsNotGuessedWhenTheTypeChanges() {
+        open(size = "w392dp-h1600dp", shared = "Your A/C ***8888 has been debited by BDT 3,000.00 on ${day(yesterday)}. Available balance BDT 2,75,290.00")
+        assertTrue(shows("No account ending 8888 yet."))
+        tap("Edit")
+        until("Edit before adding")
+        tap("Income")
+        tap("Expense")
+        assertTrue(shows("Paid from, Choose an account"))
+        assertFalse(shows("balance to ৳2,75,290.00"))
     }
 
     @Test
@@ -508,6 +557,25 @@ class SmsScreenTest : ScreenTest() {
         tap("Turn it off")
         until("Turn on automatic reading")
         assertFalse(app.preferences.readsSms.value)
+    }
+
+    @Test
+    fun allowedAgainWhatCameMeanwhileIsRead() {
+        app.preferences.readsSms.value = true
+        app.preferences.smsReadUntil = System.currentTimeMillis() - 3 * 86_400_000L
+        FakeSms.inbox(app).messages += IncomingSms("bKash", payment, System.currentTimeMillis() - 86_400_000L)
+        start(demo, open = "sms")
+        until("Automatic reading has stopped")
+        tap("Allow it again")
+        tap("Agree")
+        shadowOf(app).grantPermissions(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS)
+        activity {
+            val asked = shadowOf(it).lastRequestedPermission
+            it.onRequestPermissionsResult(asked.requestCode, asked.requestedPermissions, IntArray(asked.requestedPermissions.size) { PackageManager.PERMISSION_GRANTED })
+        }
+        until("Automatic reading")
+        rule.waitUntil("what came meanwhile is added", 20_000) { entries.size == 1 }
+        assertEquals("Shwapno", entries.single().description)
     }
 
     @Test

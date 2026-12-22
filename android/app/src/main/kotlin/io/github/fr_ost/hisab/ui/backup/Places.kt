@@ -6,9 +6,11 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.net.toUri
+import io.github.fr_ost.hisab.core.Backup
 import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.Words
 import io.github.fr_ost.hisab.data.Backups
+import io.github.fr_ost.hisab.data.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -48,6 +50,9 @@ val Backups.Place.called: String
         else -> if (isFolder) "the folder “$name”" else "“$name”"
     }
 
+/** So long is the name of a backup in a folder up to its day. */
+private const val DAY_ENDS = "hisab-backup-2026-12-20".length
+
 /** The backup a place holds: its one file, or the newest in its folder; null when there is none, or it can't be told. */
 suspend fun backupIn(context: Context, place: Backups.Place): Uri? = withContext(Dispatchers.IO) {
     val uri = place.uri.toUri()
@@ -58,8 +63,10 @@ suspend fun backupIn(context: Context, place: Backups.Place): Uri? = withContext
         context.contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use {
             while (it.moveToNext()) found += it.getString(0) to it.getString(1).orEmpty()
         }
-        // Their names begin with the day: "hisab-backup-2026-12-20.json".
-        found.filter { (_, name) -> name.startsWith("hisab-backup-") && ".json" in name }.maxByOrNull { (_, name) -> name }?.let { (id, _) -> DocumentsContract.buildDocumentUriUsingTree(uri, id) }
+        // Their names begin with the day: "hisab-backup-2026-12-20.json". Of two of one day, one may have been cut off while it was written.
+        val files = found.filter { (_, name) -> name.startsWith("hisab-backup-") && ".json" in name }.sortedByDescending { (_, name) -> name }
+        val last = files.filter { (_, name) -> name.take(DAY_ENDS) == files.first().second.take(DAY_ENDS) }.map { (id, _) -> DocumentsContract.buildDocumentUriUsingTree(uri, id) }
+        last.singleOrNull() ?: last.firstOrNull { file -> runCatching { Backup.read(Files.read(context, file)) is Backup.Read.Ok }.getOrDefault(false) } ?: last.firstOrNull()
     }.getOrNull()
 }
 

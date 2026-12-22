@@ -84,6 +84,7 @@ import io.github.fr_ost.hisab.ui.LocalNav
 import io.github.fr_ost.hisab.ui.Page
 import io.github.fr_ost.hisab.ui.Screen
 import io.github.fr_ost.hisab.ui.Sheet
+import io.github.fr_ost.hisab.ui.entry.chipRows
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.DatePick
@@ -95,6 +96,7 @@ import io.github.fr_ost.hisab.ui.kit.Segmented
 import io.github.fr_ost.hisab.ui.kit.TextInput
 import io.github.fr_ost.hisab.ui.kit.TextLink
 import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
+import io.github.fr_ost.hisab.ui.kit.alreadySaid
 import io.github.fr_ost.hisab.ui.kit.outset
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import java.time.Instant
@@ -394,7 +396,7 @@ private fun ActiveFilters(filter: EntryFilter, onChange: (EntryFilter) -> Unit) 
     val c = Hisab.colors
     val pills = filter.pills(LocalBook.current)
     if (pills.isEmpty()) return
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = chipRows(), itemVerticalAlignment = Alignment.CenterVertically) {
         pills.forEach { pill ->
             Row(
                 Modifier
@@ -407,7 +409,7 @@ private fun ActiveFilters(filter: EntryFilter, onChange: (EntryFilter) -> Unit) 
                     .padding(start = 12.dp, end = 9.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(pill.name, style = Hisab.type.label, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(pill.name, style = Hisab.type.label, color = c.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).alreadySaid())
                 Spacer(Modifier.width(6.dp))
                 Icon(Lucide.X, contentDescription = null, tint = c.textTertiary, modifier = Modifier.size(13.dp))
             }
@@ -470,8 +472,8 @@ private fun Totals(shown: Listing, onSelect: (() -> Unit)?, onNarrow: ((EntryFil
         if (shown.totals.uncounted.isNotEmpty()) {
             Hairline()
             Row(Modifier.fillMaxWidth().padding(start = INSET, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Without amounts in ${shown.totals.uncounted.joinToString(" and ")}: no rate is set.", style = Hisab.type.small, color = c.warningText, modifier = Modifier.weight(1f))
-                TextLink("Set a rate", { nav.open(Screen.Rates) })
+                Text("Without amounts in ${shown.totals.uncounted.joinToString(" and ")}: no rate is set.", style = Hisab.type.small, color = c.warningText, modifier = Modifier.weight(1f).padding(vertical = 9.dp))
+                TextLink("Add a rate", { nav.open(Screen.Rates) })
             }
         }
     }
@@ -511,7 +513,7 @@ private fun Figures(figures: List<Figure>, onNarrow: ((EntryFilter) -> EntryFilt
                 figures.forEachIndexed { index, figure ->
                     if (index > 0) Hairline()
                     WordsAndAmount(
-                        Modifier.fillMaxWidth().narrows(figure).padding(horizontal = INSET, vertical = 10.dp),
+                        Modifier.fillMaxWidth().narrows(figure).heightIn(min = 48.dp).padding(horizontal = INSET, vertical = 10.dp),
                         words = { Text(figure.label, style = Hisab.type.body, color = c.textSecondary) },
                         amount = { Text(figure.value, style = Hisab.type.amount, color = figure.color, maxLines = 1, softWrap = false) },
                     )
@@ -540,6 +542,7 @@ private fun ExportShown(shown: Listing, onClose: () -> Unit) {
     }
     ExportSheet(
         if (shown.filter.narrows) "Export matching transactions" else "Export transactions", files, onClose,
-        subtitle = "${book.countOf(shown.entries.size)}, ${order(if (shown.filter.sort == EntrySort.NEWEST) EntrySort.OLDEST else shown.filter.sort)}",
+        subtitle = "${book.countOf(shown.entries.size)}, ${order(if (shown.filter.sort == EntrySort.NEWEST) EntrySort.OLDEST else shown.filter.sort)}" +
+            if (book.hidden) ". Your amounts are hidden on the screen, but a file shows them." else "",
     )
 }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -273,7 +274,7 @@ private fun LeftOut(currencies: List<Statement.LeftOut>) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         currencies.forEach { left ->
             Note("${left.currency} has no exchange rate, so this report leaves out ${left.inWords { book.money(it, left.currency) }}.", NoteTone.WARNING, Lucide.Coins) {
-                TextLink("Add a rate", { nav.open(Sheet.EditRate(left.currency)) })
+                TextLink("Add a rate", { nav.open(Sheet.EditRate(left.currency)) }, Modifier.offset(x = (-4).dp))
             }
         }
     }
@@ -430,7 +431,7 @@ private fun SmallRow(name: String, amount: String, color: Color, onClick: (() ->
         Modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier.semantics(mergeDescendants = true) {})
-            .heightIn(min = 44.dp)
+            .heightIn(min = 48.dp)
             .padding(horizontal = 18.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

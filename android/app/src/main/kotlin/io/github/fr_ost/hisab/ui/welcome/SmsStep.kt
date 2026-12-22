@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -100,7 +101,7 @@ internal fun SmsStep(welcome: Welcoming, onDone: () -> Unit) {
                 else -> HCard {
                     IconBadge(Lucide.History, Hisab.colors.palette("blue"))
                     Gap(12)
-                    Text("Begin with the last ${SmsReading.RECENT_DAYS} days?", style = Hisab.type.section, color = Hisab.colors.text)
+                    Text("Begin with the last ${SmsReading.RECENT_DAYS} days?", style = Hisab.type.section, color = Hisab.colors.text, modifier = Modifier.semantics { heading() })
                     Gap(4)
                     Text(
                         "Hisab looks through the bank and wallet messages already on this phone, finds the accounts they are about, and fills in what happened.",
@@ -145,7 +146,7 @@ private fun WhatWasRead(messages: Int, accounts: List<String>) {
     HCard {
         IconBadge(if (messages > 0) Lucide.CircleCheck else Lucide.Inbox, c.palette(if (messages > 0) "green" else "slate"))
         Gap(12)
-        Text(if (messages > 0) "Read ${Words.count(messages, "message")}" else "No bank or wallet messages", style = Hisab.type.section, color = c.text)
+        Text(if (messages > 0) "Read ${Words.count(messages, "message")}" else "No bank or wallet messages", style = Hisab.type.section, color = c.text, modifier = Modifier.semantics { heading() })
         Gap(4)
         Text(
             when {

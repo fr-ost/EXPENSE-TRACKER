@@ -20,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.fr_ost.hisab.ui.LocalApp
@@ -89,7 +91,7 @@ internal fun SmsPasteCard(actions: SmsActions, reading: Boolean, roomy: Boolean,
             TextInput(
                 list.typed,
                 ::change,
-                Modifier.weight(1f),
+                Modifier.weight(1f).semantics { contentDescription = "SMS to read" },
                 placeholder = if (beside) "Paste or type an SMS…" else "Paste one or more SMS from your bank, bKash, Nagad or Rocket…",
                 singleLine = false,
                 minLines = if (roomy) 3 else 1,

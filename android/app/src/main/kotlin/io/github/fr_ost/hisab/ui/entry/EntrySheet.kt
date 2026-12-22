@@ -260,7 +260,7 @@ private fun EditEntry(t: Transaction, onLeaving: () -> Unit, onClose: () -> Unit
             val clock = app.repository.clock()
             val found = draft.problems(book.all, clock, t)
             if (found.isNotEmpty()) return form.refuse(found)
-            val refused = changes.make("${draft.type.title} updated", book.title(draft)) { data -> listOf(Edits.updateTransaction(data, t.id, draft.toInput(data.live()), clock)) }
+            val refused = changes.make("${draft.type.title} updated", book.title(draft)) { data -> Edits.changeTransaction(data, t.id, draft.toInput(data.live()), clock) }
             if (refused != null) return form.refuse(mapOf(refused.field.orEmpty() to refused.message))
         }
         done = true
@@ -299,7 +299,7 @@ private fun About(t: Transaction, onAgain: () -> Unit, onRepeat: () -> Unit) {
     val rule = t.recurringId?.let { id -> book.live.recurring.firstOrNull { it.id == id } }
     Column(Modifier.padding(top = 22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (rule != null) ListCard { NavRow("From a recurring transaction", Lucide.Repeat, { nav.open(Sheet.EditRecurring(rule.id)) }, subtitle = Words.schedule(rule.frequency, rule.startDate)) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = chipRows()) {
             HButton("Add again", onAgain, kind = ButtonKind.SECONDARY, icon = Lucide.Copy, compact = true)
             if (rule == null) HButton("Repeat…", onRepeat, kind = ButtonKind.SECONDARY, icon = Lucide.Repeat, compact = true)
         }

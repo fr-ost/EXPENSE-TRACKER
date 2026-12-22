@@ -172,9 +172,8 @@ class Backups(context: Context, private val repository: Repository) {
         if (!hasAnything(data)) return null
         val place = status.value.place
         val digest = digestOf(data)
-        // Records are missing here that the copies from before still have: those stay as they are until the person says that nothing is.
-        val loss = loss()?.takeIf { it != accepted.value }
-        if (loss == null) keepCopy(data, digest)
+        val missing = missing()
+        if (missing == null) keepCopy(data, digest)
         if (place == null) return null
         return try {
             if (!again && status.value.problem == null && digest == prefs.getString("digest", null) && isStillThere(place)) {
@@ -182,17 +181,19 @@ class Backups(context: Context, private val repository: Repository) {
                 return null
             }
             if (!over) {
-                // The backup there is from before the loss, unless it was written since. In a place just chosen there may be another one.
-                if (!prefs.getBoolean("ours", false)) other(place, data)?.let { return fail(place, it, held = true) }
-                else if (loss != null && loss != prefs.getString("without", null)) return fail(place, lossSaid(), held = true)
-            }
-            synchronized(lock) {
-                if (!isStill(place)) return null
-                // Taken back once it is whole: should Hisab be stopped half way, it is written again.
-                prefs.edit(commit = true) { remove("digest") }
-                status.value = status.value.copy(saving = true)
+                if (isFromBefore(missing)) return fail(place, lossSaid(), held = true)
+                other(place, data)?.let { return fail(place, it, held = true) }
             }
             val text = repository.backupText(BuildConfig.VERSION_NAME, data = data)
+            synchronized(lock) {
+                if (!isStill(place)) return null
+                prefs.edit(commit = true) {
+                    // Taken back once it is whole: should Hisab be stopped half way, it is written again.
+                    remove("digest")
+                    putString("written", (listOf(digest(text)) + written()).take(KNOWN).joinToString(" "))
+                }
+                status.value = status.value.copy(saving = true)
+            }
             if (place.isFolder) saveToFolder(place.uri.toUri(), text) else save(place.uri.toUri(), text)
             synchronized(lock) {
                 // Another place was chosen meanwhile, or none: its own backup is not this one.
@@ -201,7 +202,7 @@ class Backups(context: Context, private val repository: Repository) {
                     putLong("savedAt", System.currentTimeMillis())
                     putString("digest", digest)
                     putBoolean("ours", true)
-                    if (loss == null) remove("without") else putString("without", loss)
+                    if (missing == null) remove("without") else putString("without", missing)
                     listOf("problem", "held", "tries").forEach(::remove)
                 }
                 status.value = read()
@@ -255,24 +256,64 @@ class Backups(context: Context, private val repository: Repository) {
 
     /** The person's word after a damage: from here on the copies and the backup follow what is here now. */
     fun nothingIsMissing(): Job = scope.launch {
-        loss()?.let {
-            prefs.edit { putString("accepted", it) }
-            settled.value = it
-        }
+        loss()?.let(::accept)
         save()
     }
+
+    private fun accept(loss: String?) {
+        prefs.edit { putString("accepted", loss) }
+        settled.value = loss
+    }
+
+    /** Records the copies and the backup from before still have and this phone doesn't, as long as the person hasn't said that nothing is missing: a mark for them. */
+    private fun missing(): String? {
+        val loss = loss()
+        // It is made good: what was said about it is no word on the next one.
+        if (loss == null && accepted.value != null) accept(null)
+        return loss?.takeIf { it != accepted.value }
+    }
+
+    /** Is the backup in the place one of those, not written again since? (In a place just chosen `other` looks for what isn't here.) */
+    private fun isFromBefore(missing: String?): Boolean = missing != null && prefs.getBoolean("ours", false) && missing != prefs.getString("without", null)
 
     private fun lossSaid(): String = repository.unreadable.value.let { count ->
         if (count > 0) "${Words.count(count, "record")} on this phone can't be read, so the backup from before is left as it is. Restore it to have them back."
         else "This phone's storage damaged what was recorded, so the backup from before is left as it is. Restore it to have everything back."
     }
 
-    /** The backup that is in a new place already, in words, when writing there would lose it. */
+    /** Marks of what this phone wrote in the place, the last first: whatever else is there comes from another phone, or by hand. */
+    private fun written(): List<String> = prefs.getString("written", null)?.split(' ').orEmpty()
+
+    /**
+     * What is in the place already, in words, when writing there would lose
+     * it: in a new place the backup of the phone before this one, and later
+     * that of another phone that keeps its own in the same file or folder.
+     */
     private fun other(place: Place, data: LedgerData): String? {
-        val file = if (place.isFolder) list(place.uri.toUri()).maxByOrNull { it.date }?.uri ?: return null else place.uri.toUri()
-        val there = atStake(file, data) ?: return null
-        val made = runCatching { Dates.local(Instant.parse(there.exportedAt).toEpochMilli()).first }.getOrDefault(there.asOf)
-        return "There is another backup in it already: ${Words.count(there.data.transactions.size, "transaction")}, saved on ${Words.medium(made)}. Restore that one if you need it."
+        val ours = prefs.getBoolean("ours", false)
+        // Written last by a Hisab that didn't note yet what it wrote.
+        if (ours && written().isEmpty()) return null
+        if (!place.isFolder) return inTheWay(place.uri.toUri(), data, ours)
+        val files = list(place.uri.toUri())
+        // Only today's is written over; but in a new folder nothing is begun beside a newer ledger.
+        val newest = if (ours) null else files.maxOfOrNull { it.date }
+        return files.filter { it.date == Dates.today() || it.date == newest }.firstNotNullOfOrNull { inTheWay(it.uri, data, ours) }
+    }
+
+    private fun inTheWay(file: Uri, data: LedgerData, ours: Boolean): String? {
+        val text = runCatching { Files.read(context, file) }.getOrElse {
+            // Perhaps only just now: it is elsewhere, and there is no internet. What is written there would still arrive.
+            return if (!ours && sizeOf(file) > 0) "What is in the file there can't be read just now, so nothing is written over it. Try again later, or choose another place." else null
+        }
+        if (digest(text) in written()) return null
+        return when (val there = Backup.read(text)) {
+            is Backup.Read.Bad -> "There is a backup in it already that this Hisab can't use: it may be from a newer one. Update Hisab, or choose another place.".takeIf { there.isBackup }
+            is Backup.Read.Ok -> {
+                if (!holdsMore(there, data)) return null
+                val made = runCatching { Dates.local(Instant.parse(there.exportedAt).toEpochMilli()).first }.getOrDefault(there.asOf)
+                "There is another backup in it already: ${Words.count(there.data.transactions.size, "transaction")}, saved on ${Words.medium(made)}. Restore that one if you need it."
+            }
+        }
     }
 
     /**
@@ -280,22 +321,28 @@ class Backups(context: Context, private val repository: Repository) {
      * here: the ledger of the last phone, say, or a later state of this one.
      * Perhaps it is the only one, so nothing is written over it unasked.
      */
-    fun atStake(file: Uri, data: LedgerData): Backup.Read.Ok? {
-        val there = runCatching { Backup.read(Files.read(context, file)) }.getOrNull() as? Backup.Read.Ok ?: return null
+    fun atStake(file: Uri, data: LedgerData): Backup.Read.Ok? =
+        (runCatching { Backup.read(Files.read(context, file)) }.getOrNull() as? Backup.Read.Ok)?.takeIf { holdsMore(it, data) }
+
+    private fun holdsMore(there: Backup.Read.Ok, data: LedgerData): Boolean {
         // The moment a record was made stays with it, through every change and in a backup.
         fun <T : Synced> lacks(here: List<T>, there: List<T>, made: (T) -> Long): Boolean {
             val mine = here.filterNot { it.deleted }.groupingBy(made).eachCount()
             return there.groupingBy(made).eachCount().any { (at, count) -> count > (mine[at] ?: 0) }
         }
-        return there.takeIf { lacks(data.accounts, it.data.accounts) { a -> a.createdAt } || lacks(data.transactions, it.data.transactions) { t -> t.createdAt } }
+        return lacks(data.accounts, there.data.accounts) { it.createdAt } || lacks(data.transactions, there.data.transactions) { it.createdAt }
     }
 
-    /** Looked at twice a day at most, while nothing changes: a backup that was deleted or moved is no backup. */
+    /** Looked at twice a day at most, while nothing changes: a backup that was deleted or moved, or isn't what was written any more, is no backup. */
     private fun isStillThere(place: Place): Boolean {
         val savedAt = status.value.savedAt ?: return false
         val now = System.currentTimeMillis()
         if (now - savedAt in 0 until LOOK_AFTER) return true
-        val there = if (place.isFolder) list(place.uri.toUri()).isNotEmpty() else displayName(place.uri.toUri()) != null
+        val uri = place.uri.toUri()
+        val files = if (place.isFolder) list(uri).sortedByDescending { it.date }.map { it.uri } else listOfNotNull(uri.takeIf { displayName(it) != null })
+        val last = written().firstOrNull()
+        // What can't be read just now is taken to be what it was.
+        val there = files.any { last == null || runCatching { digest(Files.read(context, it)) == last }.getOrDefault(true) }
         if (there) synchronized(lock) {
             if (isStill(place)) {
                 prefs.edit { putLong("savedAt", now) }
@@ -366,6 +413,11 @@ class Backups(context: Context, private val repository: Repository) {
     private fun displayName(document: Uri): String? =
         context.contentResolver.query(document, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0).orEmpty() else null }
 
+    /** How large a file is, where that is known. */
+    private fun sizeOf(file: Uri): Long = runCatching {
+        context.contentResolver.query(file, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
+    }.getOrNull() ?: 0
+
     private fun nameOf(uri: Uri, isFolder: Boolean): String = runCatching {
         displayName(if (isFolder) DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri)) else uri)?.takeIf { it.isNotBlank() }
     }.getOrNull() ?: if (isFolder) "Chosen folder" else "Chosen file"
@@ -394,8 +446,10 @@ class Backups(context: Context, private val repository: Repository) {
         synchronized(copying) {
             // Nothing of a ledger that was erased meanwhile comes back.
             if (digest == prefs.getString("copyDigest", null) || repository.data.value?.isEmpty() != false) return
+            val today = Dates.today()
+            // Today's is from before a restore, and stays until the next day has its own.
+            if (prefs.getString("restoredOn", null) == today && findCopies().any { it.date == today }) return
             runCatching {
-                val today = Dates.today()
                 writeCopy(File(folder.apply { mkdirs() }, "copy-$today.json.gz"), data)
                 prefs.edit { putString("copyDigest", digest) }
                 val stay = newest(findCopies().map { it.date }, today)
@@ -444,19 +498,32 @@ class Backups(context: Context, private val repository: Repository) {
      */
     suspend fun restore(backup: Backup.Read.Ok) = withContext(Dispatchers.IO) {
         restoring.withLock {
-            val now = repository.loaded()
+            repository.loaded()
             val earlier = File(beforeRestore.path + ".earlier")
             val present = File(beforeRestore.path + ".present")
-            if (hasAnything(now)) writeCopy(present, now)
-            beforeRestore.renameTo(earlier)
-            present.renameTo(beforeRestore)
-            // Budgets that are used up in the backup are no news.
-            runCatching { Alerts.reset(context, Book(backup.data, Dates.today())) }
+            var kept = false
             try {
-                repository.restore(backup)
+                // What is here at the very moment it is replaced: an SMS may just have been added.
+                repository.restore(backup) { now ->
+                    if (hasAnything(now)) {
+                        writeCopy(present, now)
+                        // Also as today's copy: when this was the wrong file, the next restore replaces the one above.
+                        if (missing() == null) keepCopy(now, digestOf(now))
+                        prefs.edit { putString("restoredOn", Dates.today()) }
+                    }
+                    beforeRestore.renameTo(earlier)
+                    present.renameTo(beforeRestore)
+                    kept = true
+                    // The one in the place may have more than this one: it is looked at first, as in a place just chosen.
+                    if (isFromBefore(missing())) prefs.edit(commit = true) { listOf("ours", "written").forEach(::remove) }
+                    // Budgets that are used up in the backup are no news.
+                    runCatching { Alerts.reset(context, Book(backup.data, Dates.today())) }
+                }
             } catch (e: Exception) {
-                beforeRestore.delete()
-                earlier.renameTo(beforeRestore)
+                if (kept) {
+                    beforeRestore.delete()
+                    earlier.renameTo(beforeRestore)
+                }
                 throw e
             }
             earlier.delete()
@@ -469,12 +536,13 @@ class Backups(context: Context, private val repository: Repository) {
         readCopy(beforeRestore).also { if (it is Backup.Read.Ok) restore(it) }
     }
 
-    /** No copies left on this phone. */
+    /** No copies left on this phone, and nothing remembered about what was missing from it. */
     fun deleteCopies() = synchronized(copying) {
         context.filesDir.listFiles { file -> file.name.startsWith(beforeRestore.name) }?.forEach { it.delete() }
         undoable.value = null
         folder.deleteRecursively()
-        prefs.edit { remove("copyDigest") }
+        prefs.edit { listOf("copyDigest", "restoredOn", "accepted").forEach(::remove) }
+        settled.value = null
         kept.value = emptyList()
     }
 
@@ -496,8 +564,10 @@ class Backups(context: Context, private val repository: Repository) {
         private const val NOT_ALLOWED = "Hisab may no longer write there. Choose the place again."
         private const val NO_FOLDER = "The folder can't be found. If it is on a memory card, put that back in the phone, or choose another place."
         private const val NO_ROOM = "There is no room on this phone to keep a copy of what is here now."
+        /** So many of the last texts written are known again: a storage app may go on showing an earlier one. */
+        private const val KNOWN = 5
         /** Everything remembered about the place, apart from the copies. */
-        private val PLACE = listOf("uri", "name", "folder", "savedAt", "problem", "held", "digest", "ours", "without", "tries")
+        private val PLACE = listOf("uri", "name", "folder", "savedAt", "problem", "held", "digest", "written", "ours", "without", "tries")
         /** Hisab's own files, also as a storage app names a second one ("… (1).json", ".json (1)"). */
         private val DATED = Regex("""hisab-backup-(\d{4}-\d{2}-\d{2})(?:\.new)?(?: ?\(\d+\))?\.json(?: ?\(\d+\))?""")
         private val COPY = Regex("""copy-(\d{4}-\d{2}-\d{2})\.json\.gz""")

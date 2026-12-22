@@ -306,6 +306,8 @@ class OverviewTest : ScreenTest() {
         shoot("overview-damaged")
         tap("Nothing is missing")
         rule.waitUntil(10_000) { !shows("Some of your records may be missing") }
+        // The day's copy was left as it was until then.
+        rule.waitUntil("a copy is kept again", 10_000) { app.backups.copies.value.isNotEmpty() }
         recreate()
         rule.waitUntil(10_000) { shows("Total balance") }
         assertFalse(shows("Some of your records may be missing"))

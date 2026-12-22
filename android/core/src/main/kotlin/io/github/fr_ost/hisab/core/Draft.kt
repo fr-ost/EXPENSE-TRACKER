@@ -28,6 +28,8 @@ data class EntryDraft(
     val description: String = "",
     val notes: String = "",
     val affectsBalance: Boolean = true,
+    /** The fields chosen by hand, by the names their problems have: an earlier entry that fills in the rest leaves them alone. */
+    val picked: Set<String> = emptySet(),
 ) {
     /** It counts as spending: a category and Personal or Family are asked for. */
     val spending: Boolean get() = type == EntryType.EXPENSE || (type == EntryType.TRANSFER && countAsExpense)
@@ -53,30 +55,51 @@ data class EntryDraft(
         accountId = id,
         accountChosen = true,
         toAccountId = if (type == EntryType.TRANSFER && id == toAccountId) accountId else toAccountId,
+        picked = picked + "accountId",
     )
 
-    fun withToAccount(id: String): EntryDraft = copy(toAccountId = id, accountId = if (id == accountId) toAccountId else accountId, accountChosen = true)
+    /** Money goes to this account; choosing the one it comes from swaps the two, and only that says where it comes from. */
+    fun withToAccount(id: String): EntryDraft = copy(
+        toAccountId = id,
+        accountId = if (id == accountId) toAccountId else accountId,
+        accountChosen = accountChosen || id == accountId,
+        picked = picked + "toAccountId",
+    )
 
-    fun swapped(): EntryDraft = copy(accountId = toAccountId, toAccountId = accountId, accountChosen = true)
+    fun swapped(): EntryDraft = copy(accountId = toAccountId, toAccountId = accountId, accountChosen = true, picked = picked + "accountId" + "toAccountId")
 
     /** Its category; a spending category also says who it is usually for. */
     fun withCategory(category: Category): EntryDraft =
-        if (category.kind == CategoryKind.INCOME) copy(incomeCategoryId = category.id)
-        else copy(expenseCategoryId = category.id, scope = category.defaultScope ?: scope)
+        if (category.kind == CategoryKind.INCOME) copy(incomeCategoryId = category.id, picked = picked + "categoryId")
+        else copy(expenseCategoryId = category.id, scope = category.defaultScope ?: scope, picked = picked + "categoryId")
 
-    /** Recorded before: the same kind, category, accounts and who it was for. */
+    fun withScope(scope: ExpenseScope): EntryDraft = copy(scope = scope, picked = picked + "scope")
+
+    /**
+     * Recorded before: the same kind, category, accounts and who it was for,
+     * as far as they weren't chosen by hand. What was put away since isn't
+     * chosen again, and a transfer never gets one account for both sides.
+     */
     fun like(earlier: Transaction, live: LedgerData): EntryDraft {
         fun active(id: String?) = live.accounts.any { it.id == id && it.isActive }
         fun usable(id: String?) = live.categories.any { it.id == id && !it.isArchived }
-        val category = earlier.categoryId?.takeIf(::usable)
+        val income = earlier.type == EntryType.INCOME
+        val transfer = earlier.type == EntryType.TRANSFER
+        val to = if (!transfer || "toAccountId" in picked) toAccountId else earlier.toAccountId.takeIf(::active)
+        // The account picked by hand may be the one that transfer went to: then it comes from the other one.
+        val itsOwn = earlier.accountId.takeIf { active(it) && ("accountId" !in picked || (transfer && accountId == to)) }
+        val from = listOfNotNull(itsOwn, accountId).firstOrNull { !transfer || it != to }
+        val chosen = (if (income) incomeCategoryId else expenseCategoryId).takeIf { "categoryId" in picked }
+        val category = chosen ?: earlier.categoryId?.takeIf(::usable)
         return copy(
             type = earlier.type,
-            accountId = if (active(earlier.accountId)) earlier.accountId else accountId,
-            accountChosen = accountChosen || active(earlier.accountId),
-            toAccountId = if (earlier.type == EntryType.TRANSFER && active(earlier.toAccountId)) earlier.toAccountId else toAccountId,
-            expenseCategoryId = if (earlier.type == EntryType.INCOME) expenseCategoryId else category ?: expenseCategoryId,
-            incomeCategoryId = if (earlier.type == EntryType.INCOME) category ?: incomeCategoryId else incomeCategoryId,
-            scope = earlier.scope ?: scope,
+            accountId = from,
+            accountChosen = accountChosen || from == earlier.accountId,
+            toAccountId = to ?: toAccountId.takeIf { it != from },
+            expenseCategoryId = if (income) expenseCategoryId else category ?: expenseCategoryId,
+            incomeCategoryId = if (income) category ?: incomeCategoryId else incomeCategoryId,
+            // Another category than then brought its own.
+            scope = earlier.scope.takeIf { "scope" !in picked && (chosen == null || chosen == earlier.categoryId) } ?: scope,
             countAsExpense = earlier.countAsExpense,
             description = earlier.description,
         )
@@ -127,6 +150,7 @@ data class EntryDraft(
                 accountChosen = accountId != null,
                 toAccountId = if (type == EntryType.TRANSFER) start.otherThan(from) else null,
                 date = today,
+                picked = if (accountId != null) setOf("accountId") else emptySet(),
             )
         }
 
@@ -147,6 +171,7 @@ data class EntryDraft(
             description = t.description,
             notes = t.notes.orEmpty(),
             affectsBalance = t.affectsBalance,
+            picked = setOf("accountId", "toAccountId", "categoryId", "scope"),
         )
 
         /** "Add again": the same entry, today. An SMS's text belongs to the first one only. */

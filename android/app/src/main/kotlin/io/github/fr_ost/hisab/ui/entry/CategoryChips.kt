@@ -41,6 +41,7 @@ import io.github.fr_ost.hisab.ui.CategoryPicker
 import io.github.fr_ost.hisab.ui.LocalBook
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.Chip
+import io.github.fr_ost.hisab.ui.kit.announced
 import io.github.fr_ost.hisab.ui.theme.Hisab
 
 /** More categories than this fold to the ones used most. */
@@ -73,7 +74,7 @@ internal fun CategoryChips(label: String, kind: CategoryKind, selected: String?,
             if (shown.size < all.size) DoingChip("All categories", Lucide.LayoutGrid) { browsing = true }
             DoingChip("New category", Lucide.Plus, onNew)
         }
-        if (error != null) Text(error, style = Hisab.type.small, color = c.negativeText)
+        if (error != null) Text(error, style = Hisab.type.small, color = c.negativeText, modifier = Modifier.announced())
     }
     if (browsing) CategoryPicker(kind, selected, { id -> book.category(id)?.let(onPick) }, { browsing = false }, title = label, onNew = onNew)
 }

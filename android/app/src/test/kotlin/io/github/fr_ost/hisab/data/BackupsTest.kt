@@ -7,9 +7,11 @@ import io.github.fr_ost.hisab.core.Dates
 import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.Words
 import io.github.fr_ost.hisab.phone.PhoneTest
+import io.github.fr_ost.hisab.ui.backup.backupIn
 import java.io.File
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
+import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -235,7 +237,7 @@ class BackupsTest : PhoneTest() {
         val good = documents.text(Backups.FILE_NAME)
         val copy = copyText(backups.copies.value.single())
         // The phone's storage damaged the records: Hisab begins empty, and the person records something.
-        app.getDatabasePath("hisab-damaged.db").writeText("what is left")
+        damage()
         val repository = app.repository
         val everything = repository.data.value!!.live()
         repository.commit((everything.transactions + everything.accounts).map { it.stamped(0, "", deleted = true) })
@@ -344,7 +346,161 @@ class BackupsTest : PhoneTest() {
         assertEquals(first, entries(documents.text(dated)))
     }
 
+    @Test
+    fun aBackupThisHisabCannotUseIsNotReplacedUnasked() {
+        val ledger = begin()
+        val good = Backup.write(ledger, today, System.currentTimeMillis(), "test")
+        for (theirs in listOf(good.replace("\"version\":1", "\"version\":2"), good.replace("\"EXPENSE\"", "\"GIFT\""))) {
+            assertTrue(Backup.read(theirs) is Backup.Read.Bad)
+            documents.put(Backups.FILE_NAME, theirs)
+            chooseFile()
+            assertTrue("Written over", backups.state.value.held)
+            assertEquals(theirs, documents.text(Backups.FILE_NAME))
+        }
+        // What isn't whole is nobody's backup any more.
+        documents.put(Backups.FILE_NAME, good.take(good.length / 2))
+        chooseFile()
+        assertNull(backups.state.value.problem)
+        assertEquals(first, entries(documents.text(Backups.FILE_NAME)))
+    }
+
+    @Test
+    fun aBackupThatCannotBeReadJustNowIsNotReplacedUnasked() {
+        begin()
+        val another = anotherBackup()
+        documents.put(Backups.FILE_NAME, another)
+        documents.offline = true
+        chooseFile()
+        assertTrue(backups.state.value.held)
+        assertEquals(another, documents.text(Backups.FILE_NAME))
+        // Once it can be read it is said what it is.
+        documents.offline = false
+        assertTrue(save()!!.startsWith("There is another backup in it already"))
+        assertEquals(another, documents.text(Backups.FILE_NAME))
+
+        // A new file is empty, and one of its own is written without a look when there can be none.
+        documents.offline = true
+        chooseFile("new.json")
+        assertNull(backups.state.value.problem)
+        add("Tea")
+        assertNull(save())
+        assertEquals(first + "Tea", entries(documents.text("new.json")))
+    }
+
+    /** The phone from before is still used, and the new one goes on in the file it was restored from. */
+    @Test
+    fun theBackupOfAnotherPhoneInTheSameFileIsNotReplacedUnasked() {
+        val ledger = begin()
+        chooseFile()
+        val theirs = Backup.write(ledger.copy(transactions = ledger.transactions + entry("On the new phone").copy(createdAt = 1_780_000_000_000)), today, System.currentTimeMillis(), "test")
+        documents.put(Backups.FILE_NAME, theirs)
+        add("Tea")
+        assertNotNull(save())
+        assertTrue(backups.state.value.held)
+        assertEquals(theirs, documents.text(Backups.FILE_NAME))
+        assertNotNull("Nor by the next change", save().also { add("Coffee") })
+        assertEquals(theirs, documents.text(Backups.FILE_NAME))
+
+        // Asking for a new one is no yes to losing that one.
+        assertNotNull(save(again = true))
+        assertEquals(theirs, documents.text(Backups.FILE_NAME))
+
+        // The person wants this one there: from then on it is this phone's again.
+        assertNull(save(over = true))
+        add("Bread")
+        assertNull(save())
+        assertEquals(first + setOf("Tea", "Coffee", "Bread"), entries(documents.text(Backups.FILE_NAME)))
+    }
+
+    @Test
+    fun whatThisPhoneWroteIsNeverTakenForAnothers() {
+        begin()
+        chooseFile()
+        add("Tea")
+        assertNull(save())
+        val earlier = documents.text(Backups.FILE_NAME)
+        app.repository.removeEntries(listOf("Tea"))
+        assertNull(save())
+        // A storage app may go back to a file as it was before, with what has been deleted here since.
+        documents.put(Backups.FILE_NAME, earlier)
+        add("Coffee")
+        assertNull(save())
+        assertEquals(first + "Coffee", entries(documents.text(Backups.FILE_NAME)))
+    }
+
+    @Test
+    fun aBackupThatIsNotWhatWasWrittenAnyMoreIsWrittenAgain() {
+        fun twoDaysLater(): String? {
+            app.getSharedPreferences("hisab.backup", Context.MODE_PRIVATE).edit().putLong("savedAt", System.currentTimeMillis() - 2 * DAY).commit()
+            return runBlocking { Backups(app, app.repository).save() }
+        }
+        begin()
+        chooseFile()
+        // The memory card has lost what was in it, and nothing has changed here.
+        documents.put(Backups.FILE_NAME, "")
+        assertNull(twoDaysLater())
+        assertEquals(first, entries(documents.text(Backups.FILE_NAME)))
+
+        documents.put(Backups.fileName(Dates.addDays(today, -1)), documents.text(Backups.FILE_NAME))
+        chooseFolder()
+        assertEquals(first, entries(documents.text(dated)))
+        // The newest is gone; the one of the day before is no reason to say that everything is saved.
+        File(documents.folder, dated).delete()
+        assertNull(twoDaysLater())
+        assertEquals(first, entries(documents.text(dated)))
+    }
+
     // ---- A folder ----------------------------------------------------------------
+
+    /** "Look at that backup": of a day with two files the one that can be used. */
+    @Test
+    fun theBackupInAFolderIsTheWholeOneOfItsLastDay() {
+        fun shown() = runBlocking { backupIn(app, Backups.Place(documents.tree.toString(), "Hisab", isFolder = true)) }?.let { Files.read(app, it) }
+        val another = anotherBackup()
+        documents.put(Backups.fileName(Dates.addDays(today, -1)), "{}")
+        documents.put("holiday.json", "{}")
+        documents.put(dated, another)
+        assertEquals(another, shown())
+        // Stopped while a newer one was written beside it.
+        documents.put("hisab-backup-$today.new.json", another.take(500))
+        assertEquals(another, shown())
+        // None of them: the last one, which then says what is wrong with it.
+        documents.put(dated, another.take(400))
+        assertEquals(another.take(500), shown())
+    }
+
+    @Test
+    fun theBackupOfAnotherPhoneInTheSameFolderIsNotReplacedUnasked() {
+        val ledger = begin()
+        chooseFolder()
+        val theirs = Backup.write(ledger.copy(transactions = ledger.transactions + entry("On the new phone").copy(createdAt = 1_780_000_000_000)), today, System.currentTimeMillis(), "test")
+        documents.put(dated, theirs)
+        add("Tea")
+        assertNotNull(save())
+        assertTrue(backups.state.value.held)
+        assertEquals(listOf(dated), documents.names())
+        assertEquals(theirs, documents.text(dated))
+        // Its files of other days are in nobody's way.
+        File(documents.folder, dated).renameTo(File(documents.folder, Backups.fileName(Dates.addDays(today, -1))))
+        assertNull(save())
+        assertEquals(first + "Tea", entries(documents.text(dated)))
+        assertEquals(2, documents.names().size)
+    }
+
+    @Test
+    fun whatHidesTheGoodBackupInAFolderDoesNotCostIt() {
+        begin()
+        val another = anotherBackup()
+        // The phone from before was stopped while it wrote; or its clock was set years ahead once.
+        for (beside in listOf("hisab-backup-$today.new.json" to another.take(500), Backups.fileName(Dates.addDays(today, 3000)) to "{}")) {
+            documents.names().forEach { File(documents.folder, it).delete() }
+            documents.put(beside.first, beside.second)
+            documents.put(dated, another)
+            chooseFolder()
+            assertTrue("Beside ${beside.first}", backups.state.value.held)
+            assertEquals(another, documents.text(dated))
+        }
+    }
 
     @Test
     fun aFolderHoldsAFileForEachDayTheNewestTen() {
@@ -465,6 +621,34 @@ class BackupsTest : PhoneTest() {
     }
 
     @Test
+    fun whatThePersonSaidIsWholeIsKeptWhateverBecomesOfThePlace() {
+        begin()
+        chooseFile()
+        damage()
+        add("Tea")
+        assertNotNull(save())
+        // "Nothing is missing", said while the storage app is in trouble.
+        documents.failsHalfWay = 100
+        runBlocking { backups.nothingIsMissing().join() }
+        assertNotNull(backups.state.value.problem)
+        add("Coffee")
+        assertNotNull(save())
+        assertEquals(first + "Tea" + "Coffee", copy())
+        documents.failsHalfWay = 0
+        // "Stop": there are only the copies on this phone now.
+        backups.forget()
+        add("Bread")
+        assertNull(save())
+        assertEquals(first + setOf("Tea", "Coffee", "Bread"), copy())
+
+        // It was about that damage only.
+        damage(daysAgo = 3)
+        add("Water")
+        assertNull(save())
+        assertFalse("Water" in copy())
+    }
+
+    @Test
     fun withoutAPlaceTheCopyFromBeforeTheDamageStays() {
         begin()
         assertNull(save())
@@ -490,14 +674,30 @@ class BackupsTest : PhoneTest() {
         assertNull(save())
         assertNull(save(again = true))
         assertEquals(first + "Tea" + "Coffee", entries(documents.text(Backups.FILE_NAME)))
-        // Nobody has said that nothing is missing, so the copy from before it stays.
+        // Nobody has said that nothing is missing, so the copy from before it stays until then.
         assertEquals(first, copy())
         assertTrue(backups.asksAboutDamage())
+        runBlocking { backups.nothingIsMissing().join() }
+        assertEquals(first + "Tea" + "Coffee", copy())
 
         // What was lost here is not lost there.
         documents.put("old.json", anotherBackup())
         chooseFile("old.json")
         assertTrue(backups.state.value.held)
+    }
+
+    /** That is a word about this phone, and none about what is in the place. */
+    @Test
+    fun nothingIsMissingWritesOverNoOtherBackup() {
+        begin()
+        chooseFile()
+        damage()
+        val another = anotherBackup()
+        documents.put(Backups.FILE_NAME, another)
+        add("Tea")
+        runBlocking { backups.nothingIsMissing().join() }
+        assertTrue(backups.state.value.held)
+        assertEquals(another, documents.text(Backups.FILE_NAME))
     }
 
     @Test
@@ -671,6 +871,69 @@ class BackupsTest : PhoneTest() {
         Store(app).writableDatabase.use { it.execSQL("DROP TRIGGER full") }
         runBlocking { backups.undoRestore() }
         assertEquals("What was here before the restore is lost", here, shape(app.repository.data.value!!))
+    }
+
+    private fun backupOf(vararg entries: String) =
+        Backup.write(small().let { it.copy(transactions = entries.map { id -> entry(id) }) }, today, System.currentTimeMillis(), "test")
+
+    private fun restore(text: String) = runBlocking { backups.restore(Backup.read(text) as Backup.Read.Ok) }
+
+    /** An SMS arrives while the backup is put in place: it is in one of the two ledgers. */
+    @Test
+    fun whatIsRecordedDuringARestoreIsNotLost() {
+        begin()
+        val other = backupOf("Dinner")
+        val restoring = synchronized(app.repository) {
+            thread { restore(other) }.also {
+                // As far as it gets while something is being recorded.
+                for (wait in 1..20) if (backups.restoredAt.value == null && !File(app.filesDir, "before-restore.json.gz").exists()) Thread.sleep(50)
+                add("Tea")
+            }
+        }
+        restoring.join()
+        assertEquals(setOf("Dinner"), app.repository.data.value!!.live().transactions.map { it.description }.toSet())
+        runBlocking { backups.undoRestore() }
+        assertEquals(first + "Tea", app.repository.data.value!!.live().transactions.map { it.description }.toSet())
+    }
+
+    @Test
+    fun theWrongFileAndThenAnotherStillLeaveTodaysCopy() {
+        begin()
+        add("Tea")
+        save()
+        add("Coffee")
+        for (file in listOf("Dinner", "Supper")) {
+            restore(backupOf(file))
+            assertNull(save())
+        }
+        assertEquals("What was here before the first of them is nowhere", first + setOf("Tea", "Coffee"), entries(copyText(backups.copies.value.single())))
+        // The next day's copy is of what is here then.
+        app.getSharedPreferences("hisab.backup", Context.MODE_PRIVATE).edit().putString("restoredOn", Dates.addDays(today, -1)).commit()
+        add("Bread")
+        assertNull(save())
+        assertEquals(setOf("Supper", "Bread"), entries(copyText(backups.copies.value.single())))
+    }
+
+    @Test
+    fun anOlderBackupRestoredAfterDamageDoesNotReplaceAFullerOne() {
+        begin()
+        val older = app.repository.backupText("test")
+        chooseFile()
+        add("Tea")
+        assertNull(save())
+        val full = documents.text(Backups.FILE_NAME)
+        damage()
+        app.repository.removeEntries(listOf("Tea", "lunch"))
+        assertNotNull(save())
+        // The person restores the file they find first.
+        restore(older)
+        assertNotNull(save())
+        assertTrue(backups.state.value.held)
+        assertEquals(full, documents.text(Backups.FILE_NAME))
+        assertEquals("Today's copy is from before the damage", first + "Tea", entries(copyText(backups.copies.value.single())))
+        restore(full)
+        assertNull(save())
+        assertFalse(backups.state.value.held)
     }
 
     @Test

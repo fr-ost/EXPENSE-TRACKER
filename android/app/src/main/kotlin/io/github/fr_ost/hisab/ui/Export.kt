@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.fr_ost.hisab.data.Files
+import io.github.fr_ost.hisab.ui.entry.chipRows
 import io.github.fr_ost.hisab.ui.icons.Lucide
 import io.github.fr_ost.hisab.ui.kit.ButtonKind
 import io.github.fr_ost.hisab.ui.kit.HButton
@@ -96,7 +97,8 @@ fun ExportSheet(title: String, files: List<ExportFile>, onClose: () -> Unit, sub
 
     HSheet(title, onClose, subtitle = subtitle) { close ->
         val save = rememberLauncherForActivityResult(CreateFile) { uri ->
-            val file = files.firstOrNull { it.name == saving }
+            // By its type: the name can carry the day, which may be another one by now.
+            val file = files.firstOrNull { it.type == saving }
             saving = null
             if (uri != null && file != null) {
                 make(file) { made ->
@@ -117,9 +119,9 @@ fun ExportSheet(title: String, files: List<ExportFile>, onClose: () -> Unit, sub
                             Text(file.hint, style = Hisab.type.small, color = Hisab.colors.textTertiary)
                         }
                     }
-                    FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = chipRows()) {
                         HButton("Save", {
-                            saving = file.name
+                            saving = file.type
                             app.lock.expectReturn()
                             try {
                                 save.launch(file.name to file.type)

@@ -50,8 +50,8 @@ them is kept.
 
 **When.** New messages are read as they arrive, **also while Hisab is closed
 or not in use**. When you open Hisab, it catches up on those that came while
-it couldn't run, at most 30 days back. The last 30 days of your inbox are
-read at once only when you ask for that.
+it couldn't run or wasn't allowed to read them, at most 30 days back. The
+last 30 days of your inbox are read at once only when you ask for that.
 
 **What is kept:**
 
@@ -105,11 +105,11 @@ is covered by its own privacy policy.
 **These files aren't encrypted: whoever has one can read it.** A backup has
 in it everything you have recorded, also the text of bank and wallet SMS
 that is kept as notes. Reports and lists have in them what you see on the
-screen, and lists of transactions their notes too. Your PIN is never in a
-file.
+screen, amounts you have hidden included, and lists of transactions their
+notes too. Your PIN is never in a file.
 
-To share a file, Hisab first makes it in its own storage. It deletes it
-there after a day, when you next open Hisab.
+To save, share or print a file, Hisab first makes it in its own storage. It
+deletes it there after a day, when you next open Hisab.
 
 ## If Hisab stops unexpectedly
 
@@ -120,9 +120,10 @@ You see it when you next open Hisab, and it is deleted when you close it.
 Nobody gets it unless you copy or share it yourself.
 
 Google Play tells the makers of every app how often it is installed and,
-from people who let Android share usage and diagnostics, where in the
-program it stopped. That comes from Google, not from Hisab, and Google's own
-privacy policy covers it.
+from people who let Android share usage and diagnostics, when it stopped
+unexpectedly: what went wrong, where in the program, and on what kind of
+phone. That comes from Google, not from Hisab, and Google's own privacy
+policy covers it.
 
 ## What Hisab asks Android for
 
@@ -130,8 +131,8 @@ privacy policy covers it.
   above. Asked for only when you turn that on.
 - **Notifications**: for the ones described above.
 - **Run at startup**: only so that, after the phone restarts, the daily
-  reminder goes on and a message or a backup Hisab hadn't finished with is
-  taken up again.
+  reminder goes on, a message or a backup Hisab hadn't finished with is
+  taken up again, and Hisab can tell whether messages reach it late.
 - **Fingerprint and face unlock**: only so that Android can open Hisab's
   lock for you.
 - **Not the internet.** Without that permission no app can send or receive
@@ -141,8 +142,9 @@ privacy policy covers it.
 
 What you record stays until you delete it. What you delete is really erased;
 only a number that stood for it is left, so that the same SMS or recurring
-transaction isn't added again. The copies of the last 10 days still have it
-until newer ones take their place.
+transaction isn't added again. The copies Hisab keeps by itself still have
+it until others take their place: those of the last 10 days, and what was
+here before you restored a backup.
 
 **Erase everything** in Hisab's settings deletes all of it at once, the
 copies and the messages that wait included; only the random number that

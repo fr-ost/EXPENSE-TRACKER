@@ -152,6 +152,27 @@ object Edits {
     }
 
     /**
+     * Change a transaction (`updateTransaction`), and the balance its message
+     * reported with it: that is the balance of the account the message is
+     * about. On another account now, it goes there too, at the moment the
+     * message was sent; or goes for good where it can't be that one's (a card,
+     * another currency).
+     */
+    fun changeTransaction(data: LedgerData, id: String, input: EntryInput, clock: Clock): List<Synced> {
+        val live = data.live()
+        val before = live.transactions.firstOrNull { it.id == id }
+        val changed = updateTransaction(live, id, input, clock)
+        val key = changed.smsKey?.takeIf { it.endsWith(":0") }?.let { it.dropLast(1) + "b" }
+        val reported = live.checkpoints.firstOrNull { it.smsKey != null && it.smsKey == key }
+        if (reported == null || reported.accountId == changed.accountId || reported.accountId == changed.toAccountId) return listOf(changed)
+        val from = live.accounts.firstOrNull { it.id == reported.accountId }
+        val to = live.accounts.first { it.id == (changed.toAccountId?.takeIf { before?.toAccountId == reported.accountId } ?: changed.accountId) }
+        if (to.type == AccountType.CARD || to.currency != from?.currency) return listOf(changed, reported.copy(deleted = true))
+        val sent = reported.messageDate ?: reported.date
+        return listOf(changed, reported.copy(accountId = to.id, date = sent, time = reported.messageTime, loggedTime = reported.loggedTime.takeIf { reported.messageTime == null && sent == reported.date }))
+    }
+
+    /**
      * Delete a transaction. One made from an SMS takes the balance that
      * message reported with it (its fee stays: it is a transaction of its own).
      */
@@ -354,6 +375,7 @@ object Edits {
         val before = Ledger(live).recordedAt(accountId, date, time, clock)
         val difference = balance - before.balance
         if (!record || before.startingPoint || difference == 0L) return BalanceResult(listOf(checkpoint), difference, before.startingPoint, null)
+        if (kotlin.math.abs(difference) > Money.MAX_MINOR) refuse("The difference is too large for one entry. Save it as a balance correction.", "balance")
         val type = if (difference < 0) EntryType.EXPENSE else EntryType.INCOME
         val kind = if (type == EntryType.EXPENSE) CategoryKind.EXPENSE else CategoryKind.INCOME
         val category = live.categories.firstOrNull { it.id == categoryId && it.kind == kind && !it.isArchived } ?: refuse("Choose a category.", "categoryId")

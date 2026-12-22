@@ -6,6 +6,7 @@ import android.content.Intent
 import android.provider.Telephony
 import io.github.fr_ost.hisab.phone.SmsReading
 import io.github.fr_ost.hisab.phone.work
+import io.github.fr_ost.hisab.ui.lock.missesScreenLock
 
 /**
  * Every SMS the phone receives passes through here while automatic reading
@@ -17,6 +18,7 @@ class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
         val app = context.applicationContext as HisabApplication
+        runCatching { missesScreenLock(app) }
         if (!app.preferences.readsSms.value) return
         val now = System.currentTimeMillis()
         // A message in several parts comes with all of them at once.

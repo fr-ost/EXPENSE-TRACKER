@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -62,6 +63,7 @@ import io.github.fr_ost.hisab.ui.kit.NoticeKind
 import io.github.fr_ost.hisab.ui.kit.Notices
 import io.github.fr_ost.hisab.ui.kit.TextLink
 import io.github.fr_ost.hisab.ui.kit.WordsAndAmount
+import io.github.fr_ost.hisab.ui.kit.alreadySaid
 import io.github.fr_ost.hisab.ui.kit.framed
 import io.github.fr_ost.hisab.ui.theme.Hisab
 import java.io.FileNotFoundException
@@ -400,8 +402,9 @@ private fun Compare(contents: Contents, emptyHere: Boolean) {
     Column(Modifier.framed().padding(horizontal = 16.dp, vertical = 6.dp)) {
         @Composable
         fun Line(label: String, first: String, second: String, head: Boolean = false) {
-            val about: @Composable (Modifier) -> Unit = { Text(label, style = Hisab.type.body, color = c.textSecondary, modifier = it) }
+            val about: @Composable (Modifier) -> Unit = { Text(label, style = Hisab.type.body, color = c.textSecondary, modifier = it.alreadySaid()) }
             val side = if (stacked) TextAlign.Start else TextAlign.End
+            val said = if (head) Modifier else Modifier.alreadySaid()
             Column(
                 Modifier.fillMaxWidth().heightIn(min = 38.dp).padding(vertical = 5.dp)
                     .semantics(mergeDescendants = true) { if (!head) contentDescription = "$label: $first in the backup" + if (emptyHere) "" else ", $second here now" },
@@ -410,8 +413,8 @@ private fun Compare(contents: Contents, emptyHere: Boolean) {
                 if (stacked && !head) about(Modifier)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!stacked) about(Modifier.weight(1f))
-                    Text(first, style = if (head) Hisab.type.smallStrong else Hisab.type.amount, color = c.text, textAlign = side, modifier = Modifier.weight(0.72f))
-                    if (!emptyHere) Text(second, style = if (head) Hisab.type.small else Hisab.type.amount, color = c.textTertiary, textAlign = side, modifier = Modifier.weight(0.72f))
+                    Text(first, style = if (head) Hisab.type.smallStrong else Hisab.type.amount, color = c.text, textAlign = side, modifier = Modifier.weight(0.72f).then(said))
+                    if (!emptyHere) Text(second, style = if (head) Hisab.type.small else Hisab.type.amount, color = c.textTertiary, textAlign = side, modifier = Modifier.weight(0.72f).then(said))
                 }
             }
         }
@@ -451,7 +454,7 @@ private fun Balances(contents: Contents) {
                 amount = { Text(book.money(row.balance, currency), style = Hisab.type.amount, color = c.balance(row.balance), maxLines = 1, softWrap = false) },
             )
         }
-        if (folds) TextLink(if (all) "Show fewer" else "Show all ${balances.size}", { all = !all })
+        if (folds) TextLink(if (all) "Show fewer" else "Show all ${balances.size}", { all = !all }, Modifier.offset(x = (-4).dp))
         if (differences.isNotEmpty()) {
             Note("${if (differences.size == 1) "One balance differs" else "${differences.size} balances differ"} from what is written in the backup. Check ${if (differences.size == 1) "it" else "them"} against your bank or wallet.", NoteTone.WARNING, Lucide.TriangleAlert, Modifier.padding(top = 6.dp))
         }

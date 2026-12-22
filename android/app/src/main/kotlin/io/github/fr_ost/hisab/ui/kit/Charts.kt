@@ -231,12 +231,13 @@ private fun TipCard(tip: ChartTip, atX: Float) {
     }
 }
 
+/** A bar from zero to a value. Beside a very large one a small one is still a thin line: only nothing at all is left empty. */
 private fun DrawScope.bar(left: Float, width: Float, from: Float, to: Float, color: Color) {
-    val top = min(from, to)
-    val h = abs(from - to)
-    if (h < 0.5f) return
-    val r = CornerRadius(min(width / 2, 4.dp.toPx()).coerceAtMost(h))
+    if (from == to) return
+    val h = abs(from - to).coerceAtLeast(1.dp.toPx())
     val up = to < from
+    val top = if (up) from - h else from
+    val r = CornerRadius(min(width / 2, 4.dp.toPx()).coerceAtMost(h))
     val path = Path().apply {
         addRoundRect(
             RoundRect(
@@ -325,14 +326,11 @@ fun LineChart(
         val plot = scope.plot
         clipRect(right = plot.area.left + plot.area.width * scope.grow + 4.dp.toPx()) {
             lines.sortedBy { it.strong }.forEach { line ->
+                val points = line.values.mapIndexedNotNull { i, value -> value?.let { Offset(plot.center(i), plot.y(it)) } }
+                // On the first of a month only one day has come, and a line needs two to be seen.
+                points.singleOrNull()?.let { drawCircle(line.color, 3.dp.toPx(), it) }
                 val path = Path()
-                var started = false
-                line.values.forEachIndexed { i, value ->
-                    if (value == null) return@forEachIndexed
-                    val at = Offset(plot.center(i), plot.y(value))
-                    if (started) path.lineTo(at.x, at.y) else path.moveTo(at.x, at.y)
-                    started = true
-                }
+                points.forEachIndexed { i, at -> if (i == 0) path.moveTo(at.x, at.y) else path.lineTo(at.x, at.y) }
                 drawPath(path, line.color, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }

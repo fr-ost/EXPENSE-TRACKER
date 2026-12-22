@@ -133,7 +133,9 @@ internal fun SeveralBar(chosen: List<Transaction>, shown: Int, onAll: () -> Unit
                 val category = book.category(id)
                 val name = category?.name.orEmpty()
                 val rest = others(chosen.count { it.categoryKind != category?.kind }, if (category?.kind == CategoryKind.INCOME) "income" else "spending")
-                then = { change("Changed", "Category: $name.$rest", "They are in $name already.$rest") { Edits.setCategory(it, ids, id) } }
+                val scope = category?.defaultScope
+                val along = with(scope, chosen.count { it.isSpending && it.categoryId != id && scope != null && it.scope != scope })
+                then = { change("Changed", "Category: $name.$rest$along", "They are in $name already.$rest") { Edits.setCategory(it, ids, id) } }
             },
             onClose = ::closed,
             subtitle = book.countOf(chosen.size),
@@ -176,6 +178,12 @@ private fun others(n: Int, kind: String): String = when (n) {
     0 -> ""
     1 -> " The one that isn't $kind stays as it was."
     else -> " The $n that aren't $kind stay as they were."
+}
+
+/** A category brings who it is usually for, as in the form; here nobody sees that change, so it is said. */
+private fun with(scope: ExpenseScope?, n: Int): String = when {
+    scope == null || n == 0 -> ""
+    else -> " $n ${if (n == 1) "is" else "are"} for ${Words.scope(scope)} now."
 }
 
 /** What the ticked transactions come to together, or null when that says nothing. */

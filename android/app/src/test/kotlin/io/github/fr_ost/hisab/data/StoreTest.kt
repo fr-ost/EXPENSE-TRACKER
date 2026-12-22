@@ -90,6 +90,25 @@ class StoreTest : PhoneTest() {
         assertFalse(app.repository.wasDamaged())
     }
 
+    /** Someone restores a backup because the phone's storage is failing. */
+    @Test
+    fun aBackupIsRestoredOverADamagedFile() {
+        begin(bigLedger(400))
+        app.repository.dealtWith(listOf("An advert"), skip = true)
+        app.repository.receive(listOf(IncomingSms("NEWBANK", "Your A/C XX123 is debited by BDT 500.00 at SHWAPNO.", System.currentTimeMillis())))
+        assertEquals(1, app.repository.waiting.value.size)
+        app.store.close()
+        damage()
+        runBlocking { app.repository.restore(Backup.read(Backup.write(small(), Dates.today(), 0, "test")) as Backup.Read.Ok) }
+        assertEquals(3, there.size)
+        val written = Store(app)
+        assertEquals(app.repository.data.value, written.load().data)
+        // The messages aren't in a backup, and stay.
+        assertEquals(1, written.waiting().size)
+        assertEquals(1, written.skipped().size)
+        assertFalse(app.repository.wasDamaged())
+    }
+
     @Test
     fun readingAgainFindsTheSameAndLosesNothingToDamage() {
         val before = begin()

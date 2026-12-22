@@ -18,9 +18,19 @@ Two things can't be changed later: the app's id, **`io.github.fr_ost.hisab`**
 (`hisabApplicationId` in `android/gradle.properties`), and that the app is
 free.
 
+Google's own help pages couldn't be opened while this was written: what is
+said here about their rules comes from search results. Open these four before
+you fill in the forms, and go by them where they say something else:
+[SMS permissions](https://support.google.com/googleplay/android-developer/answer/10208820),
+[the form for them](https://support.google.com/googleplay/android-developer/answer/9214102),
+[user data and what an app has to say first](https://support.google.com/googleplay/android-developer/answer/10144311),
+[financial features](https://support.google.com/googleplay/android-developer/answer/13849271).
+
 ## 1. Your account
 
 - Choose a **Personal** account. A budgeting app doesn't need an organization.
+- It costs US$25, once; Google doesn't take prepaid cards. You have to be 18
+  or older.
 - Google checks who you are: an ID card, passport or driving licence, and a
   bill or bank statement with your address, not older than 90 days. Name and
   address must match your Google payments profile letter for letter.
@@ -113,7 +123,7 @@ at, so do it early.
   > This has to work while the app is closed. READ_SMS: when the person asks
   > for it, Hisab reads the bank and wallet messages of the last 30 days, so
   > the ledger doesn't start empty, and it picks up messages that arrived
-  > while Hisab couldn't run.
+  > while Hisab couldn't run or wasn't allowed to read them.
   >
   > Messages from people and verification codes are ignored and not kept.
   > Nothing leaves the phone: the app has no internet permission and there is
@@ -131,7 +141,8 @@ at, so do it early.
   messages. If Google wants another one, it has to show: opening Hisab for the
   first time, the page that says what is read (long enough to read it),
   **Agree**, Android's own question, Hisab being closed, a bank SMS arriving,
-  the notification, the new entry and balance, and **Read the last 30 days**.
+  the notification, the new entry and balance, **Read the last 30 days**, and
+  on a fresh install that Hisab goes on after **Not now**.
 
 - **Instructions for the reviewer:**
 
@@ -187,8 +198,9 @@ the same bundle.
 
 A push to `main` that changes `android/` builds a new `hisab.aab` with a
 higher number and puts it on the releases page. Upload it as a new release in
-the track you use. When what Hisab reads or keeps changes, change the privacy
-policy (the app shows the same text) and the SMS form with it.
+the track you use, and don't leave an old one on a test track you no longer
+use: Google looks at those too. When what Hisab reads or keeps changes, change
+the privacy policy (the app shows the same text) and the SMS form with it.
 
 ## If Google says no
 

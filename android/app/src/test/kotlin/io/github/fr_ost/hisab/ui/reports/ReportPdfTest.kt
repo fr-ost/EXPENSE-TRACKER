@@ -14,6 +14,7 @@ import io.github.fr_ost.hisab.core.Demo
 import io.github.fr_ost.hisab.core.LedgerData
 import io.github.fr_ost.hisab.core.ReportPeriod
 import io.github.fr_ost.hisab.data.Book
+import io.github.fr_ost.hisab.ui.SmallLedger
 import java.io.File
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -34,7 +35,7 @@ class ReportPdfTest {
     private class Word(val text: String, val box: RectF)
 
     /** A picture's canvas that also remembers which words were written where. */
-    private class Page(bitmap: Bitmap, scale: Float) : Canvas(bitmap) {
+    private class Page(val bitmap: Bitmap, scale: Float) : Canvas(bitmap) {
         val words = mutableListOf<Word>()
         // Where running text starts: the only thing that is moved into its place.
         private var start = PointF()
@@ -125,6 +126,21 @@ class ReportPdfTest {
         val pages = draw("empty", Demo.ledger(today, System.currentTimeMillis()), ReportPeriod.Month(Dates.shiftMonth(month, -30)))
         check(pages)
         assertEquals(1, pages.size)
+    }
+
+    /** A hospital bill in a month of rickshaws: on paper too, a day with a little is a day with something. */
+    @Test
+    fun aSmallDayBesideAHugeOneIsStillThere() {
+        val days = SmallLedger("2026-12-01").account("cash", 9_00_000).spend(60, "2026-11-05").spend(4_50_000, "2026-11-20").data()
+        val page = draw("huge", days, ReportPeriod.Month("2026-11"), scale = 4f).first()
+        // Above the "5" under the chart, and above the "6", on which nothing was spent.
+        fun blue(day: String): Int {
+            val name = page.words.first { it.text == day }.box
+            val x = (name.centerX() * 4).toInt()
+            return (((name.top - 8f) * 4).toInt() until (name.top * 4).toInt()).count { y -> Color.blue(page.bitmap.getPixel(x, y)) - Color.red(page.bitmap.getPixel(x, y)) > 60 }
+        }
+        assertTrue("the 5th", blue("5") > 0)
+        assertEquals("the 6th", 0, blue("6"))
     }
 
     @Test
