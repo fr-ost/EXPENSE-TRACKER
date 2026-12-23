@@ -165,8 +165,8 @@ at the same address on the web, with a new date.
 
 ## Contact
 
-Hisab is published by [your name, as on Google Play]. Questions about this
-policy or your data: [your contact email], or through Hisab's page on Google
-Play or GitHub.
+Hisab is published by Shahriar Ahmed, co-founder of Unique Labs. Questions
+about this policy or your data: shahriar@uniquelabs.org, or through Hisab's
+page on Google Play or GitHub.
 
 *Last updated: 22 December 2026.*
